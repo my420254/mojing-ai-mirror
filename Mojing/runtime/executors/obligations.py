@@ -1,26 +1,27 @@
-"""Obligation extraction executors."""
+"""延迟承诺(Obligation)自动抽取异步执行器。"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
-from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
 
 if TYPE_CHECKING:
-    from simpleclaw.harness.hooks import PostrunHook
-    from simpleclaw.runtime.services import RuntimeServices
+    from Mojing.harness.hooks import PostrunHook
+    from Mojing.runtime.services import RuntimeServices
 
 
 def make_obligation_extract_executor(
-    hook: "PostrunHook",
+    hook: PostrunHook,
     *,
     runtime_task_repo: Any | None = None,
     obligation_repo: Any | None = None,
-    runtime: "RuntimeServices | None" = None,
+    runtime: RuntimeServices | None = None,
     skin_profile_repo: Any | None = None,
     document_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
@@ -29,14 +30,13 @@ def make_obligation_extract_executor(
     runtime_task_repo 参数保留给旧调用点兼容；这里不能做 latest-wins，
     因为旧轮可能包含用户明确交代的后续动作。
     """
-    from simpleclaw.harness.hooks import TurnContext
+    from Mojing.harness.hooks import TurnContext
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         p = task.payload
         execution_facts = p.get("execution_facts")
         if not isinstance(execution_facts, dict):
-            # Drain tasks queued by the previous payload contract during a
-            # rolling deploy without reintroducing it for newly queued work.
+            # 滚动发布期间仅排空历史旧版载荷格式入队的存量任务，绝不在新任务中重新引入旧格式。
             execution_facts = {
                 "media": p.get("media"),
                 "tool_calls": p.get("tool_calls"),
@@ -90,15 +90,15 @@ def make_obligation_extract_executor(
 
 
 def make_structured_memory_executor(
-    hook: "PostrunHook",
+    hook: PostrunHook,
     *,
     runtime_task_repo: Any | None = None,
     obligation_repo: Any | None = None,
-    runtime: "RuntimeServices | None" = None,
+    runtime: RuntimeServices | None = None,
     skin_profile_repo: Any | None = None,
     document_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """Legacy alias for queued structured_memory tasks."""
+    """兼容历史已入队 ''structured_memory'' 任务类型的旧版执行器别名。"""
     return make_obligation_extract_executor(
         hook,
         runtime_task_repo=runtime_task_repo,
@@ -113,13 +113,13 @@ async def _dispatch_ready_image_obligations(
     *,
     runtime_task_repo: Any | None,
     obligation_repo: Any | None,
-    runtime: "RuntimeServices | None",
+    runtime: RuntimeServices | None,
     skin_profile_repo: Any | None,
     document_repo: Any | None,
     tenant_key: str,
     source_session_key: str,
 ) -> list[dict[str, Any]]:
-    """Dispatch newly extracted obligations when the dependency is already true."""
+    """对于刚抽取出且前置依赖条件已成立的义务，立即派发为可执行后台任务。"""
     tenant_key = str(tenant_key or "").strip()
     if (
         not tenant_key
@@ -162,7 +162,9 @@ async def _dispatch_ready_image_obligations(
         runtime=runtime,
         tenant_key=tenant_key,
         dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
-        source_session_key=str((latest or {}).get("session_key") or source_session_key or ""),
+        source_session_key=str(
+            (latest or {}).get("session_key") or source_session_key or ""
+        ),
         profile_id=profile_id,
         source_task_id=source_task_id,
         document_repo=document_repo,

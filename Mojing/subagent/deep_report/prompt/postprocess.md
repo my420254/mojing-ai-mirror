@@ -32,7 +32,7 @@
 
 ## 可用工具
 
-- `update_deep_report_user_section(section, content)`：更新 USER.md 的一个 section。`section` 只能是 `skin` / `lifestyle` / `goals`；`content` 是该 section 的完整正文，不要包含 `## skin` 这类二级标题。
+- `update_deep_report_user_section(section, content)`：更新 USER.md 的一个 section。`section` 只能是 `skin` / `lifestyle` / `goals`;`content` 是该 section 的完整正文，不要包含 `## skin` 这类二级标题。
 - `append_soul_note(note)`：向 SOUL.md 追加一条长期沟通偏好、硬拒或红线。
 - `remove_soul_note(note)`：移除一条用户主动重新打开或已经过时的沟通偏好/红线。
 

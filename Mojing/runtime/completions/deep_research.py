@@ -1,4 +1,4 @@
-"""Coordinate deep_research lifecycle events with Mojing runtime activations."""
+"""协调外部 ''deep_research'' 深度护肤报告生命周期事件与 Mojing 运行时主动唤醒的流转。"""
 
 from __future__ import annotations
 
@@ -12,11 +12,15 @@ from Mojing.runtime.activations import (
     build_runtime_task_failure_activation,
 )
 from Mojing.runtime.task_types import MojingTaskType
-from Mojing.services.deep_research import DeepResearchServiceClient, compact_deep_research_content
+from Mojing.services.deep_research import (
+    DeepResearchServiceClient,
+    ReportQueryError,
+    compact_deep_research_content,
+)
 
 
 class DeepResearchCompletionCoordinator:
-    """Turn external deep_research lifecycle events into RuntimeTask outcomes."""
+    """将外部 ''deep_research'' 服务的进度/终态回调事件归并为 ''RuntimeTask'' 结果。"""
 
     def __init__(
         self,
@@ -38,9 +42,31 @@ class DeepResearchCompletionCoordinator:
     ) -> Any:
         task_id = _text(payload.get("task_id") or envelope.get("task_id"))
         result_id = _text(payload.get("business_ref_id") or payload.get("content_id"))
-        result_ref_type = _text(payload.get("business_ref_type")) or "deep_report_result"
-        result_summary = _text(payload.get("result_summary") or payload.get("message")) or "deep research completed"
-        service_content = await self._fetch_service_content(envelope=envelope, payload=payload, task_id=task_id)
+        result_ref_type = (
+            _text(payload.get("business_ref_type")) or "deep_report_result"
+        )
+        result_summary = (
+            _text(payload.get("result_summary") or payload.get("message"))
+            or "deep research completed"
+        )
+        try:
+            service_content = await self._fetch_service_content(
+                envelope=envelope, payload=payload, task_id=task_id
+            )
+        except ReportQueryError:
+            updated = await self.runtime_task_repo.mark_failed(
+                task_id,
+                "report_query_failed",
+                summary="深度报告查询失败。不要说还没有报告，也不要开始生成新报告，请让用户稍后再试。",
+                output_patch=output_patch,
+            )
+            await self._enqueue_failure_activation(
+                envelope=envelope,
+                payload=payload,
+                task=updated,
+                error="report_query_failed",
+            )
+            return updated
         compact_content = compact_deep_research_content(service_content)
         if compact_content:
             output_patch = dict(output_patch)
@@ -57,6 +83,49 @@ class DeepResearchCompletionCoordinator:
             business_ref_id=result_id or None,
             output_json=output_patch,
         )
+        db = getattr(self.runtime_task_repo, "_db", None)
+        if (
+            db is not None
+            and hasattr(db, "acquire")
+            and isinstance(service_content, dict)
+        ):
+            try:
+                from Mojing.rag.external_report_ingestor import (
+                    format_deep_report_markdown,
+                    ingest_external_report_to_personal_rag,
+                )
+                from Mojing.rag.personal_rag_store import PersonalRagStore
+
+                tenant_key = _text(
+                    payload.get("tenant_key")
+                    or envelope.get("user_id")
+                    or getattr(updated, "tenant_key", "")
+                )
+                rep_id = result_id or task_id
+                created_at = _text(
+                    service_content.get("created_at") or payload.get("completed_at")
+                )
+                md_text, md_meta = format_deep_report_markdown(
+                    report_id=rep_id,
+                    user_id=tenant_key,
+                    created_at=created_at,
+                    report_payload=service_content,
+                )
+                await ingest_external_report_to_personal_rag(
+                    PersonalRagStore(db),
+                    tenant_key=tenant_key,
+                    report_kind="deep_report",
+                    report_id=rep_id,
+                    doc_name=f"面部深度护肤研究报告_{created_at[:10] or 'latest'}_{rep_id}.md",
+                    markdown=md_text,
+                    metadata=md_meta,
+                    recorded_at=created_at or None,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "deep_research completion auto-ingest to PersonalRagStore failed: {}",
+                    exc,
+                )
         await self._enqueue_completion_activation(
             envelope=envelope,
             payload=payload,
@@ -80,7 +149,9 @@ class DeepResearchCompletionCoordinator:
             summary=_text(payload.get("message")) or "deep research failed",
             output_patch=output_patch,
         )
-        await self._enqueue_failure_activation(envelope=envelope, payload=payload, task=updated, error=error)
+        await self._enqueue_failure_activation(
+            envelope=envelope, payload=payload, task=updated, error=error
+        )
         return updated
 
     async def handle_cancelled(
@@ -97,7 +168,9 @@ class DeepResearchCompletionCoordinator:
             summary=reason,
             output_patch=output_patch,
         )
-        await self._enqueue_failure_activation(envelope=envelope, payload=payload, task=updated, error=reason)
+        await self._enqueue_failure_activation(
+            envelope=envelope, payload=payload, task=updated, error=reason
+        )
         return updated
 
     async def _fetch_service_content(
@@ -109,7 +182,11 @@ class DeepResearchCompletionCoordinator:
     ) -> dict[str, Any] | None:
         if self.deep_research_service is None or not self.deep_research_service.enabled:
             return None
-        user_id = _text(payload.get("user_id") or payload.get("tenant_key") or envelope.get("user_id"))
+        user_id = _text(
+            payload.get("user_id")
+            or payload.get("tenant_key")
+            or envelope.get("user_id")
+        )
         session_id = _text(
             payload.get("session_id")
             or payload.get("source_session_id")
@@ -131,8 +208,14 @@ class DeepResearchCompletionCoordinator:
                 session_id=session_id,
                 message_id=message_id,
             )
+        except ReportQueryError:
+            raise
         except Exception as exc:
-            logger.warning("deep_research service content lookup failed: task_id={} err={}", task_id, exc)
+            logger.warning(
+                "deep_research service content lookup failed: task_id={} err={}",
+                task_id,
+                exc,
+            )
             return None
 
     async def _enqueue_completion_activation(
@@ -146,12 +229,16 @@ class DeepResearchCompletionCoordinator:
         if self.activation_service is None:
             return
         tenant_key = _tenant_key(envelope=envelope, payload=payload, task=task)
-        task_id = _text(payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id"))
+        task_id = _text(
+            payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id")
+        )
         if not tenant_key or not task_id:
             return
         request = build_deep_report_completion_activation(
             tenant_key=tenant_key,
-            source_session_key=_source_session_key(envelope=envelope, payload=payload, task=task, tenant_key=tenant_key),
+            source_session_key=_source_session_key(
+                envelope=envelope, payload=payload, task=task, tenant_key=tenant_key
+            ),
             task_id=task_id,
             report_id=report_id,
         )
@@ -178,12 +265,16 @@ class DeepResearchCompletionCoordinator:
         if self.activation_service is None:
             return
         tenant_key = _tenant_key(envelope=envelope, payload=payload, task=task)
-        task_id = _text(payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id"))
+        task_id = _text(
+            payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id")
+        )
         if not tenant_key or not task_id:
             return
         request = build_runtime_task_failure_activation(
             tenant_key=tenant_key,
-            source_session_key=_source_session_key(envelope=envelope, payload=payload, task=task, tenant_key=tenant_key),
+            source_session_key=_source_session_key(
+                envelope=envelope, payload=payload, task=task, tenant_key=tenant_key
+            ),
             task_id=task_id,
             task_type=MojingTaskType.DEEP_RESEARCH,
             error=error,
@@ -202,7 +293,12 @@ class DeepResearchCompletionCoordinator:
 
 
 def _tenant_key(*, envelope: dict[str, Any], payload: dict[str, Any], task: Any) -> str:
-    return _text(payload.get("tenant_key") or payload.get("user_id") or envelope.get("user_id") or _field(task, "tenant_key"))
+    return _text(
+        payload.get("tenant_key")
+        or payload.get("user_id")
+        or envelope.get("user_id")
+        or _field(task, "tenant_key")
+    )
 
 
 def _source_session_key(
@@ -212,13 +308,16 @@ def _source_session_key(
     task: Any,
     tenant_key: str,
 ) -> str:
-    return _text(
-        payload.get("origin_session_key")
-        or payload.get("source_session_id")
-        or payload.get("session_id")
-        or envelope.get("session_id")
-        or _field(task, "session_key")
-    ) or f"deep_report:{tenant_key}"
+    return (
+        _text(
+            payload.get("origin_session_key")
+            or payload.get("source_session_id")
+            or payload.get("session_id")
+            or envelope.get("session_id")
+            or _field(task, "session_key")
+        )
+        or f"deep_report:{tenant_key}"
+    )
 
 
 def _field(row: Any, key: str) -> Any:

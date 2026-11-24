@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from simpleclaw.runtime import SystemActivationRequest
+from Mojing.runtime import SystemActivationRequest
+from Mojing.utils.image_quality import image_unusable as _image_unusable
 from Mojing.delivery.cards import task_card
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.activations.targeting import resolve_main_activation_session
@@ -74,7 +75,6 @@ def _failure_title(task_type: str) -> str:
 
 
 def _failure_copy(task_type: str, error: str) -> tuple[str, str]:
-    del error
     if task_type == MojingTaskType.SKIN_DIARY_GENERATION:
         return (
             "肌肤日记生成失败，可告知用户当前状态",
@@ -86,6 +86,16 @@ def _failure_copy(task_type: str, error: str) -> tuple[str, str]:
             ),
         )
     if task_type == MojingTaskType.IMAGE_ANALYSIS:
+        if _image_unusable(error):
+            return (
+                "这张照片不够清晰，需要重新拍一张正脸",
+                (
+                    "系统触发：刚刚这张照片无法完成肌肤检测，因为画面不够清晰或看不清面部细节。"
+                    "请直接告诉用户：这张照片暂时没法检测，今天的肌肤日记也没有生成；请重新拍一张光线充足、面部清晰的正脸自拍。"
+                    "不要建议用同一张照片再分析一次，不要说检测或日记已经完成，不要编造肤况结论。"
+                    "不要调用任何工具，不要创建新任务，不要提深度分析报告。"
+                ),
+            )
         return (
             "图片分析失败，可告知用户当前状态",
             (

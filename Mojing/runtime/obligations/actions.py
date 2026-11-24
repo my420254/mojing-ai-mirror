@@ -1,4 +1,4 @@
-"""Action builders for durable obligations."""
+"""延迟承诺(Obligation)转可调度后台任务的动作构造器。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
+from Mojing.runtime.task_protocol import TaskEnvelope, make_trace_id
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 
@@ -34,7 +34,7 @@ def build_obligation_runtime_task(
     user_profile: str = "",
     skin_profile_context: dict[str, Any] | None = None,
 ) -> ObligationRuntimeTask | None:
-    """Build the runtime task for an obligation action."""
+    """将满足前提条件的持久化承诺构造为可执行的 ''RuntimeTask'' 参数字典。"""
     action_type = str(obligation.get("action_type") or "").strip()
     if action_type == ACTION_GENERATE_SKIN_DIARY:
         return _build_skin_diary_generation_task(

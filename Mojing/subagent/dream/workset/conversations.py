@@ -1,4 +1,4 @@
-"""Load main and governed subagent conversations for one Dream workset."""
+"""加载主对话与受治理子智能体历史会话片段以装入单次 Dream 工作集。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import Any
 
 from Mojing.subagent.catalog import SubagentDescriptor, dream_conversation_subagents
 from Mojing.subagent.dream.protocol import DreamConversationSlice
-
 
 _MAX_MESSAGES_PER_CONVERSATION = 80
 
@@ -22,15 +21,25 @@ class DreamConversationLoader:
     ) -> None:
         self._session_repo = session_repo
         self._max_messages = max(1, int(max_messages or _MAX_MESSAGES_PER_CONVERSATION))
-        self._subagents = tuple(subagents) if subagents is not None else dream_conversation_subagents()
+        self._subagents = (
+            tuple(subagents)
+            if subagents is not None
+            else dream_conversation_subagents()
+        )
 
-    async def load(self, *, tenant_key: str, ledgers: list[Any]) -> list[DreamConversationSlice]:
+    async def load(
+        self, *, tenant_key: str, ledgers: list[Any]
+    ) -> list[DreamConversationSlice]:
         ranges = _ranges_by_session(ledgers)
         canonical = {f"main:{tenant_key}": "main"}
-        canonical.update({
-            descriptor.session_key_for(tenant_key): descriptor.dream_conversation_type
-            for descriptor in self._subagents
-        })
+        canonical.update(
+            {
+                descriptor.session_key_for(
+                    tenant_key
+                ): descriptor.dream_conversation_type
+                for descriptor in self._subagents
+            }
+        )
         for ledger in ledgers:
             session_key = str(getattr(ledger, "session_key", "") or "").strip()
             if session_key:
@@ -39,7 +48,9 @@ class DreamConversationLoader:
         slices: list[DreamConversationSlice] = []
         for session_key, conversation_type in canonical.items():
             try:
-                messages, last_consolidated = await self._session_repo.load_messages(tenant_key, session_key)
+                messages, last_consolidated = await self._session_repo.load_messages(
+                    tenant_key, session_key
+                )
             except Exception:
                 continue
             if not messages:
@@ -47,7 +58,9 @@ class DreamConversationLoader:
 
             start, end = ranges.get(session_key, (None, None))
             if conversation_type == "main" and start is not None:
-                selected = messages[max(0, start): min(len(messages), int(end or start) + 1)]
+                selected = messages[
+                    max(0, start) : min(len(messages), int(end or start) + 1)
+                ]
                 selected_start = max(0, start)
                 truncated = len(selected) > self._max_messages
             else:
@@ -58,17 +71,25 @@ class DreamConversationLoader:
 
             if len(selected) > self._max_messages:
                 selected_start += len(selected) - self._max_messages
-                selected = selected[-self._max_messages:]
-            selected_end = selected_start + len(selected) - 1 if selected else selected_start
-            slices.append(DreamConversationSlice(
-                conversation_type=conversation_type,
-                session_key=session_key,
-                messages=[dict(message) for message in selected if isinstance(message, dict)],
-                start_seq=selected_start,
-                end_seq=selected_end,
-                last_consolidated=int(last_consolidated or 0),
-                truncated=truncated,
-            ))
+                selected = selected[-self._max_messages :]
+            selected_end = (
+                selected_start + len(selected) - 1 if selected else selected_start
+            )
+            slices.append(
+                DreamConversationSlice(
+                    conversation_type=conversation_type,
+                    session_key=session_key,
+                    messages=[
+                        dict(message)
+                        for message in selected
+                        if isinstance(message, dict)
+                    ],
+                    start_seq=selected_start,
+                    end_seq=selected_end,
+                    last_consolidated=int(last_consolidated or 0),
+                    truncated=truncated,
+                )
+            )
         return slices
 
     def _conversation_type(self, session_key: str) -> str:
@@ -93,5 +114,8 @@ def _ranges_by_session(ledgers: list[Any]) -> dict[str, tuple[int | None, int | 
         old_start, old_end = previous
         starts = [int(value) for value in (old_start, start) if value is not None]
         ends = [int(value) for value in (old_end, end) if value is not None]
-        ranges[session_key] = (min(starts) if starts else None, max(ends) if ends else None)
+        ranges[session_key] = (
+            min(starts) if starts else None,
+            max(ends) if ends else None,
+        )
     return ranges

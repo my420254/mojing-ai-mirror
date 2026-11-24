@@ -3,7 +3,7 @@
 每个 Worker 绑定一个 stream，循环消费 + 分发 + ack。
 失败时最多重试 max_attempts 次，超限写入 dead-letter stream。
 
-用法（在 server.py 启动时）：
+用法(在 server.py 启动时)：
     postprocess_worker = TaskWorker(
         task_queue, "postprocess",
         consumer_group="mojing",
@@ -27,20 +27,21 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import (
+from Mojing.runtime.scope_lock import ScopeLockRegistry, ScopeLockTimeout
+from Mojing.runtime.task_protocol import (
     DEAD_LETTER_STREAM,
     TaskEnvelope,
     TaskExecutionResult,
     TaskStream,
     make_consumer_name,
 )
-from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
-from simpleclaw.runtime.scope_lock import ScopeLockRegistry, ScopeLockTimeout
-from simpleclaw.runtime.task_state import TaskStateStore
+from Mojing.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
+from Mojing.runtime.task_state import TaskStateStore
 
 TaskExecutor = Callable[[TaskEnvelope], Awaitable[TaskExecutionResult | None]]
 FinalFailureHandler = Callable[[TaskEnvelope, str], Awaitable[None]]
@@ -61,6 +62,7 @@ class TaskWorker:
         scope_locks: ScopeLockRegistry | None = None,
         action_usage_store: object | None = None,
         final_failure_handler: FinalFailureHandler | None = None,
+        max_concurrency: int = 1,
     ) -> None:
         self._queue = task_queue
         self._stream = stream
@@ -72,6 +74,7 @@ class TaskWorker:
         self._scope_locks = scope_locks
         self._action_usage_store = action_usage_store
         self._final_failure_handler = final_failure_handler
+        self._max_concurrency = max(1, int(max_concurrency))
         self._running = False
 
     @property
@@ -83,7 +86,9 @@ class TaskWorker:
         self._running = True
         logger.info(
             "TaskWorker started: stream={} consumer={} executors={}",
-            self._stream, self._name, list(self._executors),
+            self._stream,
+            self._name,
+            list(self._executors),
         )
         while self._running:
             try:
@@ -96,12 +101,23 @@ class TaskWorker:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                logger.error("TaskWorker.consume error: stream={} err={}", self._stream, exc)
+                logger.error(
+                    "TaskWorker.consume error: stream={} err={}", self._stream, exc
+                )
                 await asyncio.sleep(1)
                 continue
 
-            for msg in messages:
-                await self._handle(msg)
+            if self._max_concurrency <= 1 or len(messages) <= 1:
+                for msg in messages:
+                    await self._handle(msg)
+            else:
+                sem = asyncio.Semaphore(self._max_concurrency)
+
+                async def _bounded_handle(item: Any) -> None:
+                    async with sem:
+                        await self._handle(item)
+
+                await asyncio.gather(*(_bounded_handle(m) for m in messages))
 
     def stop(self) -> None:
         self._running = False
@@ -115,14 +131,19 @@ class TaskWorker:
                 "TaskWorker: no executor for task_type={}, acking and skipping",
                 task.task_type,
             )
-            await self._mark_failed(task, f"missing executor for task_type={task.task_type}")
+            await self._mark_failed(
+                task, f"missing executor for task_type={task.task_type}"
+            )
             await self._ack(msg)
             return
 
         if self._scope_locks is not None and task.scope_key:
             logger.debug(
                 "TaskWorker waiting scope lock: stream={} type={} task_id={} scope_key={}",
-                self._stream, task.task_type, task.task_id, task.scope_key,
+                self._stream,
+                task.task_type,
+                task.task_id,
+                task.scope_key,
             )
             try:
                 async with self._scope_locks.hold(task.scope_key):
@@ -147,9 +168,14 @@ class TaskWorker:
 
         link_token = None
         try:
-            from Mojing.api.request_link import RequestLink, bind as bind_request_link, reset as reset_request_link
+            from Mojing.api.request_link import RequestLink
+            from Mojing.api.request_link import bind as bind_request_link
+            from Mojing.api.request_link import reset as reset_request_link
+
             meta = getattr(task, "metadata", None) or {}
-            trace_id = str(getattr(task, "trace_id", "") or meta.get("trace_id") or "").strip()
+            trace_id = str(
+                getattr(task, "trace_id", "") or meta.get("trace_id") or ""
+            ).strip()
             user_id = str(getattr(task, "tenant_key", "") or "").strip()
             if trace_id or user_id:
                 link_token = bind_request_link(
@@ -168,7 +194,9 @@ class TaskWorker:
             if result is None:
                 result = TaskExecutionResult.succeeded(summary="completed")
             if result.status == "failed":
-                await self._handle_failure(msg, RuntimeError(result.error or result.summary))
+                await self._handle_failure(
+                    msg, RuntimeError(result.error or result.summary)
+                )
                 return
 
             if await self._was_cancelled(task):
@@ -193,8 +221,12 @@ class TaskWorker:
             if link_token is not None:
                 try:
                     reset_request_link(link_token)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "TaskWorker reset_request_link failed task_id={} err={}",
+                        task.task_id,
+                        exc,
+                    )
 
     async def _was_cancelled(self, task: TaskEnvelope) -> bool:
         get = getattr(self._task_state_store, "get", None)
@@ -210,7 +242,7 @@ class TaskWorker:
             logger.warning("TaskWorker.ack failed: {}", exc)
 
     async def _requeue_without_attempt(self, msg, task: TaskEnvelope) -> None:
-        """Put the same attempt back on the queue after a lock miss. Do not count a failure."""
+        """当抢占分布式锁未命中时将同一尝试重新放回待执行队列，且不计为一次业务失败重试。"""
         retry = TaskEnvelope(
             task_type=task.task_type,
             payload=task.payload,
@@ -227,7 +259,11 @@ class TaskWorker:
         try:
             await self._queue.enqueue(retry)
         except Exception as exc:
-            logger.error("TaskWorker lock-miss requeue failed: task_id={} err={}", task.task_id, exc)
+            logger.error(
+                "TaskWorker lock-miss requeue failed: task_id={} err={}",
+                task.task_id,
+                exc,
+            )
             return
         await self._ack(msg)
 
@@ -240,7 +276,13 @@ class TaskWorker:
         error_text = str(exc) or exc.__class__.__name__
         logger.warning(
             "TaskWorker failed: type={} task_id={} tenant={} session_key={} attempt={}/{} error={}",
-            task.task_type, task.task_id, task.tenant_key, task.session_key, next_attempt, task.max_attempts, error_text,
+            task.task_type,
+            task.task_id,
+            task.tenant_key,
+            task.session_key,
+            next_attempt,
+            task.max_attempts,
+            error_text,
         )
 
         await self._mark_failed(task, error_text)
@@ -270,7 +312,9 @@ class TaskWorker:
                     )
                 logger.info(
                     "TaskWorker retry enqueued: type={} task_id={} attempt={}",
-                    task.task_type, task.task_id, next_attempt,
+                    task.task_type,
+                    task.task_id,
+                    next_attempt,
                 )
             except Exception as enq_exc:
                 logger.error("TaskWorker retry enqueue failed: {}", enq_exc)
@@ -297,7 +341,9 @@ class TaskWorker:
                 await self._ack(msg)
                 logger.error(
                     "TaskWorker dead-letter: type={} task_id={} error={}",
-                    task.task_type, task.task_id, exc,
+                    task.task_type,
+                    task.task_id,
+                    exc,
                 )
             except Exception as dl_exc:
                 logger.error("TaskWorker dead-letter enqueue failed: {}", dl_exc)
@@ -310,7 +356,9 @@ class TaskWorker:
         except Exception as exc:
             logger.warning("TaskWorker.mark_running failed: {}", exc)
 
-    async def _mark_finished(self, task: TaskEnvelope, result: TaskExecutionResult) -> None:
+    async def _mark_finished(
+        self, task: TaskEnvelope, result: TaskExecutionResult
+    ) -> None:
         if self._task_state_store is None:
             return
         try:
@@ -318,7 +366,9 @@ class TaskWorker:
         except Exception as exc:
             logger.warning("TaskWorker.mark_finished failed: {}", exc)
 
-    async def _mark_failed(self, task: TaskEnvelope, error: str, *, summary: str | None = None) -> None:
+    async def _mark_failed(
+        self, task: TaskEnvelope, error: str, *, summary: str | None = None
+    ) -> None:
         if self._task_state_store is None:
             return
         try:
@@ -331,13 +381,17 @@ class TaskWorker:
         except Exception as exc:
             logger.warning("TaskWorker.mark_failed failed: {}", exc)
 
-    async def _record_action_succeeded(self, task: TaskEnvelope, result: TaskExecutionResult) -> None:
+    async def _record_action_succeeded(
+        self, task: TaskEnvelope, result: TaskExecutionResult
+    ) -> None:
         if result.status != "succeeded":
             return
         store = self._action_usage_store
         if store is None:
             return
-        tenant_key = str(task.tenant_key or task.payload.get("tenant_key") or "").strip()
+        tenant_key = str(
+            task.tenant_key or task.payload.get("tenant_key") or ""
+        ).strip()
         action_key = str(task.payload.get("action_key") or "").strip()
         if not tenant_key or not action_key:
             return
@@ -356,7 +410,9 @@ class TaskWorker:
         store = self._action_usage_store
         if store is None:
             return
-        tenant_key = str(task.tenant_key or task.payload.get("tenant_key") or "").strip()
+        tenant_key = str(
+            task.tenant_key or task.payload.get("tenant_key") or ""
+        ).strip()
         action_key = str(task.payload.get("action_key") or "").strip()
         if not tenant_key or not action_key:
             return

@@ -1,14 +1,15 @@
-"""PostgreSQL RuntimeTask repository for the Agent PG migration path."""
+"""Agent PostgreSQL 迁移架构下的 ''RuntimeTask'' 持久化仓储。"""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import (
+from Mojing.infra.json_utils import parse_json_dict as _parse_json
+from Mojing.runtime.task_protocol import (
     RuntimeEvidence,
     RuntimeTaskRecord,
     TaskEnvelope,
@@ -16,7 +17,6 @@ from simpleclaw.runtime.task_protocol import (
 )
 from Mojing.storage.postgres_database import PostgresDatabase
 from Mojing.storage.runtime_task_helpers import (
-    WAIT_EXTERNAL_ALIASES,
     claimed_by_host_patterns,
     dict_from_item,
     initial_business_ref,
@@ -24,6 +24,8 @@ from Mojing.storage.runtime_task_helpers import (
     normalize_status,
     optional_str,
     record_from_item,
+)
+from Mojing.storage.runtime_task_helpers import (
     task_id as resolve_task_id,
 )
 
@@ -58,7 +60,7 @@ _PG_SELECT_COLUMNS = """
 
 
 class PostgresRuntimeTaskRepository:
-    """agent.agent_runtime_tasks read/write adapter."""
+    """''agent.agent_runtime_tasks'' 运行时异步任务表的读写适配器。"""
 
     def __init__(self, db: PostgresDatabase) -> None:
         self._db = db
@@ -129,9 +131,18 @@ class PostgresRuntimeTaskRepository:
                     business_ref_id,
                     summary,
                 )
-                await self._record_event(conn, task_id=task.task_id, user_id=task.tenant_key, to_status="queued", trace_id=task.trace_id)
+                await self._record_event(
+                    conn,
+                    task_id=task.task_id,
+                    user_id=task.tenant_key,
+                    to_status="queued",
+                    trace_id=task.trace_id,
+                )
         except Exception as exc:
-            if ("uq_agent_runtime_tasks_active_dedupe" in str(exc) or "unique" in str(exc).lower()) and task.scope_key:
+            if (
+                "uq_agent_runtime_tasks_active_dedupe" in str(exc)
+                or "unique" in str(exc).lower()
+            ) and task.scope_key:
                 active = await self.find_active_by_scope_key(
                     tenant_key=task.tenant_key or "",
                     task_type=task.task_type,
@@ -142,7 +153,9 @@ class PostgresRuntimeTaskRepository:
             raise
         return await self.get(task.task_id)
 
-    async def attach_queue_message_id(self, task: TaskEnvelope | str, queue_message_id: str) -> RuntimeTaskRecord | None:
+    async def attach_queue_message_id(
+        self, task: TaskEnvelope | str, queue_message_id: str
+    ) -> RuntimeTaskRecord | None:
         task_id = resolve_task_id(task)
         async with self._db.acquire() as conn:
             await conn.execute(
@@ -187,11 +200,15 @@ class PostgresRuntimeTaskRepository:
         task_id = resolve_task_id(task)
         async with self._db.acquire() as conn:
             output = await self._fetch_output(conn, task_id)
-            output.update({
-                "stageCode": str(stage_code or "").strip(),
-                "currentTitle": str(current_title or "").strip(),
-                "progressUpdatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
-            })
+            output.update(
+                {
+                    "stageCode": str(stage_code or "").strip(),
+                    "currentTitle": str(current_title or "").strip(),
+                    "progressUpdatedAt": datetime.now(UTC).strftime(
+                        "%Y-%m-%d %H:%M:%S"
+                    ),
+                }
+            )
             if progress_percent is not None:
                 percent = max(0, min(100, int(progress_percent)))
                 output["progress"] = percent
@@ -257,10 +274,17 @@ class PostgresRuntimeTaskRepository:
                 list(_TERMINAL_STATUSES),
             )
             if _rows_changed(update_status):
-                await self._record_event(conn, task_id=task_id, to_status="wait_external", external_task_id=external_job_id)
+                await self._record_event(
+                    conn,
+                    task_id=task_id,
+                    to_status="wait_external",
+                    external_task_id=external_job_id,
+                )
         return await self.get(task_id)
 
-    async def mark_waiting_external(self, task: TaskEnvelope | str, **kwargs: Any) -> RuntimeTaskRecord | None:
+    async def mark_waiting_external(
+        self, task: TaskEnvelope | str, **kwargs: Any
+    ) -> RuntimeTaskRecord | None:
         return await self.mark_wait_external(task, **kwargs)
 
     async def mark_succeeded(
@@ -340,7 +364,12 @@ class PostgresRuntimeTaskRepository:
                 list(_TERMINAL_STATUSES),
             )
             if _rows_changed(update_status):
-                await self._record_event(conn, task_id=task_id, to_status="failed", error_message=(error or "")[:2000])
+                await self._record_event(
+                    conn,
+                    task_id=task_id,
+                    to_status="failed",
+                    error_message=(error or "")[:2000],
+                )
         return await self.get(task_id)
 
     async def claim_outbox_task(
@@ -350,7 +379,7 @@ class PostgresRuntimeTaskRepository:
         task_id: str | None = None,
         candidate_task_ids: tuple[str, ...] | list[str] | set[str] | None = None,
         min_queued_age_s: float = 5.0,
-        min_sending_age_s: float = 60.0,
+        min_sending_age_s: float = 600.0,
         task_types: tuple[str, ...] | list[str] | set[str] = (
             "deep_research",
             "image_analysis",
@@ -358,13 +387,15 @@ class PostgresRuntimeTaskRepository:
             "cabinet_product_research",
         ),
     ) -> dict[str, Any] | None:
-        """Atomic claim of an outbox task with conditional row-level locking.
+        """借助条件行级锁原子认领一条事务发件箱(Outbox)任务。
 
-        Guarantees that ONLY 1 Pod claims the task and enters 'sending' state.
-        Uses FOR UPDATE SKIP LOCKED to prevent multi-pod race conditions.
+        基于 PostgreSQL ''FOR UPDATE SKIP LOCKED'' 彻底消除多 Pod Worker 间的并发争抢竞态，
+        确保同一任务在任意时刻有且仅有 1 个实例认领并原子切换至 ''sending'' 状态。
         """
         target_types = list(task_types)
-        candidate_ids = list(candidate_task_ids) if candidate_task_ids is not None else None
+        candidate_ids = (
+            list(candidate_task_ids) if candidate_task_ids is not None else None
+        )
         async with self._db.acquire() as conn:
             if task_id:
                 sql = f"""
@@ -437,7 +468,7 @@ class PostgresRuntimeTaskRepository:
         *,
         error: str = "",
     ) -> RuntimeTaskRecord | None:
-        """Revert a failed sending task back to 'queued' state for retry."""
+        """将发送/派发失败的任务安全回退至 ''queued'' 状态以便退避重试。"""
         task_id = resolve_task_id(task)
         async with self._db.acquire() as conn:
             update_status = await conn.execute(
@@ -455,7 +486,12 @@ class PostgresRuntimeTaskRepository:
                 task_id,
             )
             if _rows_changed(update_status):
-                await self._record_event(conn, task_id=task_id, to_status="queued", error_message=(error or "")[:2000])
+                await self._record_event(
+                    conn,
+                    task_id=task_id,
+                    to_status="queued",
+                    error_message=(error or "")[:2000],
+                )
         return await self.get(task_id)
 
     async def mark_cancelled(
@@ -491,11 +527,18 @@ class PostgresRuntimeTaskRepository:
                 await self._record_event(conn, task_id=task_id, to_status="cancelled")
         return await self.get(task_id)
 
-    async def mark_finished(self, task: TaskEnvelope, result: TaskExecutionResult) -> RuntimeTaskRecord | None:
+    async def mark_finished(
+        self, task: TaskEnvelope, result: TaskExecutionResult
+    ) -> RuntimeTaskRecord | None:
         status = normalize_status(result.status)
         details = dict(result.details or {})
         if status == "failed":
-            return await self.mark_failed(task, result.error or "runtime task failed", summary=result.summary, evidence=result.evidence)
+            return await self.mark_failed(
+                task,
+                result.error or "runtime task failed",
+                summary=result.summary,
+                evidence=result.evidence,
+            )
         if status == "wait_external":
             return await self.mark_wait_external(
                 task,
@@ -514,9 +557,6 @@ class PostgresRuntimeTaskRepository:
             output_json=output_json or None,
             evidence=result.evidence,
         )
-
-    async def mark_task_succeeded(self, task_id: str, *, summary: str = "") -> None:
-        await self.mark_succeeded(str(task_id), summary=summary or None)
 
     async def mark_task_failed(self, task_id: str, *, error: str) -> None:
         await self.mark_failed(str(task_id), error)
@@ -537,9 +577,6 @@ class PostgresRuntimeTaskRepository:
             claimed_by_hosts=claimed_by_hosts,
         )
 
-    async def list_triggered(self, **kwargs: Any) -> list[dict[str, Any]]:
-        return await self.list_wait_external(**kwargs)
-
     async def fail_stale_tasks(
         self,
         *,
@@ -549,10 +586,10 @@ class PostgresRuntimeTaskRepository:
         tenant_key: str | None = None,
         error_message: str = "EXTERNAL_TIMEOUT: 任务执行超时或外部服务无响应",
     ) -> int:
-        """扫描并收割长时间未更新的僵尸任务（默认 wait_external / running），置为 failed 并记录审计流水。"""
+        """扫描并收割长时间未更新的僵尸任务(默认 wait_external / running)，置为 failed 并记录审计流水。"""
         if max_age_s <= 0:
             return 0
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=max(max_age_s, 1))
+        cutoff = datetime.now(UTC) - timedelta(seconds=max(max_age_s, 1))
         async with self._db.acquire() as conn:
             query = """
                 SELECT task_id, status, user_id, trace_id, external_task_id, external_service
@@ -605,7 +642,7 @@ class PostgresRuntimeTaskRepository:
                              $8, now(), now(), false)
                         ON CONFLICT (event_id) DO NOTHING
                         """,
-                        f"{r['task_id']}:timeout:{datetime.now(timezone.utc).timestamp()}",
+                        f"{r['task_id']}:timeout:{datetime.now(UTC).timestamp()}",
                         r["task_id"],
                         r["user_id"] or "",
                         r["status"],
@@ -615,7 +652,11 @@ class PostgresRuntimeTaskRepository:
                         error_message[:2000],
                     )
                 except Exception as exc:
-                    logger.warning("fail_stale_tasks record event error for task {}: {}", r["task_id"], exc)
+                    logger.warning(
+                        "fail_stale_tasks record event error for task {}: {}",
+                        r["task_id"],
+                        exc,
+                    )
 
             return len(task_ids)
 
@@ -624,20 +665,25 @@ class PostgresRuntimeTaskRepository:
         return record_from_item(row) if row else None
 
     async def get_retry_envelope(self, task_id: str) -> TaskEnvelope | None:
-        """Keep the original routing and serialization scope for a user retry."""
+        """用户重试触发时保留原任务的路由键与串行化互斥作用域。"""
         row = await self._fetch_task(str(task_id))
         if not row:
             return None
         data = dict_from_item(row)
         return TaskEnvelope(
-            task_type=data["task_type"], stream=data["stream_name"],
-            payload=data["payload"], tenant_key=data.get("tenant_key"),
-            session_key=data.get("session_key"), scope_key=data.get("scope_key"),
+            task_type=data["task_type"],
+            stream=data["stream_name"],
+            payload=data["payload"],
+            tenant_key=data.get("tenant_key"),
+            session_key=data.get("session_key"),
+            scope_key=data.get("scope_key"),
             service_role=data.get("service_role"),
             max_attempts=int(data.get("max_attempts") or 3),
         )
 
-    async def find_latest_task_for(self, *, tenant_key: str, task_type: str) -> dict[str, Any] | None:
+    async def find_latest_task_for(
+        self, *, tenant_key: str, task_type: str
+    ) -> dict[str, Any] | None:
         row = await self._fetch_one(
             """
             SELECT {cols}
@@ -665,7 +711,9 @@ class PostgresRuntimeTaskRepository:
             )
         return row is not None
 
-    async def find_latest_succeeded_task_for(self, *, tenant_key: str, task_type: str) -> dict[str, Any] | None:
+    async def find_latest_succeeded_task_for(
+        self, *, tenant_key: str, task_type: str
+    ) -> dict[str, Any] | None:
         row = await self._fetch_one(
             """
             SELECT {cols}
@@ -726,7 +774,7 @@ class PostgresRuntimeTaskRepository:
                   AND status = ANY($2::text[])
                   AND service_role = 'mojing:obligation-dispatch'
                   AND input_json->>'source' = 'obligation'
-                  AND ($3::text[] = '{}'::text[] OR input_json->>'action_key' = ANY($3::text[]))
+                  AND ($3::text[] = '{{}}'::text[] OR input_json->>'action_key' = ANY($3::text[]))
                   AND deleted = false
                 ORDER BY created_at DESC, updated_at DESC
                 LIMIT $4
@@ -738,7 +786,9 @@ class PostgresRuntimeTaskRepository:
             )
         return [dict_from_item(dict(row)) for row in rows]
 
-    async def find_active_by_scope_key(self, *, tenant_key: str, task_type: str, scope_key: str) -> dict[str, Any] | None:
+    async def find_active_by_scope_key(
+        self, *, tenant_key: str, task_type: str, scope_key: str
+    ) -> dict[str, Any] | None:
         row = await self._fetch_one(
             """
             SELECT {cols}
@@ -755,7 +805,9 @@ class PostgresRuntimeTaskRepository:
         )
         return dict_from_item(row) if row else None
 
-    async def find_latest_by_scope_key(self, *, tenant_key: str, task_type: str, scope_key: str) -> dict[str, Any] | None:
+    async def find_latest_by_scope_key(
+        self, *, tenant_key: str, task_type: str, scope_key: str
+    ) -> dict[str, Any] | None:
         row = await self._fetch_one(
             """
             SELECT {cols}
@@ -770,7 +822,9 @@ class PostgresRuntimeTaskRepository:
         )
         return dict_from_item(row) if row else None
 
-    async def find_latest_by_source_task_id(self, *, tenant_key: str, task_type: str, source_task_id: str) -> dict[str, Any] | None:
+    async def find_latest_by_source_task_id(
+        self, *, tenant_key: str, task_type: str, source_task_id: str
+    ) -> dict[str, Any] | None:
         source_task_id = str(source_task_id or "").strip()
         if not source_task_id:
             return None
@@ -791,7 +845,9 @@ class PostgresRuntimeTaskRepository:
         )
         return dict_from_item(row) if row else None
 
-    async def find_latest_handoff_dispatch(self, *, tenant_key: str, session_key: str, action_key: str) -> dict[str, Any] | None:
+    async def find_latest_handoff_dispatch(
+        self, *, tenant_key: str, session_key: str, action_key: str
+    ) -> dict[str, Any] | None:
         row = await self._fetch_one(
             """
             SELECT {cols}
@@ -811,7 +867,9 @@ class PostgresRuntimeTaskRepository:
         )
         return dict_from_item(row) if row else None
 
-    async def find_latest_by_parent_handoff_task_id(self, *, tenant_key: str, task_type: str, parent_handoff_task_id: str) -> dict[str, Any] | None:
+    async def find_latest_by_parent_handoff_task_id(
+        self, *, tenant_key: str, task_type: str, parent_handoff_task_id: str
+    ) -> dict[str, Any] | None:
         parent_handoff_task_id = str(parent_handoff_task_id or "").strip()
         if not tenant_key or not task_type or not parent_handoff_task_id:
             return None
@@ -832,7 +890,9 @@ class PostgresRuntimeTaskRepository:
         )
         return dict_from_item(row) if row else None
 
-    async def list_recent(self, *, tenant_key: str = "", limit: int = 20) -> list[dict[str, Any]]:
+    async def list_recent(
+        self, *, tenant_key: str = "", limit: int = 20
+    ) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit or 20), 200))
         if tenant_key:
             rows = await self._fetch_many(
@@ -892,7 +952,9 @@ class PostgresRuntimeTaskRepository:
         )
         return [record_from_item(row) for row in rows]
 
-    async def record_evidence(self, task_id: str, evidence: RuntimeEvidence | list[RuntimeEvidence]) -> list[RuntimeEvidence]:
+    async def record_evidence(
+        self, task_id: str, evidence: RuntimeEvidence | list[RuntimeEvidence]
+    ) -> list[RuntimeEvidence]:
         del task_id
         return evidence if isinstance(evidence, list) else [evidence]
 
@@ -915,7 +977,11 @@ class PostgresRuntimeTaskRepository:
         limit = max(1, min(int(limit or 100), 500))
         claimed_by_clause = ""
         claimed_by_args: list[str] = []
-        exact_claimed_by = tuple(str(v or "").strip() for v in claimed_by_values or () if str(v or "").strip())
+        exact_claimed_by = tuple(
+            str(v or "").strip()
+            for v in claimed_by_values or ()
+            if str(v or "").strip()
+        )
         if exact_claimed_by:
             claimed_by_clause = " AND claimed_by = ANY($3::text[])"
             claimed_by_args = list(exact_claimed_by)
@@ -1059,7 +1125,7 @@ class PostgresRuntimeTaskRepository:
                  $9, now(), now(), false)
             ON CONFLICT (event_id) DO NOTHING
             """,
-            f"{task_id}:{to_status}:{datetime.now(timezone.utc).timestamp()}",
+            f"{task_id}:{to_status}:{datetime.now(UTC).timestamp()}",
             task_id,
             user_id or row["user_id"] or "",
             row["status"],
@@ -1069,16 +1135,6 @@ class PostgresRuntimeTaskRepository:
             trace_id or row["trace_id"],
             error_message,
         )
-
-
-def _parse_json(value: Any) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return value
-    try:
-        parsed = json.loads(value or "{}")
-    except (TypeError, json.JSONDecodeError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
 
 
 def _rows_changed(status: Any) -> bool:

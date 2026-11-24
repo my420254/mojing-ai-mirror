@@ -1,25 +1,24 @@
-"""Subagent dispatch executor."""
-
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
-from simpleclaw.subagent.runtime import SubagentRunRequest
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.subagent.runtime import SubagentRunRequest
 
 if TYPE_CHECKING:
     from Mojing.storage.subagent_store import SubagentStore
 
 
 def make_subagent_dispatch_executor(
-    subagent_store: "SubagentStore",
+    subagent_store: SubagentStore,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """在后台运行一轮子 Agent 对话（如肌肤日记）。"""
+    """在后台运行一轮子 Agent 对话(如肌肤日记)。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
-        from simpleclaw.runtime.turn_budget import get_current_turn_budget
+        from Mojing.runtime.turn_budget import get_current_turn_budget
 
         budget = get_current_turn_budget()
         if budget is not None:
@@ -33,11 +32,15 @@ def make_subagent_dispatch_executor(
 
         p = task.payload
         session_key = p["session_key"]
-        tenant_key  = p["tenant_key"]
-        message     = p.get("user_query") or p["message"]
-        handoff_contract = _enrich_handoff_contract(p, parent_handoff_task_id=task.task_id)
+        tenant_key = p["tenant_key"]
+        message = p.get("user_query") or p["message"]
+        handoff_contract = _enrich_handoff_contract(
+            p, parent_handoff_task_id=task.task_id
+        )
         subagent = subagent_store.find_subagent(session_key)
-        subagent_name = getattr(subagent, "name", "") or _subagent_name_from_session(session_key)
+        subagent_name = getattr(subagent, "name", "") or _subagent_name_from_session(
+            session_key
+        )
         subagent_run_request = SubagentRunRequest(
             tenant_key=tenant_key,
             session_key=session_key,
@@ -74,7 +77,8 @@ def make_subagent_dispatch_executor(
         )
         logger.info(
             "executor.subagent_dispatch ok: session={} tenant={}",
-            session_key, tenant_key,
+            session_key,
+            tenant_key,
         )
         return TaskExecutionResult.succeeded(
             summary="subagent dispatch completed",
@@ -91,10 +95,17 @@ def _enrich_handoff_contract(
     contract = dict(payload.get("handoff_contract") or {})
     if contract:
         contract["parent_handoff_task_id"] = str(parent_handoff_task_id or "").strip()
-        original = str(payload.get("original_user_query") or payload.get("message") or "").strip()
+        original = str(
+            payload.get("original_user_query") or payload.get("message") or ""
+        ).strip()
         if original:
             contract["original_user_query"] = original
-        for key in ("origin_session_key", "source_task_id", "source_image_id", "source_image_ref"):
+        for key in (
+            "origin_session_key",
+            "source_task_id",
+            "source_image_id",
+            "source_image_ref",
+        ):
             value = str(payload.get(key) or "").strip()
             if value:
                 contract[key] = value

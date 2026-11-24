@@ -45,12 +45,18 @@ def _load_env_file(path: Path) -> dict[str, str]:
 
 
 MJ_ENV = _load_env_file(Path("/home/yang/mojing/mojing_agent/.env"))
-ARK_BASE_URL = MJ_ENV.get("VOLCENGINE_API_BASE", "https://ark.cn-beijing.volces.com/api/v3")
+ARK_BASE_URL = MJ_ENV.get(
+    "VOLCENGINE_API_BASE", "https://ark.cn-beijing.volces.com/api/v3"
+)
 ARK_API_KEY = MJ_ENV.get("VOLCENGINE_MAIN_API_KEY", "")
 ARK_PRO_MODEL = MJ_ENV.get("VOLCENGINE_MODEL", "doubao-seed-2-0-pro-260215")
 ARK_LITE_MODEL = MJ_ENV.get("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260428")
-ARK_MINI_MODEL = MJ_ENV.get("VOLCENGINE_FIRST_TOKEN_MODEL", "doubao-seed-2-0-mini-260428")
-PG_DSN = MJ_ENV.get("AGENT_POSTGRES_DSN", "postgresql://postgres:123456@127.0.0.1:15432/Mojing")
+ARK_MINI_MODEL = MJ_ENV.get(
+    "VOLCENGINE_FIRST_TOKEN_MODEL", "doubao-seed-2-0-mini-260428"
+)
+PG_DSN = MJ_ENV.get(
+    "AGENT_POSTGRES_DSN", "postgresql://postgres:123456@127.0.0.1:15432/Mojing"
+)
 REDIS_URL = "redis://127.0.0.1:16379/0"
 KAFKA_BOOTSTRAP = "127.0.0.1:19092"
 
@@ -94,7 +100,8 @@ async def probe_ttft_and_critical_path() -> dict[str, Any]:
                 },
                 {
                     "role": "user",
-                    "content": "问题：兰蔻小黑瓶适合我吗？\n候选记忆：\n" + "\n".join(memory_candidates),
+                    "content": "问题：兰蔻小黑瓶适合我吗？\n候选记忆：\n"
+                    + "\n".join(memory_candidates),
                 },
             ],
             temperature=0.0,
@@ -121,7 +128,7 @@ async def probe_ttft_and_critical_path() -> dict[str, Any]:
                         {"role": "system", "content": sys_prompt},
                         {
                             "role": "user",
-                            "content": f"我刚刷完水杨酸棉片，脸有点泛红，能马上涂Olay小白瓶吗？（测试轮次 {r+1}）",
+                            "content": f"我刚刷完水杨酸棉片，脸有点泛红，能马上涂Olay小白瓶吗？（测试轮次 {r + 1}）",
                         },
                     ],
                     "temperature": 0.2,
@@ -155,14 +162,18 @@ async def probe_ttft_and_critical_path() -> dict[str, Any]:
         pro_compact = await _measure_stream(ARK_PRO_MODEL, with_tools=False, runs=3)
 
         # These sums are two separate timers added together. They are not one user turn.
-        separate_sum_before_ms = round(legacy_llm_memory_select_ms + pro_with_tools["ttft_p50_ms"], 2)
+        separate_sum_before_ms = round(
+            legacy_llm_memory_select_ms + pro_with_tools["ttft_p50_ms"], 2
+        )
         separate_sum_after_ms = round(vector_topk_ms + pro_with_tools["ttft_p50_ms"], 2)
 
         return {
             "pre_llm_retrieval_comparison": {
                 "lite_memory_select_20_items_ms": round(legacy_llm_memory_select_ms, 2),
                 "pgvector_nearest_neighbor_top5_ms": round(vector_topk_ms, 2),
-                "separate_call_time_ratio": round(legacy_llm_memory_select_ms / max(vector_topk_ms, 0.1), 1),
+                "separate_call_time_ratio": round(
+                    legacy_llm_memory_select_ms / max(vector_topk_ms, 0.1), 1
+                ),
                 "includes_bm25": False,
                 "includes_rrf": False,
                 "includes_sql_metadata_filter": False,
@@ -247,7 +258,9 @@ async def probe_redis_streams_pel_recovery() -> dict[str, Any]:
         recovered_count = 0
         dlq_routed_count = 0
         idempotent_locked_count = 0
-        pending_delivery_map = {item["message_id"]: item["times_delivered"] for item in pending_before}
+        pending_delivery_map = {
+            item["message_id"]: item["times_delivered"] for item in pending_before
+        }
 
         for entry_id, fields in claimed_entries:
             deliveries = pending_delivery_map.get(entry_id, 1)
@@ -256,7 +269,11 @@ async def probe_redis_streams_pel_recovery() -> dict[str, Any]:
                 # Exceeded max retry -> push to DLQ and XACK
                 await r.xadd(
                     dlq_key,
-                    {**fields, "orig_entry_id": entry_id, "reason": f"max_deliveries_exceeded ({deliveries})"},
+                    {
+                        **fields,
+                        "orig_entry_id": entry_id,
+                        "reason": f"max_deliveries_exceeded ({deliveries})",
+                    },
                 )
                 await r.xack(stream_key, group_name, entry_id)
                 dlq_routed_count += 1
@@ -328,7 +345,9 @@ def probe_kafka_consumer_lag_and_drain() -> dict[str, Any]:
             pass
 
     # 1. Produce burst of 20 async skin_analysis events
-    producer = Producer({"bootstrap.servers": KAFKA_BOOTSTRAP, "client.id": "mojing-probe-producer"})
+    producer = Producer(
+        {"bootstrap.servers": KAFKA_BOOTSTRAP, "client.id": "mojing-probe-producer"}
+    )
     t_prod_start = time.perf_counter()
     for i in range(20):
         payload = json.dumps(
@@ -339,7 +358,7 @@ def probe_kafka_consumer_lag_and_drain() -> dict[str, Any]:
                 "seq": i,
             }
         ).encode("utf-8")
-        producer.produce(topic, key=f"user_{(i % 4) + 1}".encode("utf-8"), value=payload)
+        producer.produce(topic, key=f"user_{(i % 4) + 1}".encode(), value=payload)
     producer.flush(timeout=10)
     produce_20_ms = (time.perf_counter() - t_prod_start) * 1000.0
 
@@ -371,7 +390,11 @@ def probe_kafka_consumer_lag_and_drain() -> dict[str, Any]:
     tp = TopicPartition(topic, 0)
     low_offset, high_offset = consumer.get_watermark_offsets(tp, timeout=5.0)
     committed_list = consumer.committed([tp], timeout=5.0)
-    committed_offset = committed_list[0].offset if committed_list and committed_list[0].offset >= 0 else 0
+    committed_offset = (
+        committed_list[0].offset
+        if committed_list and committed_list[0].offset >= 0
+        else 0
+    )
     lag_during_backlog = high_offset - committed_offset
 
     # 4. Drain remaining messages asynchronously & commit
@@ -391,7 +414,9 @@ def probe_kafka_consumer_lag_and_drain() -> dict[str, Any]:
     _, high_after = consumer.get_watermark_offsets(tp, timeout=5.0)
     committed_after_list = consumer.committed([tp], timeout=5.0)
     committed_after = (
-        committed_after_list[0].offset if committed_after_list and committed_after_list[0].offset >= 0 else 0
+        committed_after_list[0].offset
+        if committed_after_list and committed_after_list[0].offset >= 0
+        else 0
     )
     lag_after_drain = high_after - committed_after
     consumer.close()
@@ -431,7 +456,9 @@ async def main() -> None:
         "kafka_consumer_lag_probe": kafka_report,
     }
     out_path = REPORT_DIR / "infra_probes_report.json"
-    out_path.write_text(json.dumps(full_report, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_path.write_text(
+        json.dumps(full_report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     print("=== STAGE 3: INFRASTRUCTURE PROBES REPORT ===")
     print(json.dumps(full_report, ensure_ascii=False, indent=2))
 

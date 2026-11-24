@@ -1,4 +1,4 @@
-"""Mojing runtime task type names."""
+"""Mojing 运行时后台异步任务类型(Task Type)常量命名空间。"""
 
 from __future__ import annotations
 

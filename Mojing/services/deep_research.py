@@ -1,4 +1,4 @@
-"""HTTP client for the external DeepResearch service."""
+"""外部深度护肤研究服务(DeepResearch)客户端与只读存储读取接口。"""
 
 from __future__ import annotations
 
@@ -7,9 +7,16 @@ from typing import Any
 
 from loguru import logger
 
+from Mojing.services._pg_helpers import is_uuid as _is_uuid
+from Mojing.services._pg_helpers import parse_json_dict
+
+
+class ReportQueryError(RuntimeError):
+    """本地深度报告查询异常：调用方绝不能将查询失败误判为“用户尚无报告”。"""
+
 
 class DeepResearchServiceClient:
-    """Read DeepResearch-owned selected content through its public API."""
+    """从本地 PostgreSQL 或外部 DeepResearch API 读取其归属管理的报告正文快照。"""
 
     def __init__(
         self,
@@ -17,10 +24,12 @@ class DeepResearchServiceClient:
         base_url: str,
         timeout_s: float = 5.0,
         transport: Any | None = None,
+        db: Any | None = None,
     ) -> None:
         self._base_url = str(base_url or "").strip().rstrip("/")
         self._timeout_s = max(1.0, float(timeout_s or 5.0))
         self._transport = transport
+        self._db = db
         self._local_reports: dict[str, dict[str, Any]] = {}
 
     def register_local_report(self, report_id: str, report: dict[str, Any]) -> None:
@@ -31,7 +40,7 @@ class DeepResearchServiceClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._base_url)
+        return bool(self._db is not None or self._base_url)
 
     async def get_service_content(
         self,
@@ -41,29 +50,38 @@ class DeepResearchServiceClient:
         session_id: str,
         message_id: str,
     ) -> dict[str, Any] | None:
-        def _fallback_local() -> dict[str, Any] | None:
-            local = self._local_reports.get(task_id) or (
-                next(reversed(list(self._local_reports.values())), None) if self._local_reports else None
+        clean_task_id = _required_text(task_id, "task_id")
+        clean_user_id = _required_text(user_id, "user_id")
+
+        if self._db is not None and _is_uuid(clean_user_id):
+            pg_row = await self._pg_get_by_task(
+                task_id=clean_task_id, user_id=clean_user_id
             )
-            if local:
-                return {
-                    "report_id": local.get("report_id") or task_id,
-                    "content_id": local.get("report_id") or task_id,
-                    "status": "completed",
-                    "title": local.get("title") or "深度护肤分析报告",
-                    "summary": local.get("summary") or "深度分析报告已生成",
-                    "content": local,
-                    "data": {
-                        "content_markdown": local.get("content_markdown") or "",
-                    },
-                }
+            if pg_row is not None:
+                return pg_row
+
+        local = self._local_reports.get(clean_task_id)
+        if local:
+            return {
+                "report_id": local.get("report_id") or clean_task_id,
+                "content_id": local.get("report_id") or clean_task_id,
+                "status": "completed",
+                "title": local.get("title") or "深度护肤分析报告",
+                "summary": local.get("summary") or "深度分析报告已生成",
+                "content": local,
+                "data": {
+                    "content_markdown": local.get("content_markdown") or "",
+                },
+            }
+
+        if self._db is not None:
             return None
 
-        if not self.enabled:
-            return _fallback_local()
+        if not self._base_url:
+            return None
         params = {
-            "task_id": _required_text(task_id, "task_id"),
-            "user_id": _required_text(user_id, "user_id"),
+            "task_id": clean_task_id,
+            "user_id": clean_user_id,
             "session_id": _required_text(session_id, "session_id"),
             "message_id": _required_text(message_id, "message_id"),
         }
@@ -71,34 +89,84 @@ class DeepResearchServiceClient:
             import httpx
         except ImportError:
             logger.warning("DeepResearch service query skipped: httpx is required")
-            return _fallback_local()
+            return None
 
         try:
-            client_kwargs: dict[str, Any] = {"timeout": self._timeout_s}
+            client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
             if self._transport is not None:
                 client_kwargs["transport"] = self._transport
             async with httpx.AsyncClient(**client_kwargs) as client:
-                response = await client.get(f"{self._base_url}/api/deep-report/selected-content", params=params)
+                response = await client.get(
+                    f"{self._base_url}/api/deep-report/selected-content", params=params
+                )
                 if response.status_code == 404:
-                    return _fallback_local()
+                    return None
                 response.raise_for_status()
                 payload = response.json()
-        except (httpx.TimeoutException, httpx.HTTPStatusError, httpx.RequestError, ValueError) as exc:
-            logger.warning("DeepResearch service query failed: task_id={} err={}, using local fallback", task_id, exc)
-            return _fallback_local()
+        except (
+            httpx.TimeoutException,
+            httpx.HTTPStatusError,
+            httpx.RequestError,
+            ValueError,
+        ) as exc:
+            logger.warning(
+                "DeepResearch service query failed: task_id={} err={}",
+                clean_task_id,
+                exc,
+            )
+            return None
 
-        return payload if isinstance(payload, dict) else _fallback_local()
+        return payload if isinstance(payload, dict) else None
+
+    async def _pg_get_by_task(
+        self, *, task_id: str, user_id: str
+    ) -> dict[str, Any] | None:
+        sql = """
+            SELECT report_id, title, summary, content_md, payload_json
+            FROM backend.deep_reports
+            WHERE task_id = $1 AND user_id = $2::uuid AND deleted = FALSE
+            ORDER BY created_at DESC
+            LIMIT 1
+        """
+        try:
+            async with self._db.acquire() as conn:
+                row = await conn.fetchrow(sql, task_id, user_id)
+        except Exception as exc:
+            logger.warning("PG deep_reports lookup failed: {}", exc)
+            raise ReportQueryError("deep report query failed") from exc
+        if row is None:
+            return None
+        payload = parse_json_dict(row.get("payload_json"))
+        return {
+            "report_id": str(row.get("report_id") or task_id),
+            "content_id": str(row.get("report_id") or task_id),
+            "status": "completed",
+            "title": str(row.get("title") or ""),
+            "summary": str(row.get("summary") or ""),
+            "content": payload,
+            "data": {
+                "content_markdown": str(
+                    row.get("content_md") or payload.get("content") or ""
+                ),
+            },
+        }
 
 
 def compact_deep_research_content(payload: dict[str, Any] | None) -> dict[str, Any]:
-    """Return a runtime-safe summary of DeepResearch selected content."""
+    """生成面向 Agent 运行时安全注入的深度报告精简摘要视图。"""
     if not isinstance(payload, dict):
         return {}
     content = _dict(payload.get("content"))
     data = _dict(payload.get("data"))
     content_json = _dict(data.get("content_json") or payload.get("content_json"))
-    summary = _selected_summary(content_json) or _text(content.get("summary") or payload.get("summary"))
-    markdown = _text(data.get("content_markdown") or payload.get("content_markdown") or content.get("content_markdown"))
+    summary = _selected_summary(content_json) or _text(
+        content.get("summary") or payload.get("summary")
+    )
+    markdown = _text(
+        data.get("content_markdown")
+        or payload.get("content_markdown")
+        or content.get("content_markdown")
+    )
 
     compact: dict[str, Any] = {}
     for key, value in (
@@ -107,7 +175,12 @@ def compact_deep_research_content(payload: dict[str, Any] | None) -> dict[str, A
         ("status", payload.get("status") or content.get("status")),
         ("title", payload.get("title") or content.get("title")),
         ("content_date", payload.get("content_date") or content.get("content_date")),
-        ("version", payload.get("version") if payload.get("version") is not None else content.get("version")),
+        (
+            "version",
+            payload.get("version")
+            if payload.get("version") is not None
+            else content.get("version"),
+        ),
         ("summary", summary),
     ):
         if value not in (None, ""):
@@ -116,7 +189,9 @@ def compact_deep_research_content(payload: dict[str, Any] | None) -> dict[str, A
         compact["content_markdown_preview"] = markdown[:1500]
     if content_json:
         compact["selected_content_json"] = content_json
-        compact["selected_content_preview"] = json.dumps(content_json, ensure_ascii=False)[:5000]
+        compact["selected_content_preview"] = json.dumps(
+            content_json, ensure_ascii=False
+        )[:5000]
     return compact
 
 

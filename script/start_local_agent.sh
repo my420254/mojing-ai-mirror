@@ -266,11 +266,9 @@ echo "$NEW_PID" > "$PID_FILE"
 echo "$PORT" > "$RUN_DIR/local-agent.port"
 
 for _ in $(seq 1 30); do
-  if curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
+  if curl -sf --noproxy '*' "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
     echo "[start_local_agent] 启动成功 pid=$NEW_PID"
     echo "[start_local_agent] health: http://127.0.0.1:${PORT}/health"
-    echo "[start_local_agent] 探针示例:"
-    echo "  python3 script/probe_rapid_interrupt.py --base-url http://127.0.0.1:${PORT} --interrupt-after-ms 1500"
     exit 0
   fi
   if ! kill -0 "$NEW_PID" 2>/dev/null; then

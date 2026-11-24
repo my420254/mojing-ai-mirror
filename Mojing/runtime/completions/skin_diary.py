@@ -1,4 +1,4 @@
-"""Coordinate skin_diary lifecycle events with Mojing runtime activations."""
+"""协调外部 ''skin_diary'' 肌肤日记生命周期事件与 Mojing 运行时主动唤醒的流转。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from Mojing.runtime.task_types import MojingTaskType
 
 
 class SkinDiaryCompletionCoordinator:
-    """Turn external skin_diary lifecycle events into RuntimeTask outcomes."""
+    """将外部肌肤日记服务生命周期事件归并为 ''RuntimeTask'' 终态并触发完成事件通知。"""
 
     def __init__(
         self,
@@ -46,7 +46,9 @@ class SkinDiaryCompletionCoordinator:
             business_ref_id=result_id or None,
             output_json=output_patch,
         )
-        await self._publish_skin_diary_generated_event(envelope=envelope, payload=payload, task=updated)
+        await self._publish_skin_diary_generated_event(
+            envelope=envelope, payload=payload, task=updated
+        )
         await self._enqueue_completion_activation(
             envelope=envelope,
             payload=payload,
@@ -108,7 +110,9 @@ class SkinDiaryCompletionCoordinator:
             summary=reason,
             output_patch=output_patch,
         )
-        await self._enqueue_failure_activation(envelope=envelope, payload=payload, task=updated, error=reason)
+        await self._enqueue_failure_activation(
+            envelope=envelope, payload=payload, task=updated, error=reason
+        )
         return updated
 
     async def _enqueue_completion_activation(
@@ -124,12 +128,16 @@ class SkinDiaryCompletionCoordinator:
         if self.activation_service is None:
             return
         tenant_key = _tenant_key(envelope=envelope, payload=payload, task=task)
-        task_id = _text(payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id"))
+        task_id = _text(
+            payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id")
+        )
         if not tenant_key or not task_id:
             return
         request = build_skin_diary_completion_activation(
             tenant_key=tenant_key,
-            source_session_key=_source_session_key(envelope=envelope, payload=payload, task=task, tenant_key=tenant_key),
+            source_session_key=_source_session_key(
+                envelope=envelope, payload=payload, task=task, tenant_key=tenant_key
+            ),
             task_id=task_id,
             result_ref_type=result_ref_type,
             result_id=result_id,
@@ -158,12 +166,16 @@ class SkinDiaryCompletionCoordinator:
         if self.activation_service is None:
             return
         tenant_key = _tenant_key(envelope=envelope, payload=payload, task=task)
-        task_id = _text(payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id"))
+        task_id = _text(
+            payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id")
+        )
         if not tenant_key or not task_id:
             return
         request = build_runtime_task_failure_activation(
             tenant_key=tenant_key,
-            source_session_key=_source_session_key(envelope=envelope, payload=payload, task=task, tenant_key=tenant_key),
+            source_session_key=_source_session_key(
+                envelope=envelope, payload=payload, task=task, tenant_key=tenant_key
+            ),
             task_id=task_id,
             task_type=MojingTaskType.SKIN_DIARY_GENERATION,
             error=error,
@@ -197,13 +209,16 @@ def _source_session_key(
     task: Any,
     tenant_key: str,
 ) -> str:
-    return _text(
-        payload.get("origin_session_key")
-        or payload.get("source_session_id")
-        or payload.get("session_id")
-        or envelope.get("session_id")
-        or _field(task, "session_key")
-    ) or f"skin_diary:{tenant_key}"
+    return (
+        _text(
+            payload.get("origin_session_key")
+            or payload.get("source_session_id")
+            or payload.get("session_id")
+            or envelope.get("session_id")
+            or _field(task, "session_key")
+        )
+        or f"skin_diary:{tenant_key}"
+    )
 
 
 def _field(row: Any, key: str) -> Any:

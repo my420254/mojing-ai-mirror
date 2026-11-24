@@ -1,10 +1,9 @@
-"""Business-layer protocol objects for tenant-global Dream governance."""
+"""面向租户全局睡眠记忆巩固(Dream)治理的业务层协议数据结构。"""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
-
 
 DreamConversationType = str
 

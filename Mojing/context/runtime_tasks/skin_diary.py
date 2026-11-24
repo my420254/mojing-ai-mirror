@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from simpleclaw.context.providers import AttentionPacket, ContextBuildContext
+from loguru import logger
 
+from Mojing.context.types import AttentionPacket, ContextBuildContext
 from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
 from Mojing.runtime.task_types import MojingTaskType
 
 
 @dataclass(slots=True)
 class SkinDiaryHandoffRuntimeTaskAttentionProvider:
-    """Inject concise route facts after image analysis completes."""
+    """在测肤图像分析完成后向主 Agent 注入精简的路由衔接事实(引导生成肌肤日记/报告等)。"""
 
     runtime_task_repo: Any
     action_usage_repo: Any
@@ -54,18 +55,19 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
         submitted_count = int(counts.get("submitted_count") or 0)
         latest_diary = await self._latest_skin_diary_generation_task(tenant_key)
         latest_dispatch = await self._latest_skin_diary_dispatch_task(tenant_key)
-        if (
-            _task_covers_image_analysis(latest_diary, latest)
-            or _auto_dispatch_covers_image_analysis(latest_dispatch, latest)
-        ):
+        if _task_covers_image_analysis(
+            latest_diary, latest
+        ) or _auto_dispatch_covers_image_analysis(latest_dispatch, latest):
             return []
 
-        signature = ":".join([
-            str(latest.get("task_id") or ""),
-            status,
-            str(latest.get("completed_at") or latest.get("updated_at") or ""),
-            str(submitted_count),
-        ])
+        signature = ":".join(
+            [
+                str(latest.get("task_id") or ""),
+                status,
+                str(latest.get("completed_at") or latest.get("updated_at") or ""),
+                str(submitted_count),
+            ]
+        )
 
         if not self._should_emit(
             tenant_key,
@@ -73,26 +75,31 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
         ):
             return []
 
-        return [AttentionPacket(
-            content=_build_skin_diary_route_fact(submitted_count=submitted_count),
-            source=self.source,
-            priority=self.priority,
-            lifetime="one_turn",
-            placement=self.placement,
-            metadata={
-                "task_id": str(latest.get("task_id") or ""),
-                "status": status,
-                "submitted_count": submitted_count,
-            },
-        )]
+        return [
+            AttentionPacket(
+                content=_build_skin_diary_route_fact(submitted_count=submitted_count),
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "task_id": str(latest.get("task_id") or ""),
+                    "status": status,
+                    "submitted_count": submitted_count,
+                },
+            )
+        ]
 
-    async def _latest_image_analysis_task(self, tenant_key: str) -> dict[str, Any] | None:
+    async def _latest_image_analysis_task(
+        self, tenant_key: str
+    ) -> dict[str, Any] | None:
         try:
             return await self.runtime_task_repo.find_latest_task_for(
                 tenant_key=tenant_key,
                 task_type=MojingTaskType.IMAGE_ANALYSIS,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("skin_diary latest image_analysis lookup failed tenant={}: {}", tenant_key, exc)
             return None
 
     async def _pending_image_analysis_completion_event(
@@ -107,31 +114,41 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
                 session_key=session_key or None,
                 activation_kinds=("image_analysis_completion",),
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("skin_diary pending completion event lookup failed tenant={}: {}", tenant_key, exc)
             return None
 
-    async def _latest_skin_diary_generation_task(self, tenant_key: str) -> dict[str, Any] | None:
+    async def _latest_skin_diary_generation_task(
+        self, tenant_key: str
+    ) -> dict[str, Any] | None:
         try:
             return await self.runtime_task_repo.find_latest_task_for(
                 tenant_key=tenant_key,
                 task_type=MojingTaskType.SKIN_DIARY_GENERATION,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("skin_diary latest generation task lookup failed tenant={}: {}", tenant_key, exc)
             return None
 
-    async def _latest_skin_diary_dispatch_task(self, tenant_key: str) -> dict[str, Any] | None:
+    async def _latest_skin_diary_dispatch_task(
+        self, tenant_key: str
+    ) -> dict[str, Any] | None:
         try:
             return await self.runtime_task_repo.find_latest_task_for(
                 tenant_key=tenant_key,
                 task_type=MojingTaskType.SUBAGENT_DISPATCH,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("skin_diary latest dispatch task lookup failed tenant={}: {}", tenant_key, exc)
             return None
 
     async def _handoff_counts(self, tenant_key: str) -> dict[str, int]:
         try:
-            return await self.action_usage_repo.get_counts(tenant_key, "skin_diary.handoff")
-        except Exception:
+            return await self.action_usage_repo.get_counts(
+                tenant_key, "skin_diary.handoff"
+            )
+        except Exception as exc:
+            logger.warning("skin_diary handoff counts lookup failed tenant={}: {}", tenant_key, exc)
             return {
                 "submitted_count": 0,
                 "succeeded_count": 0,
@@ -184,7 +201,7 @@ def _task_covers_image_analysis(
     *,
     allow_before_seconds: int = 0,
 ) -> bool:
-    """Return True when a related task already handles this image result."""
+    """若已有联动后台任务接管了本次测肤结果，则返回 True 以避免重复提示。"""
     if not related_task or not image_task:
         return False
     status = normalize_status(related_task.get("status"))
@@ -243,5 +260,5 @@ def _coerce_datetime(value: Any) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is not None:
-        return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        return parsed.astimezone(UTC).replace(tzinfo=None)
     return parsed

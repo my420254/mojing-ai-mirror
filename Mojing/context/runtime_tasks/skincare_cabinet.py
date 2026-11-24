@@ -5,15 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from simpleclaw.context.providers import AttentionPacket, ContextBuildContext
+from loguru import logger
+
+from Mojing.context.types import AttentionPacket, ContextBuildContext
+from Mojing.infra.json_utils import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
-
-
-def _normalize_status(value: Any) -> str:
-    text = str(value or "").strip().lower()
-    if text in {"triggered", "external", "waiting_external"}:
-        return "wait_external"
-    return text or "queued"
 
 
 def _tenant_user_id(tenant_key: str) -> str | None:
@@ -53,36 +49,44 @@ class SkincareCabinetResearchRuntimeTaskAttentionProvider:
             return []
 
         product = await self._linked_product(latest, tenant_key)
-        status = _normalize_status(latest.get("status"))
+        status = normalize_status(latest.get("status"), default="queued")
         in_cabinet = int(product.get("in_cabinet") or 0) if product else -1
         record_task = await self._linked_record_task(latest, tenant_key)
         if _record_task_blocks_confirmation(record_task):
             return []
-        signature = ":".join([
-            str(latest.get("task_id") or ""),
-            status,
-            str(latest.get("business_ref_id") or ""),
-            str(in_cabinet),
-        ])
+        signature = ":".join(
+            [
+                str(latest.get("task_id") or ""),
+                status,
+                str(latest.get("business_ref_id") or ""),
+                str(in_cabinet),
+            ]
+        )
         if not self._should_emit(tenant_key, signature):
             return []
 
-        content = _build_attention_content(latest=latest, product=product, status=status)
+        content = _build_attention_content(
+            latest=latest, product=product, status=status
+        )
         if not content:
             return []
-        return [AttentionPacket(
-            content=content,
-            source=self.source,
-            priority=self.priority,
-            lifetime="one_turn",
-            placement=self.placement,
-            metadata={
-                "task_id": str(latest.get("task_id") or ""),
-                "status": status,
-                "product_id": str(latest.get("business_ref_id") or ""),
-                "in_cabinet": None if product is None else int(product.get("in_cabinet") or 0),
-            },
-        )]
+        return [
+            AttentionPacket(
+                content=content,
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "task_id": str(latest.get("task_id") or ""),
+                    "status": status,
+                    "product_id": str(latest.get("business_ref_id") or ""),
+                    "in_cabinet": None
+                    if product is None
+                    else int(product.get("in_cabinet") or 0),
+                },
+            )
+        ]
 
     async def _latest_task(self, tenant_key: str) -> dict[str, Any] | None:
         try:
@@ -90,22 +94,30 @@ class SkincareCabinetResearchRuntimeTaskAttentionProvider:
                 tenant_key=tenant_key,
                 task_type=MojingTaskType.CABINET_PRODUCT_RESEARCH,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("cabinet runtime task lookup failed tenant={}: {}", tenant_key, exc)
             return None
 
-    async def _linked_product(self, task: dict[str, Any], tenant_key: str) -> dict[str, Any] | None:
+    async def _linked_product(
+        self, task: dict[str, Any], tenant_key: str
+    ) -> dict[str, Any] | None:
         product_id_text = str(task.get("business_ref_id") or "").strip()
-        if not product_id_text.isdigit():
+        if not product_id_text or product_id_text in {"0", "None"}:
             return None
         user_id = _tenant_user_id(tenant_key)
         if user_id is None:
             return None
         try:
-            return await self.cabinet_repo.get(product_id=int(product_id_text), user_id=user_id)
-        except Exception:
+            return await self.cabinet_repo.get(
+                product_id=product_id_text, user_id=user_id
+            )
+        except Exception as exc:
+            logger.warning("cabinet linked product lookup failed tenant={} product_id={}: {}", tenant_key, product_id_text, exc)
             return None
 
-    async def _linked_record_task(self, task: dict[str, Any], tenant_key: str) -> dict[str, Any] | None:
+    async def _linked_record_task(
+        self, task: dict[str, Any], tenant_key: str
+    ) -> dict[str, Any] | None:
         finder = getattr(self.runtime_task_repo, "find_latest_by_source_task_id", None)
         if not callable(finder):
             return None
@@ -118,7 +130,8 @@ class SkincareCabinetResearchRuntimeTaskAttentionProvider:
                 task_type=MojingTaskType.CABINET_PRODUCT_RECORD,
                 source_task_id=task_id,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("cabinet linked record task lookup failed tenant={} task_id={}: {}", tenant_key, task_id, exc)
             return None
 
     def _should_emit(self, tenant_key: str, signature: str) -> bool:
@@ -136,7 +149,12 @@ class SkincareCabinetResearchRuntimeTaskAttentionProvider:
 def _record_task_blocks_confirmation(task: dict[str, Any] | None) -> bool:
     if not task:
         return False
-    return _normalize_status(task.get("status")) in {"queued", "running", "wait_external", "succeeded"}
+    return normalize_status(task.get("status"), default="queued") in {
+        "queued",
+        "running",
+        "wait_external",
+        "succeeded",
+    }
 
 
 def _build_attention_content(
@@ -160,7 +178,7 @@ def _build_attention_content(
 
     brand = str(product.get("brand") or "").strip()
     product_name = str(product.get("product_name") or "").strip()
-    product_id = int(product.get("id") or 0)
+    product_id = str(product.get("id") or "").strip()
     return (
         f"【护肤柜调研状态】产品资料已经整理完成：{brand} {product_name}。"
         "这条记录当前还是未落柜状态。"

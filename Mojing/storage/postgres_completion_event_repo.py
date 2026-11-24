@@ -1,4 +1,4 @@
-"""PostgreSQL completion events shared by system activations and providers."""
+"""供后台系统唤醒调度器与上下文提供者共享的 PostgreSQL 任务完成事件仓储。"""
 
 from __future__ import annotations
 
@@ -7,9 +7,8 @@ import json
 from datetime import datetime
 from typing import Any
 
-from simpleclaw.runtime import SystemActivationRequest
+from Mojing.runtime import SystemActivationRequest
 from Mojing.storage.postgres_database import PostgresDatabase
-
 
 _SELECT_COLUMNS = """
     event_id,
@@ -35,7 +34,7 @@ _SELECT_COLUMNS = """
 
 
 class PostgresCompletionEventRepository:
-    """Durable notification handoff using agent.agent_completion_events."""
+    """基于 ''agent.agent_completion_events'' 表实现异步任务完成事件的持久化一次语义移交。"""
 
     def __init__(self, db: PostgresDatabase) -> None:
         self._db = db
@@ -52,7 +51,9 @@ class PostgresCompletionEventRepository:
         if not tenant_key or not dedupe_key or not task_id:
             return None
         event_id = _event_id(tenant_key, dedupe_key)
-        task_type = _task_type_from_activation(request.activation_kind) or str(request.activation_kind or "system_activation")
+        task_type = _task_type_from_activation(request.activation_kind) or str(
+            request.activation_kind or "system_activation"
+        )
         payload = {
             **dict(request.payload_json or {}),
             "activation_kind": request.activation_kind,
@@ -209,8 +210,9 @@ class PostgresCompletionEventRepository:
             )
         return _dict_from_row(dict(row)) if row else None
 
+
 def _event_id(tenant_key: str, dedupe_key: str) -> str:
-    return hashlib.sha256(f"{tenant_key}:{dedupe_key}".encode("utf-8")).hexdigest()[:32]
+    return hashlib.sha256(f"{tenant_key}:{dedupe_key}".encode()).hexdigest()[:32]
 
 
 def _task_type_from_activation(activation_kind: str) -> str | None:

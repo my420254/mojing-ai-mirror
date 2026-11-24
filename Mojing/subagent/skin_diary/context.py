@@ -1,8 +1,7 @@
-"""Skin diary context and attention providers.
+"""肌肤日记子智能体专用的上下文与注意力提供者装配。
 
-This module keeps the skin diary sub-agent assembly declarative: the sub-agent
-declares provider groups, while providers own the domain-specific DB reads and
-wording.
+本模块保持子智能体的组装高度声明式：子智能体仅声明需要接入的 Provider 分组，
+具体的数据库读取与提示词文案拼装职责完全收敛在各 Provider 内部。
 """
 
 from __future__ import annotations
@@ -10,15 +9,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from simpleclaw.context.providers import (
+from Mojing.context import DocumentContextProvider, DocumentContextSpec
+from Mojing.context.types import (
     AttentionPacket,
     ContextBuildContext,
     ContextSection,
 )
-
-from Mojing.context import DocumentContextProvider, DocumentContextSpec
 from Mojing.harness.readiness.base import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.services.skin_diary import DiaryQueryError
 from Mojing.subagent.skin_diary.postprocess import SKIN_DIARY_TODO_DOC
 
 if TYPE_CHECKING:
@@ -30,7 +29,7 @@ _ACTIVE_GENERATION_STATUSES = {"queued", "running", "wait_external"}
 
 
 def skin_diary_document_provider(document_repo) -> DocumentContextProvider:
-    """Dynamic tenant documents used by the skin diary sub-agent."""
+    """供肌肤日记子智能体读取的租户动态持久化档案文档组。"""
 
     return DocumentContextProvider(
         document_repo=document_repo,
@@ -45,10 +44,10 @@ def skin_diary_document_provider(document_repo) -> DocumentContextProvider:
 
 @dataclass(slots=True)
 class SkinDiaryResultContextProvider:
-    """Inject only the latest skin diary result as lightweight dynamic context."""
+    """仅将最近一次已生成的肌肤日记结果作为轻量动态上下文注入提示词。"""
 
-    runtime_task_repo: "RuntimeTaskRepository | None" = None
-    skin_diary_service: "SkinDiaryServiceClient | None" = None
+    runtime_task_repo: RuntimeTaskRepository | None = None
+    skin_diary_service: SkinDiaryServiceClient | None = None
     source: str = "skin_diary_result"
 
     async def collect_dynamic_context(
@@ -58,11 +57,19 @@ class SkinDiaryResultContextProvider:
         latest_task = await self._latest_generation_task(ctx.tenant_key)
         generation_active = _task_status(latest_task) in _ACTIVE_GENERATION_STATUSES
 
-        latest = await self._latest_external_result(
-            tenant_key=ctx.tenant_key,
-            latest_task=latest_task,
-            generation_active=generation_active,
-        )
+        try:
+            latest = await self._latest_external_result(
+                tenant_key=ctx.tenant_key,
+                latest_task=latest_task,
+                generation_active=generation_active,
+            )
+        except DiaryQueryError:
+            return [
+                ContextSection(
+                    content="肌肤日记查询失败。不要说今天没有日记，也不要开始生成，请让用户稍后再试。",
+                    source=self.source,
+                )
+            ]
         if not latest:
             return []
 
@@ -82,7 +89,9 @@ class SkinDiaryResultContextProvider:
         except Exception:
             return None
 
-    async def _latest_succeeded_generation_task(self, tenant_key: str) -> dict[str, Any] | None:
+    async def _latest_succeeded_generation_task(
+        self, tenant_key: str
+    ) -> dict[str, Any] | None:
         if self.runtime_task_repo is None:
             return None
         finder = getattr(self.runtime_task_repo, "find_latest_succeeded_task_for", None)
@@ -106,8 +115,12 @@ class SkinDiaryResultContextProvider:
         if self.skin_diary_service is None:
             return None
 
-        result_task = await self._result_task(tenant_key, latest_task, generation_active=generation_active)
-        return await self.skin_diary_service.get_latest_result_for_task(result_task, tenant_key=tenant_key)
+        result_task = await self._result_task(
+            tenant_key, latest_task, generation_active=generation_active
+        )
+        return await self.skin_diary_service.get_latest_result_for_task(
+            result_task, tenant_key=tenant_key
+        )
 
     async def _result_task(
         self,
@@ -125,7 +138,7 @@ class SkinDiaryResultContextProvider:
 
 @dataclass(slots=True)
 class SkinDiaryImageUploadAttentionProvider:
-    """Current-turn image reminder for the skin diary sub-agent."""
+    """面向肌肤日记子智能体的本轮新上传图片注意力提醒。"""
 
     source: str = "skin_diary_image_upload_state"
     priority: int = 10
@@ -137,22 +150,24 @@ class SkinDiaryImageUploadAttentionProvider:
     ) -> list[AttentionPacket]:
         if not bool(ctx.metadata.get("image_just_uploaded")):
             return []
-        return [AttentionPacket(
-            content=(
-                "【本轮图片状态】用户本轮上传了新图。"
-                "先把它当作本轮复核图，不要当作历史图，也不要当作新版肌肤日记已经生成。"
-                "如果需要和旧图对比，再调用 retrieve_evidence(route=historical_image)。"
-            ),
-            source=self.source,
-            priority=self.priority,
-            lifetime="one_turn",
-            placement=self.placement,
-        )]
+        return [
+            AttentionPacket(
+                content=(
+                    "【本轮图片状态】用户本轮上传了新图。"
+                    "先把它当作本轮复核图，不要当作历史图，也不要当作新版肌肤日记已经生成。"
+                    "如果需要和旧图对比，再调用 retrieve_evidence(route=historical_image)。"
+                ),
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+            )
+        ]
 
 
 @dataclass(slots=True)
 class SkinDiaryHandoffContractAttentionProvider:
-    """Translate structured handoff contracts into one-turn execution attention."""
+    """将主智能体传来的结构化移交(Handoff)契约转换为子智能体单轮执行注意力指令。"""
 
     source: str = "skin_diary_handoff_contract"
     priority: int = 85
@@ -177,17 +192,19 @@ class SkinDiaryHandoffContractAttentionProvider:
                 "请基于已注入的用户画像、当前可用肌肤日记和用户原话回答。"
                 "不要主动调用 `generate_skin_diary`。"
             )
-            return [AttentionPacket(
-                content=content,
-                source=self.source,
-                priority=self.priority,
-                lifetime="one_turn",
-                placement=self.placement,
-                metadata={
-                    "intent": intent,
-                    "required_tool": required_tool,
-                },
-            )]
+            return [
+                AttentionPacket(
+                    content=content,
+                    source=self.source,
+                    priority=self.priority,
+                    lifetime="one_turn",
+                    placement=self.placement,
+                    metadata={
+                        "intent": intent,
+                        "required_tool": required_tool,
+                    },
+                )
+            ]
         forbid_claiming = bool(contract.get("forbid_claiming_completion_without_tool"))
 
         content = (
@@ -200,17 +217,19 @@ class SkinDiaryHandoffContractAttentionProvider:
             content += "在未调用 `generate_skin_diary` 前，不要说新版肌肤日记已经进入生成队列，也不要说已经把新版卡片推给用户。"
         content += "只有当工具返回 deferred/deduped/failed 时，才根据工具反馈自然回复。"
 
-        return [AttentionPacket(
-            content=content,
-            source=self.source,
-            priority=self.priority,
-            lifetime="one_turn",
-            placement=self.placement,
-            metadata={
-                "intent": intent,
-                "required_tool": required_tool,
-            },
-        )]
+        return [
+            AttentionPacket(
+                content=content,
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "intent": intent,
+                    "required_tool": required_tool,
+                },
+            )
+        ]
 
 
 def _plain_document(content: str) -> str:
@@ -221,8 +240,7 @@ def _format_soul_document(content: str) -> str:
     return (
         "【用户沟通偏好 / 红线 · SOUL.md】\n"
         "以下是该用户明确表达过的长期沟通偏好、硬拒或红线，本轮回复要遵守；"
-        "若她自己重新起头某条红线，可以接，但不要绕回劝说：\n\n"
-        + content.strip()
+        "若她自己重新起头某条红线，可以接，但不要绕回劝说：\n\n" + content.strip()
     )
 
 
@@ -248,7 +266,11 @@ def _format_analysis(result: dict[str, Any], *, generation_active: bool = False)
     morning: list[dict] = result.get("morning_steps") or []
     evening: list[dict] = result.get("evening_steps") or []
 
-    title = "## 当前可用肌肤日记分析（新版生成中）" if generation_active else "## 当前可用肌肤日记分析"
+    title = (
+        "## 当前可用肌肤日记分析（新版生成中）"
+        if generation_active
+        else "## 当前可用肌肤日记分析"
+    )
     lines = [title]
     if generation_active:
         lines.append(

@@ -2,22 +2,22 @@
 
 职责：
   - 根据 session_key 前缀路由到对应的 SubagentBase 实现
-  - 内存缓存消息历史（与 SessionStore 对齐，避免每轮 DB load）
+  - 内存缓存消息历史(与 SessionStore 对齐，避免每轮 DB load)
   - 调用 SubagentRunner 执行单轮对话
   - 将新消息写回 SessionRepository
 
 不负责：
-  - LLM 实例管理（由构造参数传入）
-  - 子 Agent 类型注册（由调用方在构造时传入 subagents 列表）
-  - SSE 格式化（on_token 回调由调用方提供）
+  - LLM 实例管理(由构造参数传入)
+  - 子 Agent 类型注册(由调用方在构造时传入 subagents 列表)
+  - SSE 格式化(on_token 回调由调用方提供)
 
-内存缓存策略（对齐 SessionStore）：
+内存缓存策略(对齐 SessionStore)：
   - session_key → (messages, last_consolidated) 缓存在 _sessions
   - scene skill 激活状态单独缓存在 _active_scene_skills
   - TTL 淘汰：不活跃超过 session_ttl 秒后下次冷启动
   - 冷启动：从 DB 读完整历史；热路径：直接取内存
 
-消息持久化复用 SessionRepository（agent_messages 表），
+消息持久化复用 SessionRepository(agent_messages 表)，
 通过不同的 session_key 前缀与主 Agent 隔离。
 """
 
@@ -27,42 +27,37 @@ import asyncio
 import hashlib
 import json
 import time
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from simpleclaw.context import AttentionPacket
-from simpleclaw.context.compressor import ContextCompressor
-from simpleclaw.core.loop import _build_user_content
-from simpleclaw.core.messages import (
-    AssistantMessage,
+from Mojing.context.compressor import ContextCompressor
+from Mojing.context.types import (
     ToolCall,
-    ToolResultMessage,
-    UserMessage,
     normalize_tool_arguments,
 )
-from simpleclaw.harness.hooks import TurnContext
-from simpleclaw.llm.base import LLMProvider
-from simpleclaw.memory.ledger import MemoryLedgerRecord
-from simpleclaw.memory.ledger_store import MemoryLedgerStore
-from simpleclaw.runtime.task_protocol import TaskEnvelope
-from simpleclaw.subagent.base import SubagentBase
-from simpleclaw.subagent.runner import SubagentRunner
-from simpleclaw.subagent.runtime import SubagentRunRequest, SubagentRunResult
-
-from Mojing.agent.main.first_token import (
-    build_first_token_continuation_instruction,
-    build_first_token_context_message,
-    build_first_token_user_message,
-    join_first_token_reply,
-)
-from Mojing.runtime.streams import MojingTaskStream
-from Mojing.storage.session_repo import SessionRepository
 from Mojing.delivery.cards import normalize_card
+from Mojing.harness.hooks import TurnContext
+from Mojing.llm.base import LLMProvider
+from Mojing.llm.messages import (
+    AssistantMessage,
+    ToolResultMessage,
+    UserMessage,
+)
+from Mojing.memory.ledger import MemoryLedgerRecord
+from Mojing.memory.ledger_store import MemoryLedgerStore
+from Mojing.runtime.memory_coalescer import TenantTaskCoalescer
+from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.task_protocol import TaskEnvelope
+from Mojing.storage.session_repo import SessionRepository
+from Mojing.subagent.base import SubagentBase
+from Mojing.subagent.runner import SubagentRunner
+from Mojing.subagent.runtime import SubagentRunRequest, SubagentRunResult
 
 if TYPE_CHECKING:
-    from simpleclaw.runtime.services import RuntimeServices
-    from Mojing.agent.memory.memory_extract import ExtractCallback
+    from Mojing.memory.memory_extract import ExtractCallback
+    from Mojing.runtime.services import RuntimeServices
     from Mojing.storage.session_store import SessionStore
 
 
@@ -74,10 +69,10 @@ class SubagentStore:
         llm: LLMProvider,
         subagents: list[SubagentBase],
         session_repo: SessionRepository,
-        session_store: "SessionStore",
-        postprocess_runtime: "RuntimeServices | None" = None,
+        session_store: SessionStore,
+        postprocess_runtime: RuntimeServices | None = None,
         compressor: ContextCompressor | None = None,
-        memory_extractors: dict[str, "ExtractCallback"] | None = None,
+        memory_extractors: dict[str, ExtractCallback] | None = None,
         memory_ledger_store: MemoryLedgerStore | None = None,
         subagent_runtime_repo: Any | None = None,
         dream_wakeup: Any | None = None,
@@ -102,15 +97,28 @@ class SubagentStore:
         self._card_delivery = card_delivery
         self._session_guard = session_guard
         self._tool_cache = tool_cache
-        # session_key → (messages, last_consolidated)
+        # session_key → (消息列表, 上次记忆巩固游标)
         self._sessions: dict[str, tuple[list, int]] = {}
         self._active_scene_skills: dict[str, list[str]] = {}
         self._last_active: dict[str, float] = {}
         self._active_loops: dict[str, Any] = {}
         self._active_interrupt_events: dict[str, asyncio.Event] = {}
+        self._hook_coalescers: dict[str, TenantTaskCoalescer[tuple[Any, TurnContext]]] = {}
+
+    def _submit_fallback_hook(self, kind: str, tenant_key: str, hook_obj: Any, ctx: TurnContext) -> None:
+        coalescer = self._hook_coalescers.get(kind)
+        if coalescer is None:
+
+            async def _run_hook(_tenant: str, item: tuple[Any, TurnContext]) -> None:
+                h_obj, h_ctx = item
+                await h_obj.on_turn_end(h_ctx)
+
+            coalescer = TenantTaskCoalescer(_run_hook)
+            self._hook_coalescers[kind] = coalescer
+        coalescer.submit(tenant_key, (hook_obj, ctx))
 
     def interrupt(self, session_key: str) -> bool:
-        """Interrupt an in-progress subagent turn in the current process."""
+        """在当前进程内安全中断指定子智能体正在执行中的对话轮次。"""
         interrupted = False
         evt = self._active_interrupt_events.get(session_key)
         if evt is not None:
@@ -127,9 +135,9 @@ class SubagentStore:
         return list(self._sessions.keys())
 
     def _project_tool_cards(self, messages, *, tenant_key, origin_session_key) -> None:
-        # Background subagent turns have no main-session SSE connection. Use
-        # the registered HotGo delivery target rather than leaking cards into
-        # an internal subagent session that the mini-program never queries.
+        # 后台异步运行的子智能体并没有绑定主会话 SSE 实时连接；
+        # 应通过已注册的 Go Backend 投递通道回推业务结果，切勿把卡片写入
+        # 小程序前端从不轮询的内部子智能体私有会话中造成丢失。
         delivery = self._card_delivery
         if delivery is None or not origin_session_key:
             return
@@ -139,13 +147,19 @@ class SubagentStore:
                 continue
             try:
                 payload = json.loads(message.content)
-                card = normalize_card(payload.get("card")) if isinstance(payload, dict) else None
+                card = (
+                    normalize_card(payload.get("card"))
+                    if isinstance(payload, dict)
+                    else None
+                )
             except (ValueError, TypeError):
                 continue
             if card:
                 cards[card["card_id"]] = card
         for card_id, card in cards.items():
-            digest = hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+            digest = hashlib.sha256(
+                json.dumps(card, sort_keys=True, ensure_ascii=False).encode()
+            ).hexdigest()[:20]
             delivery.schedule_activation_reply(
                 tenant_key=tenant_key,
                 internal_session_key=origin_session_key,
@@ -304,7 +318,7 @@ class SubagentStore:
         session_guard: Any | None = None,
         interrupt_event: asyncio.Event | None = None,
     ) -> str:
-        """Run one subagent turn and optionally persist subagent runtime facts."""
+        """执行单个子智能体回合，并按配置选择性落盘子智能体运行时状态事实。"""
         subagent = self.find_subagent(session_key)
         if subagent is None:
             raise ValueError(f"No subagent registered for session_key={session_key!r}")
@@ -367,7 +381,9 @@ class SubagentStore:
         )
         return reply
 
-    async def _try_dream_wakeup(self, *, tenant_key: str, session_key: str, source: str) -> None:
+    async def _try_dream_wakeup(
+        self, *, tenant_key: str, session_key: str, source: str
+    ) -> None:
         if self._dream_wakeup is None:
             return
         try:
@@ -409,10 +425,10 @@ class SubagentStore:
         """执行单轮子 Agent 对话，持久化新消息，返回完整回复文本。
 
         Args:
-            session_key:  子 Agent 会话标识（如 "skin_diary:{tenant_key}"）
+            session_key:  子 Agent 会话标识(如 "skin_diary:{tenant_key}")
             tenant_key:   租户标识
             message:      本轮用户消息
-            on_token:     流式 token 回调（可选，用于 SSE 实时推送）
+            on_token:     流式 token 回调(可选，用于 SSE 实时推送)
             report_id:    可选的深度报告 ID；仅深度报告子 Agent 会消费，
                           其他子 Agent 忽略。缺省时子 Agent 走 latest fallback。
             first_token_agent:
@@ -426,7 +442,7 @@ class SubagentStore:
                           attention packets 时触发；生产路径通常不传。
 
         Returns:
-            完整回复文本（同时已写入 DB）
+            完整回复文本(同时已写入 DB)
         """
         subagent = self.find_subagent(session_key)
         if subagent is None:
@@ -435,17 +451,23 @@ class SubagentStore:
         dispatch_ctx: TurnContext | None = None
         visible_reply = ""
         guard = session_guard if session_guard is not None else self._session_guard
-        turn_interrupt_event = interrupt_event if interrupt_event is not None else asyncio.Event()
+        turn_interrupt_event = (
+            interrupt_event if interrupt_event is not None else asyncio.Event()
+        )
         session_lock = self._session_store.get_lock(session_key)
         async with session_lock:
             if turn_interrupt_event.is_set():
-                raise asyncio.CancelledError("Subagent turn interrupted before lock acquisition")
+                raise asyncio.CancelledError(
+                    "Subagent turn interrupted before lock acquisition"
+                )
             lock_token = ""
             if guard is not None:
                 acquired, lock_token = await guard.acquire_session_lock(session_key)
                 if not acquired:
                     if lock_token == "redis_lock_unavailable":
-                        raise RuntimeError("分布式会话锁服务不可用，拒绝处理以防集群双写")
+                        raise RuntimeError(
+                            "分布式会话锁服务不可用，拒绝处理以防集群双写"
+                        )
                     raise RuntimeError("当前会话正在处理上一轮消息，请稍候")
                 await guard.clear_abort(session_key)
             abort_watcher_task: asyncio.Task | None = None
@@ -461,23 +483,35 @@ class SubagentStore:
                                 await asyncio.sleep(0.25)
                                 for wk in watch_keys:
                                     if await guard.is_aborted(wk):
-                                        logger.warning("subagent_store: detected cluster abort signal for key={} (session={})", wk, session_key)
+                                        logger.warning(
+                                            "subagent_store: detected cluster abort signal for key={} (session={})",
+                                            wk,
+                                            session_key,
+                                        )
                                         turn_interrupt_event.set()
                                         self.interrupt(session_key)
                                         return
                                 if guard.is_fencing_lost(session_key):
-                                    logger.critical("subagent_store: lock lease lost during turn for session={}! Halting immediately!", session_key)
+                                    logger.critical(
+                                        "subagent_store: lock lease lost during turn for session={}! Halting immediately!",
+                                        session_key,
+                                    )
                                     turn_interrupt_event.set()
                                     self.interrupt(session_key)
                                     return
                         except asyncio.CancelledError:
                             pass
 
-                    abort_watcher_task = asyncio.create_task(_watch_abort(), name=f"subagent_abort_watch_{session_key}")
+                    abort_watcher_task = asyncio.create_task(
+                        _watch_abort(), name=f"subagent_abort_watch_{session_key}"
+                    )
 
-                # 内存缓存命中检查（对齐 SessionStore）
+                # 内存缓存命中检查(对齐 SessionStore)
                 now = time.monotonic()
-                if session_key in self._sessions and now - self._last_active.get(session_key, 0) > self._session_ttl:
+                if (
+                    session_key in self._sessions
+                    and now - self._last_active.get(session_key, 0) > self._session_ttl
+                ):
                     self._evict(session_key)
 
                 if session_key in self._sessions:
@@ -485,17 +519,24 @@ class SubagentStore:
                     history = list(cached_history)
                     logger.info(
                         "subagent session.ready: cache_hit session={} history_n={} active_skills={}",
-                        session_key, len(history), self._active_scene_skills.get(session_key) or [],
+                        session_key,
+                        len(history),
+                        self._active_scene_skills.get(session_key) or [],
                     )
                 else:
-                    stored, last_consolidated = await self._repo.load_messages(tenant_key, session_key)
+                    stored, last_consolidated = await self._repo.load_messages(
+                        tenant_key, session_key
+                    )
                     loaded_history = _deserialize_messages(stored)
-                    history_offset = min(max(int(last_consolidated or 0), 0), len(loaded_history))
+                    history_offset = min(
+                        max(int(last_consolidated or 0), 0), len(loaded_history)
+                    )
                     history = loaded_history[history_offset:]
                     last_consolidated = history_offset
                     logger.info(
                         "subagent session.cold: db_loaded session={} history_n={}",
-                        session_key, len(history),
+                        session_key,
+                        len(history),
                     )
 
                 history, last_consolidated = await self._maybe_compress(
@@ -516,37 +557,6 @@ class SubagentStore:
                     message=message,
                     media=actual_media,
                 )
-                opener_task: asyncio.Task | None = None
-                opener_buffer: list[str] = []
-                opener_input = build_first_token_user_message(message, actual_media)
-                if first_token_agent is not None and on_first_token is not None and opener_input.strip():
-                    if on_first_token_status is not None:
-                        await on_first_token_status(
-                            "started",
-                            model=first_token_agent.config.model,
-                            timeout_ms=int(first_token_agent.timeout_s * 1000),
-                            agent_lane=subagent.name,
-                        )
-
-                    async def _on_opener_token(token: str) -> None:
-                        opener_buffer.append(token)
-                        await on_first_token(token)
-
-                    opener_task = asyncio.create_task(
-                        first_token_agent.generate_stream(
-                            tenant_key=tenant_key,
-                            session_key=session_key,
-                            user_message=opener_input,
-                            history=history,
-                            consolidated_from=0,
-                            history_offset=last_consolidated,
-                            agent_lane=subagent.name,
-                            on_token=_on_opener_token,
-                        )
-                    )
-                elif on_first_token_status is not None:
-                    await on_first_token_status("disabled", agent_lane=subagent.name)
-
                 # 构建本轮上下文
                 context_builder = await subagent.make_context_builder(tenant_key)
                 for skill_name in self._active_scene_skills.get(session_key) or []:
@@ -555,13 +565,19 @@ class SubagentStore:
                     except Exception as exc:
                         logger.warning(
                             "subagent active scene restore failed: subagent={} tenant={} session={} skill={} err={}",
-                            subagent.name, tenant_key, session_key, skill_name, exc,
+                            subagent.name,
+                            tenant_key,
+                            session_key,
+                            skill_name,
+                            exc,
                         )
-                dynamic_context_sections = await subagent.fetch_dynamic_context_sections(
-                    tenant_key,
-                    message=message,
-                    media=actual_media,
-                    report_id=report_id,
+                dynamic_context_sections = (
+                    await subagent.fetch_dynamic_context_sections(
+                        tenant_key,
+                        message=message,
+                        media=actual_media,
+                        report_id=report_id,
+                    )
                 )
                 attention_packets = await subagent.fetch_attention_packets(
                     tenant_key,
@@ -572,18 +588,22 @@ class SubagentStore:
                 tool_registry = subagent.make_tool_registry(tenant_key)
                 if self._postprocess_runtime is not None:
                     tool_registry.set_runtime_services(self._postprocess_runtime)
-                if self._tool_cache is not None and hasattr(tool_registry, "_execution_runtime") and tool_registry._execution_runtime is not None:
+                if (
+                    self._tool_cache is not None
+                    and hasattr(tool_registry, "_execution_runtime")
+                    and tool_registry._execution_runtime is not None
+                ):
                     tool_registry._execution_runtime._tool_cache = self._tool_cache
 
-                # 为工具注入租户上下文（支持 set_context() 协议）
+                # 为工具注入租户上下文(支持 set_context() 协议)
                 for tool in tool_registry.tools:
-                    setattr(tool, "_tenant_key", tenant_key)
-                    setattr(tool, "_session_key", session_key)
-                    setattr(tool, "_origin_session_key", origin_session_key)
-                    setattr(tool, "_query", message)
-                    setattr(tool, "_media", actual_media)
-                    setattr(tool, "_message_id", message_id)
-                    setattr(tool, "_report_id", report_id)
+                    tool._tenant_key = tenant_key
+                    tool._session_key = session_key
+                    tool._origin_session_key = origin_session_key
+                    tool._query = message
+                    tool._media = actual_media
+                    tool._message_id = message_id
+                    tool._report_id = report_id
                     if hasattr(tool, "set_context"):
                         tool.set_context(
                             tenant_key=tenant_key,
@@ -596,62 +616,32 @@ class SubagentStore:
                             handoff_contract=handoff_contract,
                         )
 
-                opener_text, opener_status, opener_detail = await _resolve_opener_text(
-                    opener_task=opener_task,
-                    timeout_s=getattr(first_token_agent, "timeout_s", 0.0),
-                    opener_buffer=opener_buffer,
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    subagent_name=subagent.name,
-                )
-                if on_first_token_status is not None and opener_task is not None:
-                    await on_first_token_status(
-                        opener_status,
-                        chars=len(opener_text),
-                        detail=opener_detail,
-                        agent_lane=subagent.name,
-                    )
-                if opener_text:
-                    logger.info(
-                        "subagent first_token opener.sent subagent={} tenant={} session={} chars={}",
-                        subagent.name, tenant_key, session_key, len(opener_text),
-                    )
-                    history.append(UserMessage(_build_user_content(message, actual_media)))
-                    history.append(AssistantMessage(build_first_token_context_message(opener_text)))
-                    continuation = build_first_token_continuation_instruction(opener_text)
-                    if continuation:
-                        attention_packets.append(AttentionPacket(
-                            content=continuation,
-                            source="first_token_continuation",
-                            priority=1000,
-                            lifetime="one_turn",
-                            role="system",
-                            placement="tail",
-                        ))
-
-                main_separator_pending = bool(opener_text)
-
                 async def _on_token(token: str) -> None:
-                    nonlocal main_separator_pending
                     if turn_interrupt_event.is_set():
-                        raise asyncio.CancelledError("Subagent streaming aborted via interrupt_event")
+                        raise asyncio.CancelledError(
+                            "Subagent streaming aborted via interrupt_event"
+                        )
                     if guard is not None:
-                        if await guard.is_aborted(session_key) or (origin_session_key and await guard.is_aborted(origin_session_key)):
+                        if await guard.is_aborted(session_key) or (
+                            origin_session_key
+                            and await guard.is_aborted(origin_session_key)
+                        ):
                             turn_interrupt_event.set()
                             self.interrupt(session_key)
-                            raise asyncio.CancelledError("Subagent streaming aborted via cluster abort signal")
+                            raise asyncio.CancelledError(
+                                "Subagent streaming aborted via cluster abort signal"
+                            )
                         if guard.is_fencing_lost(session_key):
                             turn_interrupt_event.set()
                             self.interrupt(session_key)
-                            raise asyncio.CancelledError("Subagent session lock lease lost (fencing violation)")
+                            raise asyncio.CancelledError(
+                                "Subagent session lock lease lost (fencing violation)"
+                            )
                     visible_token = token
-                    if main_separator_pending:
-                        visible_token = visible_token if visible_token.startswith("\n") else "\n" + visible_token
-                        main_separator_pending = False
                     if on_token is not None:
                         await on_token(visible_token)
-                    # Direct /agent/ingress calls already stream tokens through on_token.
-                    # Background callers may optionally provide their own progress sink.
+                    # 来自 /agent/ingress 的前台调用已通过 on_token 实时流式推送；
+                    # 后台调用方亦可通过自定义回调接收进度分片事件。
                     if on_token is None and self._publish_fn is not None:
                         await self._publish_fn(
                             tenant_key,
@@ -678,7 +668,7 @@ class SubagentStore:
                     dynamic_context_sections=dynamic_context_sections,
                     media=actual_media,
                     model_media=model_media,
-                    persist_user_input=not bool(opener_text),
+                    persist_user_input=True,
                     on_token=_on_token,
                     consolidated_from=0,
                     history_offset=last_consolidated,
@@ -705,40 +695,58 @@ class SubagentStore:
                         "FENCING BREACH: lock lease lost during subagent turn execution for session={}! REFUSING to write turn to DB!",
                         session_key,
                     )
-                    raise RuntimeError("Fencing violation: lock lease lost before subagent append_messages")
+                    raise RuntimeError(
+                        "Fencing violation: lock lease lost before subagent append_messages"
+                    )
                 if turn_interrupt_event.is_set() or (
                     guard is not None
-                    and (await guard.is_aborted(session_key) or (origin_session_key and await guard.is_aborted(origin_session_key)))
+                    and (
+                        await guard.is_aborted(session_key)
+                        or (
+                            origin_session_key
+                            and await guard.is_aborted(origin_session_key)
+                        )
+                    )
                 ):
                     logger.warning(
                         "subagent_store: turn aborted before DB persistence for session={}; skipping append_messages",
                         session_key,
                     )
-                    raise asyncio.CancelledError("Subagent turn aborted before persistence")
+                    raise asyncio.CancelledError(
+                        "Subagent turn aborted before persistence"
+                    )
 
-                visible_reply = join_first_token_reply(opener_text, reply)
+                visible_reply = reply
 
-                # 持久化：只要 ReactLoop 追加了新消息就落库（哪怕只有 user message / 失败轮）。
+                # 持久化：只要 ReactLoop 追加了新消息就落库(哪怕只有 user message / 失败轮)。
                 # ReactLoop.run() 会在入口立即追加 UserMessage，所以 new_msgs 在成功轮、
                 # 空回复轮、异常轮都可能非空。
                 all_serialized = _serialize_messages(updated_history)
                 new_message_objects = updated_history[messages_before_local:]
-                self._project_tool_cards(new_message_objects, tenant_key=tenant_key, origin_session_key=origin_session_key)
+                self._project_tool_cards(
+                    new_message_objects,
+                    tenant_key=tenant_key,
+                    origin_session_key=origin_session_key,
+                )
                 postprocess_hints = _extract_postprocess_hints(new_message_objects)
                 new_msgs = all_serialized[messages_before_local:]
                 if new_msgs:
                     try:
                         await self._repo.append_messages(
-                            tenant_key, session_key, new_msgs,
+                            tenant_key,
+                            session_key,
+                            new_msgs,
                             start_seq=messages_before,
                             last_consolidated=last_consolidated,
                         )
                     except Exception as exc:
                         logger.warning("SubagentStore.append_messages failed: {}", exc)
 
-                # 回写内存缓存（DB 落库后再更新，保证一致性）
+                # 回写内存缓存(DB 落库后再更新，保证一致性)
                 self._sessions[session_key] = (updated_history, last_consolidated)
-                active_skill_names = list(getattr(context_builder, "active_skill_names", []) or [])
+                active_skill_names = list(
+                    getattr(context_builder, "active_skill_names", []) or []
+                )
                 if active_skill_names:
                     self._active_scene_skills[session_key] = active_skill_names
                 else:
@@ -754,7 +762,6 @@ class SubagentStore:
                         user_message=message,
                         assistant_reply=visible_reply,
                         media=actual_media,
-                        first_token_reply=opener_text,
                         main_assistant_reply=reply,
                         postprocess_hints=postprocess_hints,
                     )
@@ -763,7 +770,10 @@ class SubagentStore:
                     except Exception as exc:
                         logger.warning(
                             "subagent on_turn_completed failed: subagent={} tenant={} session={} err={}",
-                            subagent.name, tenant_key, session_key, exc,
+                            subagent.name,
+                            tenant_key,
+                            session_key,
+                            exc,
                         )
             finally:
                 if abort_watcher_task is not None and not abort_watcher_task.done():
@@ -774,12 +784,12 @@ class SubagentStore:
                     await guard.release_session_lock(session_key, lock_token)
 
         if dispatch_ctx is not None:
-            # 三档优先级（从最优到 fallback）：
+            # 三档优先级(从最优到 fallback)：
             #   1. effects.dispatch() 自定义副作用 —— 当前未注入，预留扩展点
             #   2. runtime task queue —— 生产路径走这一档：post-turn 任务进
             #      agent_runtime_tasks，失败可重试、admin 可见
             #   3. asyncio.create_task fire-and-forget —— 兜底降级，仅在未注入
-            #      runtime 时走（生产环境必然注入，不会走）；保留给本地调试或
+            #      runtime 时走(生产环境必然注入，不会走)；保留给本地调试或
             #      未来新子 Agent 迁移期的过渡形态
             effects = subagent.make_post_turn_effects()
             if effects is not None:
@@ -788,26 +798,34 @@ class SubagentStore:
                         logger.info(
                             "subagent post-turn queued: subagent={} type={} stream={} "
                             "tenant={} session={} queue_id={}",
-                            subagent.name, item.task_type, item.stream,
-                            tenant_key, session_key, item.queue_id,
+                            subagent.name,
+                            item.task_type,
+                            item.stream,
+                            tenant_key,
+                            session_key,
+                            item.queue_id,
                         )
                     else:
                         logger.warning(
                             "subagent post-turn dispatch failed: subagent={} type={} "
                             "stream={} tenant={} session={} err={}",
-                            subagent.name, item.task_type, item.stream,
-                            tenant_key, session_key, item.error,
+                            subagent.name,
+                            item.task_type,
+                            item.stream,
+                            tenant_key,
+                            session_key,
+                            item.error,
                         )
             elif self._postprocess_runtime is not None:
                 await self._enqueue_post_turn_tasks(subagent, dispatch_ctx)
             else:
                 postprocess_hook = subagent.make_postprocess_hook()
                 if postprocess_hook is not None:
-                    asyncio.create_task(postprocess_hook.on_turn_end(dispatch_ctx))
+                    self._submit_fallback_hook("postprocess", tenant_key, postprocess_hook, dispatch_ctx)
 
                 cold_path_hook = subagent.make_cold_path_hook()
                 if cold_path_hook is not None:
-                    asyncio.create_task(cold_path_hook.on_turn_end(dispatch_ctx))
+                    self._submit_fallback_hook("cold_path", tenant_key, cold_path_hook, dispatch_ctx)
 
         if on_token is None and self._publish_fn is not None:
             await self._publish_fn(
@@ -881,7 +899,11 @@ class SubagentStore:
 
         logger.info(
             "subagent maybe_compress: subagent={} tenant={} session={} dropped={} new_ptr={}",
-            subagent.name, tenant_key, session_key, result.dropped_count, new_ptr,
+            subagent.name,
+            tenant_key,
+            session_key,
+            result.dropped_count,
+            new_ptr,
         )
         return result.current, new_ptr
 
@@ -901,21 +923,25 @@ class SubagentStore:
             return None
         source_chunk = _serialize_messages(dropped_messages)
         try:
-            return await self._memory_ledger_store.create_ledger(MemoryLedgerRecord(
-                tenant_key=tenant_key,
-                session_key=session_key,
-                source=source,
-                trigger_type="context_compression",
-                last_consolidated_from=last_consolidated_from,
-                last_consolidated_to=last_consolidated_to,
-                message_seq_start=last_consolidated_from,
-                message_seq_end=max(last_consolidated_from, last_consolidated_to - 1),
-                dropped_count=len(dropped_messages),
-                tokens_before=tokens_before,
-                tokens_after=tokens_after,
-                source_chunk=source_chunk,
-                source_chunk_hash=_source_chunk_hash(source_chunk),
-            ))
+            return await self._memory_ledger_store.create_ledger(
+                MemoryLedgerRecord(
+                    tenant_key=tenant_key,
+                    session_key=session_key,
+                    source=source,
+                    trigger_type="context_compression",
+                    last_consolidated_from=last_consolidated_from,
+                    last_consolidated_to=last_consolidated_to,
+                    message_seq_start=last_consolidated_from,
+                    message_seq_end=max(
+                        last_consolidated_from, last_consolidated_to - 1
+                    ),
+                    dropped_count=len(dropped_messages),
+                    tokens_before=tokens_before,
+                    tokens_after=tokens_after,
+                    source_chunk=source_chunk,
+                    source_chunk_hash=_source_chunk_hash(source_chunk),
+                )
+            )
         except Exception as exc:
             logger.warning(
                 "subagent memory ledger create failed tenant={} session={} source={} err={}",
@@ -926,7 +952,9 @@ class SubagentStore:
             )
             return None
 
-    async def _enqueue_post_turn_tasks(self, subagent: SubagentBase, ctx: TurnContext) -> None:
+    async def _enqueue_post_turn_tasks(
+        self, subagent: SubagentBase, ctx: TurnContext
+    ) -> None:
         """把子 Agent 的 post-turn 副作用入队到 runtime。"""
         assert self._postprocess_runtime is not None
 
@@ -942,15 +970,17 @@ class SubagentStore:
         }
         tasks: list[TaskEnvelope] = []
         if subagent.make_postprocess_hook() is not None:
-            tasks.append(TaskEnvelope(
-                task_type=f"{subagent.name}_postprocess",
-                payload=payload,
-                stream=MojingTaskStream.POSTPROCESS,
-                tenant_key=ctx.tenant_key,
-                session_key=ctx.session_key,
-                scope_key=f"postprocess:{ctx.tenant_key}:USER.md",
-                service_role="mojing:subagent-post-turn",
-            ))
+            tasks.append(
+                TaskEnvelope(
+                    task_type=f"{subagent.name}_postprocess",
+                    payload=payload,
+                    stream=MojingTaskStream.POSTPROCESS,
+                    tenant_key=ctx.tenant_key,
+                    session_key=ctx.session_key,
+                    scope_key=f"postprocess:{ctx.tenant_key}:USER.md",
+                    service_role="mojing:subagent-post-turn",
+                )
+            )
         # 子 Agent 的输出是执行事实，不再独立写全局 obligation ledger。
         # 全局待办由主会话 cold path 统一维护，避免子会话把“正在生成中”
         # 这类通知文本再次解释成新的待办。
@@ -965,64 +995,27 @@ class SubagentStore:
             if isinstance(result, Exception):
                 logger.warning(
                     "subagent post-turn enqueue failed: subagent={} type={} tenant={} session={} err={}",
-                    subagent.name, task.task_type, ctx.tenant_key, ctx.session_key, result,
+                    subagent.name,
+                    task.task_type,
+                    ctx.tenant_key,
+                    ctx.session_key,
+                    result,
                 )
             else:
                 logger.info(
                     "subagent post-turn queued: subagent={} type={} tenant={} session={} queue_id={}",
-                    subagent.name, task.task_type, ctx.tenant_key, ctx.session_key, result,
+                    subagent.name,
+                    task.task_type,
+                    ctx.tenant_key,
+                    ctx.session_key,
+                    result,
                 )
 
 
-async def _resolve_opener_text(
-    *,
-    opener_task: asyncio.Task | None,
-    timeout_s: float,
-    opener_buffer: list[str],
-    tenant_key: str,
-    session_key: str,
-    subagent_name: str,
-) -> tuple[str, str, str]:
-    if opener_task is None:
-        return "", "disabled", ""
-    try:
-        result = await asyncio.wait_for(asyncio.shield(opener_task), timeout=timeout_s)
-    except asyncio.TimeoutError:
-        buffered_text = "".join(opener_buffer).strip()
-        if not buffered_text:
-            opener_task.cancel()
-            logger.info(
-                "subagent first_token opener timeout before first delta after {}s subagent={} tenant={} session={}",
-                timeout_s, subagent_name, tenant_key, session_key,
-            )
-            return "", "timeout", f"timeout after {timeout_s}s"
-        logger.info(
-            "subagent first_token opener started before timeout; waiting for completion after {}s subagent={} tenant={} session={}",
-            timeout_s, subagent_name, tenant_key, session_key,
-        )
-        try:
-            result = await opener_task
-        except Exception as exc:
-            logger.warning(
-                "subagent first_token opener failed after partial output subagent={} tenant={} session={}: {}",
-                subagent_name, tenant_key, session_key, exc,
-            )
-            return buffered_text, "failed_after_partial", str(exc)
-        text = str(getattr(result, "text", "") or "").strip() if result is not None else buffered_text
-        return text or buffered_text, "done_after_timeout", f"first delta arrived before {timeout_s}s"
-    except Exception as exc:
-        logger.warning(
-            "subagent first_token opener failed subagent={} tenant={} session={}: {}",
-            subagent_name, tenant_key, session_key, exc,
-        )
-        return "".join(opener_buffer).strip(), "failed", str(exc)
-    text = str(getattr(result, "text", "") or "").strip() if result is not None else ""
-    return text, "done" if text else "empty", ""
-
-
 # ------------------------------------------------------------------
-# 消息序列化辅助（与 SessionStore 保持一致）
+# 消息序列化辅助(与 SessionStore 保持一致)
 # ------------------------------------------------------------------
+
 
 def _serialize_messages(messages: list) -> list[dict]:
     result = []
@@ -1031,26 +1024,50 @@ def _serialize_messages(messages: list) -> list[dict]:
             result.append({"role": "user", "content": msg.content})
         elif isinstance(msg, AssistantMessage):
             if msg.tool_calls:
-                result.append({
-                    "role": "assistant",
-                    "content": msg.content,
-                    "tool_calls": [
+                serialized_tcs = []
+                for tc in msg.tool_calls:
+                    if isinstance(tc, dict):
+                        tc_id = tc.get("id") or ""
+                        tc_name = (
+                            tc.get("name")
+                            or (tc.get("function") or {}).get("name")
+                            or ""
+                        )
+                        tc_args = (
+                            tc.get("arguments")
+                            if "arguments" in tc
+                            else tc.get("args", {})
+                        )
+                    else:
+                        tc_id = getattr(tc, "id", "")
+                        tc_name = getattr(tc, "name", "")
+                        tc_args = getattr(tc, "arguments", {})
+                    serialized_tcs.append(
                         {
-                            "id": tc.id,
+                            "id": tc_id,
                             "type": "function",
-                            "function": {"name": tc.name, "arguments": tc.arguments},
+                            "function": {"name": tc_name, "arguments": tc_args},
                         }
-                        for tc in msg.tool_calls
-                    ],
-                })
+                    )
+                result.append(
+                    {
+                        "role": "assistant",
+                        "content": msg.content,
+                        "tool_calls": serialized_tcs,
+                    }
+                )
             else:
                 result.append({"role": "assistant", "content": msg.content})
         elif isinstance(msg, ToolResultMessage):
-            result.append({
-                "role": "tool",
-                "tool_call_id": msg.call_id,
-                "content": msg.content,
-            })
+            result.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": getattr(msg, "call_id", None)
+                    or getattr(msg, "tool_call_id", "")
+                    or "",
+                    "content": msg.content,
+                }
+            )
     return result
 
 
@@ -1091,18 +1108,29 @@ def _deserialize_messages(openai_msgs: list[dict]) -> list:
             tool_calls = []
             for tc in msg.get("tool_calls") or []:
                 fn = tc.get("function") or {}
-                tool_calls.append(ToolCall(
-                    id=tc.get("id") or "",
-                    name=fn.get("name") or "",
-                    arguments=normalize_tool_arguments(fn.get("arguments")),
-                ))
-            result.append(AssistantMessage(
-                content=msg.get("content") or "",
-                tool_calls=tool_calls,
-            ))
+                norm_args = normalize_tool_arguments(
+                    tc.get("args") if "args" in tc else fn.get("arguments")
+                )
+                if not isinstance(norm_args, dict):
+                    norm_args = {}
+                tool_calls.append(
+                    {
+                        "id": str(tc.get("id") or ""),
+                        "name": str(tc.get("name") or fn.get("name") or ""),
+                        "args": norm_args,
+                    }
+                )
+            result.append(
+                AssistantMessage(
+                    content=msg.get("content") or "",
+                    tool_calls=tool_calls,
+                )
+            )
         elif role == "tool":
-            result.append(ToolResultMessage(
-                call_id=msg.get("tool_call_id") or "",
-                content=msg.get("content") or "",
-            ))
+            result.append(
+                ToolResultMessage(
+                    tool_call_id=msg.get("tool_call_id") or "",
+                    content=msg.get("content") or "",
+                )
+            )
     return result

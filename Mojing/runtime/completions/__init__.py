@@ -1,2 +1,2 @@
-"""External task completion coordinators for Mojing runtime."""
+"""面向 Mojing 运行时的外部异步任务完成事件协调器子包。"""
 

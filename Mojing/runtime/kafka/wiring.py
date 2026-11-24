@@ -1,4 +1,4 @@
-"""Business Kafka channel wiring without lifecycle side effects."""
+"""声明式装配业务 Kafka 生产/消费通道映射，不触发任何网络 I/O 或生命周期启停副作用。"""
 
 from __future__ import annotations
 
@@ -33,6 +33,10 @@ from Mojing.runtime.kafka.skincare_cabinet_contract import SkincareCabinetReques
 
 @dataclass(slots=True)
 class BusinessMqSettings:
+    """强类型配置参数数据模型。
+
+    配置管理: 封装环境参数与功能开关阈值，集中校验参数有效性防止配置错误引发灾难性事故。
+    """
     skin_analysis: AgentKafkaMqSettings
     skin_diary: AgentKafkaMqSettings
     deep_research: AgentKafkaMqSettings

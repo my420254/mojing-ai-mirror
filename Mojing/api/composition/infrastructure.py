@@ -1,26 +1,23 @@
-"""Infrastructure dependencies for the Mojing application composition root."""
+"""Mojing 应用组合根所需的底层基础设施依赖(数据库、Redis、Kafka、LLM 客户端等)装配。"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from typing import Any
 
 from loguru import logger
 
-from simpleclaw.llm.volcengine import VolcengineLLM
-from simpleclaw.runtime.scope_lock import ScopeLockRegistry
-from simpleclaw.runtime.services import RuntimeServices
-from simpleclaw.tools.registry import ToolRegistry
-
+from Mojing.api.composition.delivery import DeliveryBundle, build_delivery
 from Mojing.config import (
     make_agent_postgres_kwargs,
-    make_volcengine_search_api_key,
-    make_volcengine_search_url,
     make_deep_research_service_base_url,
     make_deep_research_service_timeout_s,
     make_hook_llm_config,
+    make_lite_llm_config,
     make_llm_config,
     make_llm_fallback_config,
+    make_mini_agent_llm_config,
     make_skin_diary_service_base_url,
     make_skin_diary_service_timeout_s,
     make_skin_processor_service_base_url,
@@ -30,10 +27,14 @@ from Mojing.config import (
     make_task_consumer_group,
     make_task_queue,
     make_task_stream_prefix,
+    make_volcengine_search_api_key,
+    make_volcengine_search_url,
     make_weather_timeout_s,
 )
-from Mojing.api.composition.delivery import DeliveryBundle, build_delivery
+from Mojing.llm.volcengine_chat_model import VolcengineChatModel
 from Mojing.runtime.kafka.wiring import MessagingBundle, build_business_messaging
+from Mojing.runtime.scope_lock import ScopeLockRegistry
+from Mojing.runtime.services import RuntimeServices
 from Mojing.services.deep_research import DeepResearchServiceClient
 from Mojing.services.skin_diary import SkinDiaryServiceClient
 from Mojing.services.skin_processor import SkinProcessorProfileService
@@ -43,26 +44,32 @@ from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.dream_repo import DreamRepository
-from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.hardware_ownership_repo import HardwareOwnershipRepository
+from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
 from Mojing.storage.obligation_repo import ObligationRepository
-from Mojing.storage.postgres_completion_event_repo import PostgresCompletionEventRepository
+from Mojing.storage.postgres_completion_event_repo import (
+    PostgresCompletionEventRepository,
+)
 from Mojing.storage.postgres_database import PostgresDatabase, ensure_agent_schema
 from Mojing.storage.postgres_runtime_task_repo import PostgresRuntimeTaskRepository
-from Mojing.storage.postgres_tool_invocation_repo import PostgresToolInvocationRepository
+from Mojing.storage.postgres_tool_invocation_repo import (
+    PostgresToolInvocationRepository,
+)
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.subagent_runtime_repo import SubagentRuntimeRepository
 from Mojing.storage.tenant_state_repo import TenantStateRepository
+from Mojing.tools.registry import ToolRegistry
 
 
 @dataclass(slots=True)
 class InfrastructureBundle:
     db: PostgresDatabase
     registry: ToolRegistry
-    llm: VolcengineLLM
-    hook_llm: VolcengineLLM
+    llm: VolcengineChatModel
+    lite_llm: VolcengineChatModel
+    hook_llm: VolcengineChatModel
     session_repo: SessionRepository
     llm_cache_repo: LLMCacheRepository
     document_repo: DocumentRepository
@@ -92,38 +99,59 @@ class InfrastructureBundle:
     session_guard: Any | None = None
     tool_cache: Any | None = None
     redis_client: Any | None = None
+    token_ledger: Any | None = None
+    mcp_hub: Any | None = None
+    device_mcp_hub: Any | None = None
+    mini_llm: VolcengineChatModel | None = None
 
 
 async def build_infrastructure() -> InfrastructureBundle:
-    from simpleclaw.runtime.telemetry import register_llm_observers, register_tool_observers
-    from Mojing.api.request_link import llm_call_headers, log_durable_tool, log_inline_tool
+    from Mojing.api.request_link import (
+        llm_call_headers,
+        log_durable_tool,
+        log_inline_tool,
+    )
     from Mojing.infra.llm_obs import observe_generation
+    from Mojing.runtime.telemetry import register_llm_observers, register_tool_observers
 
     register_tool_observers(inline_hook=log_inline_tool, durable_hook=log_durable_tool)
-    register_llm_observers(headers_provider=llm_call_headers, generation_observer=observe_generation)
+    register_llm_observers(
+        headers_provider=llm_call_headers, generation_observer=observe_generation
+    )
 
     db = PostgresDatabase(**make_agent_postgres_kwargs())
     await db.connect()
     await ensure_agent_schema(db)
+    from Mojing.infra.daily_quota_ledger import PgTokenLedger
+
+    token_ledger = PgTokenLedger(db)
+    await token_ledger.ensure_schema()
     logger.info("PostgreSQL Agent schema 已连接并确认完毕")
 
     registry = ToolRegistry()
     llm_cache_repo = LLMCacheRepository(db)
-    fallback_llm = VolcengineLLM(
-        make_llm_fallback_config(),
+    fallback_llm = VolcengineChatModel(
+        config=replace(make_llm_fallback_config(), prefix_cache_lane="agent_fallback"),
         cache_repo=llm_cache_repo,
-        prefix_cache_lane="agent_fallback",
     )
-    llm = VolcengineLLM(
-        make_llm_config(),
+    llm = VolcengineChatModel(
+        config=replace(make_llm_config(), prefix_cache_lane="agent"),
         cache_repo=llm_cache_repo,
-        prefix_cache_lane="agent",
-        fallback_llm=fallback_llm,
+        fallback_model=fallback_llm,
     )
-    hook_llm = VolcengineLLM(
-        make_hook_llm_config(),
+    lite_llm = VolcengineChatModel(
+        config=replace(make_lite_llm_config(), prefix_cache_lane="agent_lite"),
         cache_repo=llm_cache_repo,
-        prefix_cache_lane="hook",
+        fallback_model=fallback_llm,
+    )
+    mini_llm = VolcengineChatModel(
+        config=replace(make_mini_agent_llm_config(), prefix_cache_lane="agent_mini"),
+        cache_repo=llm_cache_repo,
+        fallback_model=lite_llm,
+    )
+    hook_llm = VolcengineChatModel(
+        config=replace(make_hook_llm_config(), prefix_cache_lane="hook"),
+        cache_repo=llm_cache_repo,
     )
 
     session_repo = SessionRepository(db)
@@ -134,6 +162,7 @@ async def build_infrastructure() -> InfrastructureBundle:
     skincare_cabinet_service = SkincareCabinetServiceClient(
         base_url=make_skincare_cabinet_service_base_url(),
         timeout_s=make_skincare_cabinet_service_timeout_s(),
+        db=db,
     )
     skin_profile_service = SkinProcessorProfileService(
         db,
@@ -159,10 +188,12 @@ async def build_infrastructure() -> InfrastructureBundle:
     skin_diary_service = SkinDiaryServiceClient(
         base_url=make_skin_diary_service_base_url(),
         timeout_s=make_skin_diary_service_timeout_s(),
+        db=db,
     )
     deep_research_service = DeepResearchServiceClient(
         base_url=make_deep_research_service_base_url(),
         timeout_s=make_deep_research_service_timeout_s(),
+        db=db,
     )
 
     messaging = build_business_messaging()
@@ -185,18 +216,59 @@ async def build_infrastructure() -> InfrastructureBundle:
     if redis_url:
         try:
             import redis.asyncio as aioredis
+
             from Mojing.infra.session_guard import SessionGuard
             from Mojing.infra.tool_cache import ToolResultCache
+
             redis_client = aioredis.from_url(redis_url, decode_responses=True)
+            weather_service.set_redis_client(redis_client)
+            document_repo.set_redis_client(redis_client)
+            skincare_cabinet_service.set_redis_client(redis_client)
             session_guard = SessionGuard(redis_client, scope_locks=task_scope_locks)
             tool_cache = ToolResultCache(redis_client)
-            if hasattr(registry, "_execution_runtime") and registry._execution_runtime is not None:
+            if (
+                hasattr(registry, "_execution_runtime")
+                and registry._execution_runtime is not None
+            ):
                 registry._execution_runtime._tool_cache = tool_cache
         except Exception as exc:
             logger.warning("SessionGuard / ToolResultCache init failed: {}", exc)
 
     registry.set_runtime_services(runtime)
     delivery = await build_delivery(session_repo=session_repo)
+
+    from Mojing.mcp import (
+        ExternalMCPHub,
+        create_device_control_server,
+        create_external_sources_server,
+    )
+
+    mcp_timeout_s = max(8.0, make_weather_timeout_s() * 2.5)
+    mcp_url = os.getenv("MOJING_EXTERNAL_MCP_URL", "").strip()
+    if mcp_url:
+        mcp_hub = ExternalMCPHub(url=mcp_url, timeout_s=mcp_timeout_s)
+    else:
+        mcp_hub = ExternalMCPHub(
+            server=create_external_sources_server(
+                weather_service=weather_service,
+                skinvault_db=db,
+            ),
+            timeout_s=mcp_timeout_s,
+        )
+
+    from Mojing.config import make_device_command_timeout_s
+
+    device_mcp_timeout_s = max(12.0, make_device_command_timeout_s() + 3.0)
+    device_mcp_url = os.getenv("MOJING_DEVICE_MCP_URL", "").strip()
+    if device_mcp_url:
+        device_mcp_hub = ExternalMCPHub(
+            url=device_mcp_url, timeout_s=device_mcp_timeout_s
+        )
+    else:
+        device_mcp_hub = ExternalMCPHub(
+            server=create_device_control_server(),
+            timeout_s=device_mcp_timeout_s,
+        )
 
     logger.info(
         "TaskQueue configured: type={} stream_prefix={} consumer_group={}",
@@ -208,6 +280,7 @@ async def build_infrastructure() -> InfrastructureBundle:
         db=db,
         registry=registry,
         llm=llm,
+        lite_llm=lite_llm,
         hook_llm=hook_llm,
         session_repo=session_repo,
         llm_cache_repo=llm_cache_repo,
@@ -238,6 +311,10 @@ async def build_infrastructure() -> InfrastructureBundle:
         session_guard=session_guard,
         tool_cache=tool_cache,
         redis_client=redis_client,
+        token_ledger=token_ledger,
+        mcp_hub=mcp_hub,
+        device_mcp_hub=device_mcp_hub,
+        mini_llm=mini_llm,
     )
 
 

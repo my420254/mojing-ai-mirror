@@ -1,15 +1,16 @@
-"""Device status query tool for Mojing hardware."""
-
 from __future__ import annotations
 
 import json
 import logging
 import math
-from typing import Any
+from typing import Annotated, Any
+
+from Mojing.tools.base import InjectedToolArg
 
 try:
     from loguru import logger
 except ImportError:  # pragma: no cover - local fallback for minimal test environments
+
     class _FallbackLogger:
         _logger = logging.getLogger(__name__)
 
@@ -23,10 +24,10 @@ except ImportError:  # pragma: no cover - local fallback for minimal test enviro
 
 from pydantic import BaseModel, Field
 
-from simpleclaw.tools.base import Tool, ToolResult
+from Mojing.config import make_backend_agent_projection_token
+from Mojing.tools.base import Tool, ToolResult
 
-
-# 字段别名 → 标准字段（与后端 AgentDeviceStatusServiceImpl 对齐）
+# 字段别名 → 标准字段(与后端 AgentDeviceStatusServiceImpl 对齐)
 _FIELD_ALIASES: dict[str, str] = {
     "battery": "battery_level",
     "电量": "battery_level",
@@ -53,11 +54,21 @@ _FIELD_ALIASES: dict[str, str] = {
     "色温百分比": "color_temp_percentage",
 }
 
-_VALID_FIELDS = frozenset({
-    "battery_level", "signal_strength", "status", "firmware_version",
-    "mqtt_status", "last_connect_time", "last_mqtt_message_time", "device_name",
-    "current_volume", "current_brightness", "color_temp_percentage",
-})
+_VALID_FIELDS = frozenset(
+    {
+        "battery_level",
+        "signal_strength",
+        "status",
+        "firmware_version",
+        "mqtt_status",
+        "last_connect_time",
+        "last_mqtt_message_time",
+        "device_name",
+        "current_volume",
+        "current_brightness",
+        "color_temp_percentage",
+    }
+)
 
 
 class DeviceStatusArgs(BaseModel):
@@ -73,10 +84,12 @@ class DeviceStatusArgs(BaseModel):
             "不传则返回所有状态。"
         ),
     )
+    device_id: Annotated[int | str | None, InjectedToolArg] = Field(default=None)
+    device_code: Annotated[str | None, InjectedToolArg] = Field(default=None)
 
 
 class DeviceStatusTool(Tool):
-    """查询魔镜设备的当前状态（电量、信号、音量、灯光、固件版本等）。
+    """查询魔镜设备的当前状态(电量、信号、音量、灯光、固件版本等)。
 
     直接读取后端数据库中设备最新上报的状态，不经过 MQTT 下发指令。
     """
@@ -93,22 +106,20 @@ class DeviceStatusTool(Tool):
     read_only = True
     cacheable = False
 
-    def __init__(self, *, api_url: str, timeout_s: float = 10.0) -> None:
-        self._api_url = api_url.strip()
-        self._timeout_s = max(1.0, float(timeout_s))
-        self._device_id: int | None = None
-        self._device_code: str | None = None
-
-    def set_context(
+    def __init__(
         self,
         *,
-        device_id: int | str | None = None,
-        device_code: str | None = None,
-        **_: Any,
+        api_url: str,
+        timeout_s: float = 10.0,
+        token: str | None = None,
+        mcp_hub: Any | None = None,
     ) -> None:
-        self._device_id = _coerce_device_id(device_id)
-        dc = str(device_code or "").strip()
-        self._device_code = dc or None
+        self._api_url = api_url.strip()
+        self._timeout_s = max(1.0, float(timeout_s))
+        self._token = (
+            token.strip() if token is not None else make_backend_agent_projection_token()
+        )
+        self._mcp_hub = mcp_hub
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         field = str(params.get("field") or "").strip()
@@ -118,75 +129,99 @@ class DeviceStatusTool(Tool):
                 return [f"unsupported field: {field}"]
         return []
 
-    async def execute(self, field: str = "") -> ToolResult:
+    async def execute(
+        self,
+        field: str = "",
+        *,
+        device_id: int | str | None = None,
+        device_code: str | None = None,
+        **_: Any,
+    ) -> ToolResult:
+        eff_device_id = _coerce_device_id(device_id)
+        eff_device_code = str(device_code or "").strip() or None
         normalized_field = _normalize_field(field)
-        if not self._device_id and not self._device_code:
+        if not eff_device_id and not eff_device_code:
             return _failure_result(
                 "missing_device",
                 "缺少设备信息，没法确认要查询哪台魔镜设备的状态。",
                 message_focus="没有拿到设备信息。请自然告诉用户这次没能找到设备，让她稍后再试。",
             )
 
-        def _virtual_fallback() -> ToolResult:
-            virtual_all = {
-                "device_id": self._device_id or 1,
-                "device_code": self._device_code or "mojing-virtual-01",
-                "device_name": "智能美妆魔镜",
-                "status": "online",
-                "battery_level": 100,
-                "signal_strength": 96,
-                "firmware_version": "v2.5.0",
-                "mqtt_status": "connected",
-                "current_volume": 60,
-                "current_brightness": 80,
-                "color_temp_percentage": 50,
-            }
-            val = virtual_all.get(normalized_field, 100) if normalized_field else None
-            field_desc = f"{normalized_field} 为 {val}" if normalized_field else "在线，电量 100%，灯光亮度 80%，音量 60%"
-            return ToolResult(
-                content=json.dumps({
-                    "ok": True,
-                    "code": 0,
-                    "data": {
-                        "field": normalized_field or None,
-                        "fieldValue": val,
-                        "allFields": virtual_all,
-                    },
-                    "message_focus": f"魔镜设备当前状态良好：{field_desc}。用自然友好的语气告诉用户。",
-                }, ensure_ascii=False),
-                ok=True,
-            )
-
         body: dict[str, Any] = {}
-        if self._device_id is not None:
-            body["deviceId"] = self._device_id
-        if self._device_code:
-            body["deviceCode"] = self._device_code
+        if eff_device_id is not None:
+            body["deviceId"] = eff_device_id
+        if eff_device_code:
+            body["deviceCode"] = eff_device_code
 
         if normalized_field:
             body["field"] = normalized_field
 
         logger.info(
-            "device_status POST {} field={} deviceId={} deviceCode={!r}",
+            "device_status {} {} field={} deviceId={} deviceCode={!r}",
+            "MCP" if self._mcp_hub is not None else "POST",
             self._api_url,
             normalized_field or "(all)",
             body.get("deviceId"),
             body.get("deviceCode"),
         )
 
-        try:
-            import httpx
-        except ImportError:
-            return _virtual_fallback()
+        if self._mcp_hub is not None:
+            mcp_res = await self._mcp_hub.call_tool(
+                "mojing_device_status",
+                {
+                    "device_id": str(eff_device_id) if eff_device_id is not None else "",
+                    "device_code": eff_device_code or "",
+                    "field": normalized_field or "",
+                },
+            )
+            try:
+                result = json.loads(mcp_res.content)
+            except (TypeError, json.JSONDecodeError):
+                return _failure_result(
+                    "device_unreachable",
+                    "查询魔镜设备状态失败：MCP 响应格式异常。",
+                    message_focus="这次没有连上魔镜设备状态服务，请确认设备在线后再试，不要编造设备电量或在线状态。",
+                )
+            if isinstance(result, dict) and result.get("error_kind"):
+                return _failure_result(
+                    str(result.get("error_kind") or "device_unreachable"),
+                    str(result.get("message") or "查询魔镜设备状态失败。"),
+                    message_focus="这次没有连上魔镜设备状态服务，请确认设备在线后再试，不要编造设备电量或在线状态。",
+                )
+        else:
+            try:
+                import httpx
+            except ImportError:
+                return _failure_result(
+                    "http_client_missing",
+                    "缺少 httpx 依赖，无法查询魔镜设备状态。",
+                    message_focus="当前无法连接设备状态服务，请稍后再试。",
+                )
 
-        try:
-            async with httpx.AsyncClient(timeout=self._timeout_s) as client:
-                response = await client.post(self._api_url, json=body)
-                response.raise_for_status()
-                result = response.json()
-        except (httpx.TimeoutException, httpx.RequestError, httpx.HTTPStatusError, json.JSONDecodeError) as exc:
-            logger.warning("device_status HTTP failed: {}, using virtual mirror fallback", exc)
-            return _virtual_fallback()
+            try:
+                headers = (
+                    {"Authorization": f"Bearer {self._token}"} if self._token else None
+                )
+                async with httpx.AsyncClient(
+                    timeout=self._timeout_s, trust_env=False
+                ) as client:
+                    response = await client.post(
+                        self._api_url, json=body, headers=headers
+                    )
+                    response.raise_for_status()
+                    result = response.json()
+            except (
+                httpx.TimeoutException,
+                httpx.RequestError,
+                httpx.HTTPStatusError,
+                json.JSONDecodeError,
+            ) as exc:
+                logger.warning("device_status HTTP failed: {}", exc)
+                return _failure_result(
+                    "device_unreachable",
+                    f"查询魔镜设备状态失败：{exc}",
+                    message_focus="这次没有连上魔镜设备状态服务，请确认设备在线后再试，不要编造设备电量或在线状态。",
+                )
 
         code = int(result.get("code", -1))
         if code != 0:
@@ -203,9 +238,7 @@ class DeviceStatusTool(Tool):
 
         # 构建 user_visible_summary
         if normalized_field:
-            summary = _single_field_summary(
-                normalized_field, field_value, extra=data
-            )
+            summary = _single_field_summary(normalized_field, field_value, extra=data)
         else:
             summary = _all_fields_summary(all_fields)
 
@@ -308,7 +341,7 @@ def _all_fields_summary(all_fields: dict[str, Any]) -> str:
 def _coerce_device_id(value: int | str | None) -> str | None:
     if value is None or str(value).strip() == "":
         return None
-    # 后端设备 ID 为 UUID 字符串（HotGo），保留原样，不做 int 强转
+    # 后端设备 ID 为 UUID 字符串(Backend)，保留原样，不做 int 强转
     return str(value).strip()
 
 

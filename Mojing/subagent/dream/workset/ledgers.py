@@ -1,10 +1,11 @@
-"""Extract durable references from memory ledgers and conversation messages."""
+"""从记忆账本记录与对话消息中抽取可溯源的持久化资产引用 ID。"""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
+from loguru import logger
 
 _TASK_KEYS = {"task_id", "runtime_task_id", "source_task_id", "parent_task_id"}
 
@@ -19,8 +20,8 @@ def collect_task_ids(*values: Any) -> list[str]:
             if text.startswith("{") or text.startswith("["):
                 try:
                     visit(json.loads(text))
-                except json.JSONDecodeError:
-                    pass
+                except json.JSONDecodeError as exc:
+                    logger.debug("collect_task_ids ignored non-json fragment: {}", exc)
             return
         if isinstance(value, list):
             for item in value:
@@ -44,10 +45,12 @@ def collect_task_ids(*values: Any) -> list[str]:
 def ledger_evidence_values(ledgers: list[Any]) -> list[Any]:
     values: list[Any] = []
     for ledger in ledgers:
-        values.extend([
-            getattr(ledger, "source_chunk", None),
-            getattr(ledger, "memory_actions", None),
-            getattr(ledger, "business_snapshot", None),
-            getattr(ledger, "metadata", None),
-        ])
+        values.extend(
+            [
+                getattr(ledger, "source_chunk", None),
+                getattr(ledger, "memory_actions", None),
+                getattr(ledger, "business_snapshot", None),
+                getattr(ledger, "metadata", None),
+            ]
+        )
     return values

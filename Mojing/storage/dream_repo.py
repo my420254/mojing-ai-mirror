@@ -1,4 +1,4 @@
-"""PostgreSQL-backed DreamStore using subagent runtime governance tables."""
+"""基于子智能体运行时治理数据表的 PostgreSQL 睡眠记忆巩固存储(DreamStore)实现。"""
 
 from __future__ import annotations
 
@@ -6,19 +6,20 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from simpleclaw.dream.protocol import (
+from Mojing.dream.protocol import (
     DreamArtifact,
     DreamCandidate,
     DreamJob,
     DreamStatus,
     now_ms,
 )
-from simpleclaw.dream.store import DreamStore
+from Mojing.dream.store import DreamStore
+from Mojing.infra.json_utils import json_or_none as _json_or_none, parse_json_safe
 from Mojing.storage.database import Database
 
 
 class DreamRepository(DreamStore):
-    """Persist dream candidates, jobs, and artifacts in subagent runtime tables."""
+    """将睡眠巩固候选条目、后台作业与沉淀产物持久化写入子智能体运行时治理表。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -108,7 +109,9 @@ class DreamRepository(DreamStore):
             job_id=str(row.get("run_id") or ""),
             trace_id=str(row.get("trace_id") or ""),
             admitted_at_ms=_ms(row.get("created_at")) or now_ms(),
-            queued_at_ms=_ms(row.get("started_at")) if _dream_status(str(row.get("status") or "")) == "queued" else None,
+            queued_at_ms=_ms(row.get("started_at"))
+            if _dream_status(str(row.get("status") or "")) == "queued"
+            else None,
             started_at_ms=_ms(row.get("started_at")),
             completed_at_ms=_ms(row.get("completed_at")),
             last_error=row.get("last_error"),
@@ -148,7 +151,9 @@ class DreamRepository(DreamStore):
                 owner_id = str((run or {}).get("owner_id") or artifact.job_id)
                 metadata = dict(artifact.metadata or {})
                 metadata.setdefault("tenant_key", tenant_key)
-                metadata.setdefault("session_key", str((run or {}).get("session_key") or ""))
+                metadata.setdefault(
+                    "session_key", str((run or {}).get("session_key") or "")
+                )
                 metadata.setdefault("dream_job_id", artifact.job_id)
                 content_json = {
                     "status": artifact.status,
@@ -186,6 +191,7 @@ class DreamRepository(DreamStore):
                     _dt_pg(artifact.created_at_ms),
                     _dt_pg(artifact.updated_at_ms),
                 )
+
     async def list_jobs(
         self,
         *,
@@ -217,6 +223,7 @@ class DreamRepository(DreamStore):
             if job is not None:
                 jobs.append(job)
         return jobs
+
     async def running_scope_keys(self) -> set[str]:
         async with self._db.acquire() as conn:
             rows = await conn.fetch(
@@ -236,6 +243,7 @@ class DreamRepository(DreamStore):
             if scope_key:
                 scope_keys.add(scope_key)
         return scope_keys
+
     async def last_succeeded_at_ms(self, scope_key: str) -> int | None:
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
@@ -252,6 +260,7 @@ class DreamRepository(DreamStore):
                 scope_key,
             )
         return _ms(row["completed_at"]) if row else None
+
     async def _upsert_run(
         self,
         *,
@@ -319,6 +328,7 @@ class DreamRepository(DreamStore):
                 trace_id,
                 _dt_pg(created_at_ms),
             )
+
     async def _update_run_status(
         self,
         run_id: str,
@@ -332,9 +342,13 @@ class DreamRepository(DreamStore):
     ) -> None:
         output_json = await self._pg_output_json(run_id)
         if queued_at_ms:
-            output_json["queued_at"] = _dt_pg(queued_at_ms).isoformat() if _dt_pg(queued_at_ms) else None
+            output_json["queued_at"] = (
+                _dt_pg(queued_at_ms).isoformat() if _dt_pg(queued_at_ms) else None
+            )
         if started_at_ms:
-            output_json["started_at"] = _dt_pg(started_at_ms).isoformat() if _dt_pg(started_at_ms) else None
+            output_json["started_at"] = (
+                _dt_pg(started_at_ms).isoformat() if _dt_pg(started_at_ms) else None
+            )
         completed_at = _dt_pg(completed_at_ms) if completed_at_ms else None
         async with self._db.acquire() as conn:
             await conn.execute(
@@ -354,6 +368,7 @@ class DreamRepository(DreamStore):
                 _dt_pg(updated_at_ms or now_ms()),
                 run_id,
             )
+
     async def _pg_output_json(self, run_id: str) -> dict[str, Any]:
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
@@ -395,7 +410,8 @@ class DreamRepository(DreamStore):
             "status": row["status"],
             "owner_type": input_json.get("owner_type"),
             "owner_id": input_json.get("owner_id"),
-            "runtime_task_id": input_json.get("runtime_task_id") or row["parent_task_id"],
+            "runtime_task_id": input_json.get("runtime_task_id")
+            or row["parent_task_id"],
             "trace_id": row["trace_id"],
             "objective": input_json.get("objective"),
             "payload_json": _json_or_none(input_json.get("payload") or {}),
@@ -409,6 +425,8 @@ class DreamRepository(DreamStore):
             "started_at": output_json.get("started_at"),
             "completed_at": row["completed_at"],
         }
+
+
 def _owner_type(source_id: str | None) -> str:
     source = str(source_id or "")
     if source.startswith("memledger_"):
@@ -433,7 +451,15 @@ def _run_status(status: str) -> str:
         return "completed"
     if status == "queued":
         return "admitted"
-    if status in {"candidate", "admitted", "running", "failed", "skipped", "cancelled", "superseded"}:
+    if status in {
+        "candidate",
+        "admitted",
+        "running",
+        "failed",
+        "skipped",
+        "cancelled",
+        "superseded",
+    }:
         return status
     return "failed"
 
@@ -441,25 +467,22 @@ def _run_status(status: str) -> str:
 def _dream_status(status: str) -> DreamStatus:
     if status == "completed":
         return "succeeded"
-    if status in {"candidate", "admitted", "running", "failed", "skipped", "cancelled", "superseded"}:
+    if status in {
+        "candidate",
+        "admitted",
+        "running",
+        "failed",
+        "skipped",
+        "cancelled",
+        "superseded",
+    }:
         return status  # type: ignore[return-value]
     return "failed"
 
 
-def _json_or_none(value: Any) -> str | None:
-    if value is None:
-        return None
-    return json.dumps(value, ensure_ascii=False, default=str)
-
-
 def _decode_json(value: Any) -> Any:
-    if isinstance(value, (bytes, bytearray)):
-        value = value.decode("utf-8", errors="replace")
-    if isinstance(value, str):
-        try:
-            return json.loads(value)
-        except json.JSONDecodeError:
-            return None
+    if isinstance(value, (bytes, bytearray, str)):
+        return parse_json_safe(value, default=None)
     return value
 
 
@@ -479,6 +502,8 @@ def _ms(value: Any) -> int | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        dt = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+        dt = (
+            value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+        )
         return int(dt.timestamp() * 1000)
     return None

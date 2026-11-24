@@ -1,5 +1,3 @@
-"""Deep report specific postprocess hook."""
-
 from __future__ import annotations
 
 import re
@@ -7,21 +5,26 @@ from pathlib import Path
 
 from loguru import logger
 
-from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.core.events import ErrorEvent
-from simpleclaw.core.loop import ReactLoop
-from simpleclaw.harness.hooks import PostrunHook, TurnContext
-from simpleclaw.llm.base import LLMProvider
-from simpleclaw.runtime.task_protocol import TaskExecutionResult
-from simpleclaw.tools.base import Tool, ToolResult
-from simpleclaw.tools.registry import ToolRegistry
-
-from Mojing.agent.background.postprocess import append_markdown_item, remove_markdown_item, update_user_section
+from Mojing.agent.background.postprocess import (
+    append_markdown_item,
+    remove_markdown_item,
+    update_user_section,
+)
 from Mojing.agent.shared import (
     MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
     MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
 )
+from Mojing.context.assembler import ContextBuilder
+from Mojing.harness.hooks import PostrunHook, TurnContext
+from Mojing.llm.base import LLMProvider
+from Mojing.runtime.session_loop import (
+    ErrorEvent,
+)
+from Mojing.runtime.session_loop import MojingSessionLoop as ReactLoop
+from Mojing.runtime.task_protocol import TaskExecutionResult
 from Mojing.storage.document_repo import DocumentRepository
+from Mojing.tools.base import Tool, ToolResult
+from Mojing.tools.registry import ToolRegistry
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "postprocess.md"
 _SEP = "\n\n---\n\n"
@@ -66,11 +69,13 @@ def _render_input(
     else:
         turn_text = f"## 本轮深度报告对话\n\n用户：{user_message}\n\n深度报告：{assistant_reply}"
 
-    return _SEP.join([
-        turn_text,
-        f"## 当前 USER.md\n\n{user_md or '（暂无，首次写入）'}",
-        f"## 当前 SOUL.md（沟通偏好 / 红线）\n\n{soul_md or '（暂无，首次写入）'}",
-    ])
+    return _SEP.join(
+        [
+            turn_text,
+            f"## 当前 USER.md\n\n{user_md or '（暂无，首次写入）'}",
+            f"## 当前 SOUL.md（沟通偏好 / 红线）\n\n{soul_md or '（暂无，首次写入）'}",
+        ]
+    )
 
 
 class _TrackedDocumentTool(Tool):
@@ -117,12 +122,20 @@ class _UpdateDeepReportUserSectionTool(_TrackedDocumentTool):
 
     async def execute(self, *, section: str, content: str) -> ToolResult:
         if section not in _USER_SECTION_KEYS:
-            return ToolResult(content=f"Error: section must be one of {list(_USER_SECTION_KEYS)}", ok=False)
+            return ToolResult(
+                content=f"Error: section must be one of {list(_USER_SECTION_KEYS)}",
+                ok=False,
+            )
         body = str(content or "").strip()
         if _contains_top_level_heading(body):
-            return ToolResult(content="Error: content must not include #/## headings.", ok=False)
+            return ToolResult(
+                content="Error: content must not include #/## headings.", ok=False
+            )
         if section == "skin" and _contains_managed_profile_content(body):
-            return ToolResult(content="Error: skin section must not include Learned Skin Profile fields.", ok=False)
+            return ToolResult(
+                content="Error: skin section must not include Learned Skin Profile fields.",
+                ok=False,
+            )
 
         existing = await self._doc_repo.get(self._tenant_key, "USER.md")
         updated = update_user_section(existing or "", section, body)
@@ -162,7 +175,9 @@ class _AppendSoulNoteTool(_TrackedDocumentTool):
 
 class _RemoveSoulNoteTool(_TrackedDocumentTool):
     name = "remove_soul_note"
-    description = "Remove one obsolete communication preference or red-line/refusal from SOUL.md."
+    description = (
+        "Remove one obsolete communication preference or red-line/refusal from SOUL.md."
+    )
     parameters = {
         "type": "object",
         "properties": {
@@ -188,7 +203,7 @@ class _RemoveSoulNoteTool(_TrackedDocumentTool):
 
 
 class DeepReportPostprocessHook(PostrunHook):
-    """Post-turn document maintenance for the deep report sub-agent."""
+    """深度报告子智能体对话回合结束后的异步档案文档维护处理器。"""
 
     def __init__(self, llm: LLMProvider, document_repo: DocumentRepository) -> None:
         self._llm = llm
@@ -201,7 +216,9 @@ class DeepReportPostprocessHook(PostrunHook):
         except Exception as exc:
             logger.warning(
                 "deep report postprocess failed tenant={} session={}：{}",
-                ctx.tenant_key, ctx.session_key, exc,
+                ctx.tenant_key,
+                ctx.session_key,
+                exc,
             )
             return TaskExecutionResult.failed(
                 f"deep report postprocess failed: {exc}",
@@ -224,7 +241,9 @@ class DeepReportPostprocessHook(PostrunHook):
         registry = ToolRegistry()
         changed_docs: list[str] = []
         for tool in (
-            _UpdateDeepReportUserSectionTool(ctx.tenant_key, self._doc_repo, changed_docs),
+            _UpdateDeepReportUserSectionTool(
+                ctx.tenant_key, self._doc_repo, changed_docs
+            ),
             _AppendSoulNoteTool(ctx.tenant_key, self._doc_repo, changed_docs),
             _RemoveSoulNoteTool(ctx.tenant_key, self._doc_repo, changed_docs),
         ):
@@ -257,7 +276,8 @@ class DeepReportPostprocessHook(PostrunHook):
 
         logger.debug(
             "deep report postprocess completed tenant={} session={}",
-            ctx.tenant_key, ctx.session_key,
+            ctx.tenant_key,
+            ctx.session_key,
         )
         if changed_docs:
             return TaskExecutionResult.succeeded(

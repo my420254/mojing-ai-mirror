@@ -1,10 +1,8 @@
-"""Dispatch policy for asynchronous outcome attention providers."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from simpleclaw.context.providers import (
+from Mojing.context.types import (
     AttentionPacket,
     AttentionProvider,
     ContextBuildContext,
@@ -13,11 +11,10 @@ from simpleclaw.context.providers import (
 
 @dataclass(slots=True)
 class AsyncOutcomeAttentionDispatcher:
-    """Keep asynchronous outcome providers out of System Activation prompts.
+    """禁止向系统唤醒(System Activation)轮次重复注入异步任务结果提示。
 
-    A System Activation already carries its target outcome as an explicit
-    attention packet. Running asynchronous outcome providers for the same
-    build could duplicate that fact or inject an unrelated task outcome.
+    系统唤醒载荷本身已显式携带本次需要播报的目标任务结果，若在同一构建流程中继续运行
+    异步结果 AttentionProvider，会导致重复播报或混入无关的历史异步任务结果。
     """
 
     providers: list[AttentionProvider]

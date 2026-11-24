@@ -1,5 +1,3 @@
-"""Mojing runtime executor factories."""
-
 from Mojing.runtime.executors.deep_report import make_deep_research_executor
 from Mojing.runtime.executors.obligations import (
     make_obligation_extract_executor,

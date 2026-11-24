@@ -1,4 +1,4 @@
-"""Resolve the main conversation that owns a proactive activation."""
+"""解析主动触发系统唤醒(Proactive Activation)所属的主会话归属关系。"""
 
 from __future__ import annotations
 

@@ -1,10 +1,11 @@
+"""Mojing 按需技能(Skills)过滤与单例注册视图模块。"""
 from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
-from simpleclaw.skills import SkillRegistry
+from Mojing.skills.registry import SkillRegistry
 import yaml
 
 _SKILLS_ROOT = Path(__file__).parent
@@ -22,7 +23,7 @@ _DEEP_REPORT_VISIBLE_SKILLS = frozenset()
 
 
 class FilteredSkillRegistry:
-    """A filtered view over the shared Mojing skill registry."""
+    """基于共享底层 SkillRegistry 包装的按角色/场景可见性过滤视图。"""
 
     def __init__(self, base: SkillRegistry, visible_names: Iterable[str]) -> None:
         self._base = base
@@ -94,11 +95,9 @@ class FilteredSkillRegistry:
 
 @lru_cache(maxsize=1)
 def get_skill_registry() -> SkillRegistry:
-    """Return the shared Mojing skill registry.
+    """获取进程级全局共享的 Mojing SkillRegistry 单例。
 
-    The registry is discovered once at process startup usage time and then
-    reused by main agent and subagents so skill metadata/body stay consistent
-    across lanes.
+    进程启动首次访问时扫描发现全部本地 SKILL.md，后续主 Agent 与各子代理共享同一视图确保描述与正文口径一致。
     """
     return SkillRegistry([_SKILLS_ROOT])
 

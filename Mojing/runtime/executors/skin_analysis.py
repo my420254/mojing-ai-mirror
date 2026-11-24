@@ -1,34 +1,51 @@
-"""Skin analysis external service executor."""
+"""对接真实外部 SkinProcessor 服务(支持 Kafka MQ 或 HTTP 直连)的测肤图像分析任务执行器。"""
 
 from __future__ import annotations
 
-import asyncio
-from datetime import datetime
 import os
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
-import uuid
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.rag.external_report_ingestor import (
+    format_skin_analysis_markdown,
+    ingest_external_report_to_personal_rag,
+)
+from Mojing.rag.personal_rag_store import PersonalRagStore
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
 
 
+async def _mark_image_failed_safely(image_repo: Any, job_id: str, err: str) -> None:
+    if image_repo is None or not job_id:
+        return
+    try:
+        await image_repo.mark_failed(job_id, error=err)
+    except Exception as exc:
+        logger.warning(
+            "executor.image_analysis mark_failed skipped job_id={} err={}",
+            job_id,
+            exc,
+        )
+
+
 def make_image_analysis_executor(
-    image_repo: "ImageRepository | None" = None,
+    image_repo: ImageRepository | None = None,
     mq_submitter: Any | None = None,
     skin_processor_service: Any | None = None,
     runtime: Any | None = None,
     runtime_task_repo: Any | None = None,
     activation_service: Any | None = None,
-    fallback_enabled: bool = False,
+    personal_rag_store: PersonalRagStore | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """Submit image analysis through MQ or execute local analysis fallback."""
+    """通过 Kafka MQ 投递或 HTTP 直连方式向外部 SkinProcessor 服务提交图像测肤任务。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = task.payload
@@ -40,163 +57,29 @@ def make_image_analysis_executor(
             except Exception as exc:
                 logger.warning("executor.image_analysis mark_running failed: {}", exc)
 
-        if mq_submitter is None:
-            if fallback_enabled or skin_processor_service is not None or runtime is not None:
-                logger.info("executor.image_analysis: MQ submitter disabled, executing local skin analysis fallback")
-                return await _execute_local_skin_analysis(
-                    task,
-                    image_repo=image_repo,
-                    job_id=job_id,
-                    skin_processor_service=skin_processor_service,
-                    runtime=runtime,
-                    runtime_task_repo=runtime_task_repo,
-                    activation_service=activation_service,
-                )
-            error = "skin_analysis MQ submitter is not configured"
-            if image_repo is not None and job_id:
-                try:
-                    await image_repo.mark_failed(job_id, error=error)
-                except Exception as mark_exc:
-                    logger.warning("executor.image_analysis mark_failed failed: {}", mark_exc)
-            return TaskExecutionResult.failed(
-                error,
-                summary=error,
-                details={
-                    "error_code": "MQ_SUBMITTER_NOT_CONFIGURED",
-                    "retryable": False,
-                    "trace_id": task.trace_id,
-                },
-            )
-
-        try:
+        if mq_submitter is not None:
             return await _submit_skin_analysis_requested(
                 task,
                 image_repo=image_repo,
                 job_id=job_id,
                 mq_submitter=mq_submitter,
             )
-        except Exception as exc:
-            if fallback_enabled or skin_processor_service is not None or runtime is not None:
-                logger.warning("executor.image_analysis MQ publish failed: {}, falling back to local analysis", exc)
-                return await _execute_local_skin_analysis(
-                    task,
-                    image_repo=image_repo,
-                    job_id=job_id,
-                    skin_processor_service=skin_processor_service,
-                    runtime=runtime,
-                    runtime_task_repo=runtime_task_repo,
-                    activation_service=activation_service,
-                )
-            raise
+
+        return await _execute_external_skin_processor_http(
+            task,
+            image_repo=image_repo,
+            job_id=job_id,
+            skin_processor_service=skin_processor_service,
+            runtime=runtime,
+            runtime_task_repo=runtime_task_repo,
+            activation_service=activation_service,
+            personal_rag_store=personal_rag_store,
+        )
 
     return execute
 
 
-async def _try_remote_skin_analysis(
-    task: TaskEnvelope,
-    *,
-    image_repo: Any | None,
-    job_id: str,
-    runtime: Any | None,
-) -> TaskExecutionResult | None:
-    """When MQ is disabled in local dev, call SKIN_PROCESSOR_SERVICE_BASE_URL directly via HTTP."""
-    base_url = os.getenv("SKIN_PROCESSOR_SERVICE_BASE_URL", "").strip().rstrip("/")
-    if not base_url:
-        return None
-    payload = dict(task.payload or {})
-    tenant_key = str(task.tenant_key or payload.get("tenant_key") or "").strip()
-    session_key = str(task.session_key or payload.get("session_key") or f"main:{tenant_key}").strip()
-    origin_session_key = str(payload.get("origin_session_key") or session_key).strip()
-    message_id = str(payload.get("message_id") or task.task_id or "").strip()
-    image_url = str(payload.get("image_ref") or payload.get("image") or payload.get("image_url") or "").strip()
-    image_id = str(payload.get("image_id") or "").strip()
-    query = str(payload.get("query") or "请帮我完成一次肌肤检测").strip()
-    if not image_url:
-        return None
-
-    req_body = {
-        "task_id": task.task_id,
-        "message_id": message_id,
-        "user_id": tenant_key,
-        "image": image_url,
-        "image_id": image_id,
-        "query": query,
-        "session_key": session_key,
-        "session_id": origin_session_key,
-        "tenant_key": tenant_key,
-        "origin_session_key": origin_session_key,
-        "source": str(payload.get("source") or "app"),
-        "trace_id": task.trace_id or uuid.uuid4().hex,
-        "idempotency_key": task.task_id,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(f"{base_url}/skin-analysis/tasks", json=req_body)
-            resp.raise_for_status()
-            deadline = asyncio.get_running_loop().time() + 90.0
-            last_data: dict[str, Any] = {}
-            while asyncio.get_running_loop().time() < deadline:
-                poll = await client.get(f"{base_url}/skin-analysis/tasks/{message_id}")
-                if poll.status_code == 200:
-                    last_data = poll.json() if poll.content else {}
-                    status = str(last_data.get("status") or "").strip().lower()
-                    if status in {"completed", "succeeded", "done"}:
-                        profile_id = str(
-                            last_data.get("profile_id")
-                            or last_data.get("analysis_id")
-                            or task.task_id
-                        )
-                        if image_repo is not None and job_id:
-                            try:
-                                await image_repo.mark_succeeded(job_id, profile_id=profile_id)
-                            except Exception as exc:
-                                logger.warning("executor.image_analysis mark_succeeded failed: {}", exc)
-                        if runtime is not None:
-                            try:
-                                sync_task = TaskEnvelope(
-                                    task_type=MojingTaskType.SKIN_PROFILE_SYNC,
-                                    payload={
-                                        "tenant_key": tenant_key,
-                                        "session_key": session_key,
-                                        "profile_id": profile_id,
-                                        "source": "skinprocessor_http",
-                                        "source_task_id": task.task_id,
-                                        "skin_processor_lookup": {
-                                            "task_id": task.task_id,
-                                            "user_id": tenant_key,
-                                            "session_id": origin_session_key,
-                                            "message_id": message_id,
-                                        },
-                                    },
-                                    stream=MojingTaskStream.POSTPROCESS,
-                                    tenant_key=tenant_key,
-                                    session_key=session_key,
-                                    scope_key=f"postprocess:{tenant_key}:USER.md",
-                                    service_role="mojing:skin-profile-sync:auto",
-                                )
-                                await runtime.submit_task(sync_task, summary="auto sync remote skin profile to USER.md")
-                            except Exception as exc:
-                                logger.warning("executor.image_analysis enqueue skin_profile_sync failed: {}", exc)
-                        logger.info("executor.image_analysis remote HTTP completed: tenant={} task_id={} profile_id={}", tenant_key, task.task_id, profile_id)
-                        return TaskExecutionResult.succeeded(
-                            summary="remote skinprocessor analysis completed and profile sync queued",
-                            details={
-                                "profile_id": profile_id,
-                                "external_job_id": profile_id,
-                                "external_service": "skinprocessor",
-                                "status": "succeeded",
-                            },
-                        )
-                    if status in {"failed", "error", "cancelled"}:
-                        logger.warning("executor.image_analysis remote HTTP failed: status={} body={}", status, last_data)
-                        return None
-                await asyncio.sleep(2.0)
-    except Exception as exc:
-        logger.warning("executor.image_analysis remote HTTP error, falling back to local: {}", exc)
-    return None
-
-
-async def _execute_local_skin_analysis(
+async def _execute_external_skin_processor_http(
     task: TaskEnvelope,
     *,
     image_repo: Any | None,
@@ -205,73 +88,147 @@ async def _execute_local_skin_analysis(
     runtime: Any | None,
     runtime_task_repo: Any | None,
     activation_service: Any | None,
+    personal_rag_store: PersonalRagStore | None,
 ) -> TaskExecutionResult:
-    """Generate structured skin analysis via remote skinprocessor HTTP or local fallback."""
-    remote_result = await _try_remote_skin_analysis(
-        task,
-        image_repo=image_repo,
-        job_id=job_id,
-        runtime=runtime,
-    )
-    if remote_result is not None:
-        return remote_result
+    """调用外部 SkinProcessor HTTP 接口(''SKIN_PROCESSOR_SERVICE_BASE_URL'')，持久化测肤结果并自动通道 A 入库 PersonalRagStore。"""
     payload = dict(task.payload or {})
     tenant_key = str(task.tenant_key or payload.get("tenant_key") or "").strip()
-    session_key = str(task.session_key or payload.get("session_key") or f"main:{tenant_key}").strip()
+    session_key = str(
+        task.session_key or payload.get("session_key") or f"main:{tenant_key}"
+    ).strip()
     message_id = str(payload.get("message_id") or task.task_id or "").strip()
-    image_url = str(payload.get("image_ref") or payload.get("image") or payload.get("image_url") or "").strip()
+    image_url = str(
+        payload.get("image_ref")
+        or payload.get("image")
+        or payload.get("image_url")
+        or ""
+    ).strip()
+    query = str(
+        payload.get("query") or "请客观分析这张照片中的面部肌肤状态并给出结构化评估"
+    ).strip()
 
-    profile_id = f"prof_local_{uuid.uuid4().hex[:12]}"
-    now_iso = datetime.now().isoformat()
+    if not image_url:
+        err = "image_url is required for external SkinProcessor analysis"
+        await _mark_image_failed_safely(image_repo, job_id, err)
+        return TaskExecutionResult.failed(
+            err,
+            summary=err,
+            details={"error_code": "IMAGE_REQUIRED", "retryable": False},
+        )
 
-    local_profile = {
-        "profile_id": profile_id,
-        "tenant_key": tenant_key,
-        "session_key": session_key,
+    base_url = (
+        str(
+            getattr(skin_processor_service, "_base_url", None)
+            or os.getenv("SKIN_PROCESSOR_SERVICE_BASE_URL")
+            or "https://skinprocessor-test.onrunlab.com"
+        )
+        .strip()
+        .rstrip("/")
+    )
+    if not base_url:
+        err = "SKIN_PROCESSOR_SERVICE_BASE_URL is not configured and MQ submitter is unavailable"
+        await _mark_image_failed_safely(image_repo, job_id, err)
+        return TaskExecutionResult.failed(
+            err,
+            summary=f"外部面部检测服务未配置（{err}），请勿声称已完成分析。",
+            details={"error_code": "EXTERNAL_SERVICE_UNCONFIGURED", "retryable": False},
+        )
+
+    req_body = {
+        "task_id": task.task_id,
         "message_id": message_id,
-        "image_url": image_url,
-        "analysis_id": task.task_id,
-        "skin_attribute_json": {
-            "stage": {"name": "年轻肌"},
-            "toneType": {"name": "自然偏白"},
-            "oilType": {"name": "混合偏油"},
-        },
-        "overall_state": "T区轻度泛油，两颊水油较均衡，下巴区域有轻微泛红与浅层粉刺，整体肤质通透、肌底健康。",
-        "advantages_json": ["肌底细腻平滑", "两颊水分充足", "角质层通透健康"],
-        "signals_json": [
-            {
-                "name": "T区泛油",
-                "severity": "轻度",
-                "location": "额头·鼻翼",
-                "careSuggestions": ["温和控油洁面", "水油平衡调理"],
-            },
-            {
-                "name": "下巴微红",
-                "severity": "轻度",
-                "location": "下巴",
-                "careSuggestions": ["积雪草或B5舒缓修护", "避免过度去角质"],
-            },
-        ],
-        "radar_dimensions_json": [
-            {"name": "毛孔细腻度", "level": "良好", "imageDesc": "平滑通透"},
-            {"name": "水油平衡度", "level": "轻度出油", "imageDesc": "T区微油"},
-            {"name": "肌底耐受度", "level": "健康", "imageDesc": "屏障较稳定"},
-        ],
-        "sync_status": "pending",
-        "created_at": now_iso,
-        "updated_at": now_iso,
-        "business_ref_type": "service_content",
-        "business_ref_id": profile_id,
+        "user_id": tenant_key,
+        "session_id": session_key,
+        "image": image_url,
+        "query": query,
+        "trace_id": str(task.trace_id or task.task_id),
     }
 
-    if skin_processor_service is not None and hasattr(skin_processor_service, "register_local_profile"):
-        skin_processor_service.register_local_profile(local_profile)
+    try:
+        async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
+            resp = await client.post(f"{base_url}/skin-analysis/tasks", json=req_body)
+            if resp.status_code not in (200, 201, 202):
+                raise RuntimeError(
+                    f"SkinProcessor POST /skin-analysis/tasks failed: status={resp.status_code} body={resp.text[:300]}"
+                )
+            sc_resp = await client.get(
+                f"{base_url}/skin-analysis/service-contents/by-task/{task.task_id}",
+                params={"user_id": tenant_key},
+            )
+            sc_data = sc_resp.json() if sc_resp.status_code == 200 else {}
+    except Exception as exc:
+        err = f"external SkinProcessor request failed: {exc}"
+        logger.warning("executor.image_analysis {}", err)
+        await _mark_image_failed_safely(image_repo, job_id, err)
+        return TaskExecutionResult.failed(
+            err,
+            summary=f"外部面部检测服务调用失败：{exc}",
+            details={"error_code": "EXTERNAL_SERVICE_ERROR", "retryable": True},
+        )
+
+    service_content = (
+        sc_data.get("service_content") if isinstance(sc_data, dict) else None
+    )
+    if not isinstance(service_content, dict):
+        service_content = sc_data if isinstance(sc_data, dict) else {}
+
+    content_meta = (
+        service_content.get("content")
+        if isinstance(service_content.get("content"), dict)
+        else {}
+    )
+    summary_text = str(
+        content_meta.get("summary") or "外部面部皮肤四层光学检测已完成"
+    ).strip()
+    detected_at = str(
+        (service_content.get("timestamps") or {}).get("created_at")
+        or datetime.now(UTC).isoformat()
+    )
+    profile_id = f"service_content:{task.task_id}:skin_analysis_result"
+
+    db = getattr(runtime_task_repo, "_db", None)
+    rag_store = personal_rag_store or (PersonalRagStore(db) if db is not None else None)
+    if rag_store is not None:
+        try:
+            md_text, md_meta = format_skin_analysis_markdown(
+                task_id=task.task_id,
+                user_id=tenant_key,
+                detected_at=detected_at,
+                image_url=image_url,
+                service_content=service_content,
+            )
+            await ingest_external_report_to_personal_rag(
+                rag_store,
+                tenant_key=tenant_key,
+                report_kind="skin_analysis",
+                report_id=task.task_id,
+                doc_name=f"面部皮肤检测报告_{detected_at[:10]}_{task.task_id}.md",
+                markdown=md_text,
+                metadata=md_meta,
+                recorded_at=detected_at,
+            )
+        except Exception as exc:
+            logger.warning(
+                "executor.image_analysis auto-ingest to PersonalRagStore failed: {}",
+                exc,
+            )
 
     if image_repo is not None and job_id:
         try:
-            await image_repo.mark_succeeded(job_id, profile_id=profile_id)
+            await image_repo.mark_succeeded(
+                job_id,
+                result={
+                    "profile_id": profile_id,
+                    "task_id": task.task_id,
+                    "summary": summary_text,
+                    "detected_at": detected_at,
+                },
+                external_job_id=profile_id,
+            )
         except Exception as exc:
-            logger.warning("executor.image_analysis mark_succeeded failed: {}", exc)
+            logger.warning(
+                "executor.image_analysis image_repo.mark_succeeded failed: {}", exc
+            )
 
     if runtime is not None:
         try:
@@ -281,7 +238,7 @@ async def _execute_local_skin_analysis(
                     "tenant_key": tenant_key,
                     "session_key": session_key,
                     "profile_id": profile_id,
-                    "source": "local_fallback",
+                    "source": "skin_processor_external",
                     "source_task_id": task.task_id,
                     "skin_processor_lookup": {
                         "task_id": task.task_id,
@@ -296,17 +253,22 @@ async def _execute_local_skin_analysis(
                 scope_key=f"postprocess:{tenant_key}:USER.md",
                 service_role="mojing:skin-profile-sync:auto",
             )
-            await runtime.submit_task(sync_task, summary="auto sync local skin profile to USER.md")
+            await runtime.submit_task(
+                sync_task, summary="auto sync external SkinProcessor profile to USER.md"
+            )
         except Exception as exc:
-            logger.warning("executor.image_analysis enqueue skin_profile_sync failed: {}", exc)
+            logger.warning(
+                "executor.image_analysis enqueue skin_profile_sync failed: {}", exc
+            )
 
-    logger.info("executor.image_analysis local fallback completed: tenant={} task_id={} profile_id={}", tenant_key, task.task_id, profile_id)
     return TaskExecutionResult.succeeded(
-        summary="local skin analysis completed and profile sync queued",
+        summary=summary_text,
         details={
             "profile_id": profile_id,
             "external_job_id": profile_id,
             "status": "succeeded",
+            "business_ref_type": "skin_analysis_result",
+            "business_ref_id": profile_id,
         },
     )
 
@@ -325,7 +287,9 @@ async def _submit_skin_analysis_requested(
             try:
                 await image_repo.mark_failed(job_id, error=str(exc))
             except Exception as mark_exc:
-                logger.warning("executor.image_analysis mark_failed failed: {}", mark_exc)
+                logger.warning(
+                    "executor.image_analysis mark_failed failed: {}", mark_exc
+                )
         return TaskExecutionResult.failed(
             str(exc),
             summary=f"skin_analysis.requested publish failed: {exc}",

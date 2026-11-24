@@ -1,28 +1,33 @@
-"""Background runtime topology for Mojing."""
+"""Mojing 后台运行时拓扑装配(定时巡检、冷路径巩固与任务调度器等)。"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from loguru import logger
-
-from simpleclaw.dream import DreamExecutor
-from simpleclaw.runtime import SystemActivationRequest
 
 from Mojing.agent.background.cold_path import ColdPathHook
 from Mojing.agent.background.cron_scheduler import CronScheduler
 from Mojing.agent.background.postprocess import PostprocessHook
-from Mojing.agent.memory.memory_extract import make_memory_extract_executor
 from Mojing.api.composition.agents import AgentBundle
 from Mojing.api.composition.infrastructure import InfrastructureBundle
 from Mojing.api.composition.sessions import SessionBundle
+from Mojing.dream import DreamExecutor
 from Mojing.journey.progression import JourneyProgressionService
-from Mojing.runtime.activations import RuntimeActivationService, build_runtime_task_failure_activation
+from Mojing.memory.memory_extract import make_memory_extract_executor
+from Mojing.runtime import SystemActivationRequest
+from Mojing.runtime.activations import (
+    RuntimeActivationService,
+    build_runtime_task_failure_activation,
+)
 from Mojing.runtime.completions.deep_research import DeepResearchCompletionCoordinator
 from Mojing.runtime.completions.image_analysis import ImageAnalysisCompletionCoordinator
 from Mojing.runtime.completions.skin_diary import SkinDiaryCompletionCoordinator
-from Mojing.runtime.completions.skincare_cabinet import SkincareCabinetCompletionCoordinator
+from Mojing.runtime.completions.skincare_cabinet import (
+    SkincareCabinetCompletionCoordinator,
+)
 from Mojing.runtime.executors import (
     make_cabinet_product_record_executor,
     make_cabinet_product_research_executor,
@@ -60,12 +65,15 @@ def build_background(
         session_key = str(kwargs.get("session_key") or "").strip()
         tenant_key = str(kwargs.get("tenant_key") or "").strip()
         delivery_policy = str(kwargs.get("delivery_policy") or "best_effort")
-        preempt_policy = str(kwargs.get("preempt_policy") or "drop_if_session_busy_or_user_arrives")
+        preempt_policy = str(
+            kwargs.get("preempt_policy") or "drop_if_session_busy_or_user_arrives"
+        )
         persist_completion_event = bool(kwargs.get("persist_completion_event", True))
         should_defer_to_provider = (
             persist_completion_event
             and delivery_policy == "best_effort"
-            and preempt_policy in {"drop_if_session_busy", "drop_if_session_busy_or_user_arrives"}
+            and preempt_policy
+            in {"drop_if_session_busy", "drop_if_session_busy_or_user_arrives"}
             and await ingress.scheduler.is_busy(session_key)
         )
         if should_defer_to_provider:
@@ -105,13 +113,20 @@ def build_background(
 
     async def enqueue_runtime_task_failure_activation(task, error: str) -> None:
         request = build_runtime_task_failure_activation(
-            tenant_key=str(task.tenant_key or task.payload.get("tenant_key") or "").strip(),
-            source_session_key=str(task.session_key or task.payload.get("session_key") or ""),
+            tenant_key=str(
+                task.tenant_key or task.payload.get("tenant_key") or ""
+            ).strip(),
+            source_session_key=str(
+                task.session_key or task.payload.get("session_key") or ""
+            ),
             task_id=str(task.task_id or ""),
             task_type=str(task.task_type or ""),
             error=error,
             business_ref_type=str(task.payload.get("business_ref_type") or "") or None,
-            business_ref_id=str(task.payload.get("business_ref_id") or task.payload.get("job_id") or "") or None,
+            business_ref_id=str(
+                task.payload.get("business_ref_id") or task.payload.get("job_id") or ""
+            )
+            or None,
         )
         if request is None:
             return
@@ -125,20 +140,47 @@ def build_background(
                 exc,
             )
 
+    async def _run_daily_dream_maintenance() -> dict[str, int]:
+        pending = await infra.memory_ledger_repo.list_dream_pending(limit=100)
+        tenant_ids = sorted(
+            {
+                str(getattr(item, "tenant_key", "") or "").strip()
+                for item in pending
+                if getattr(item, "status", "") == "applied"
+                and getattr(item, "dream_status", "") == "pending"
+                and str(getattr(item, "tenant_key", "") or "").strip()
+            }
+        )
+        counts = {"scheduled": 0, "deferred": 0, "noop": 0, "total_tenants": len(tenant_ids)}
+        for tenant_id in tenant_ids:
+            status = await session_bundle.dream_wakeup.try_schedule_for_tenant(
+                tenant_key=tenant_id,
+                reason="daily_low_peak_dream_cron",
+            )
+            if status in counts:
+                counts[status] += 1
+        logger.info("Daily low-peak dream maintenance completed: {}", counts)
+        return counts
+
     cron_scheduler = CronScheduler(
         cron_repo=infra.cron_repo,
         session_store=session_bundle.sessions,
         activation_service=activation_service,
         runtime_task_repo=infra.runtime_task_repo,
+        dream_maintenance_fn=_run_daily_dream_maintenance,
     )
-    postprocess_hook = PostprocessHook(llm=infra.hook_llm, document_repo=infra.document_repo)
+    postprocess_hook = PostprocessHook(
+        llm=infra.hook_llm, document_repo=infra.document_repo
+    )
     cold_path_hook = ColdPathHook(
         llm=infra.hook_llm,
         obligation_repo=infra.obligation_repo,
         cache_repo=infra.llm_cache_repo,
         runtime_task_repo=infra.runtime_task_repo,
     )
-    logger.info("PostrunHooks 初始化完成（postprocess / obligation_extract 已转为队列驱动）")
+    logger.info(
+        "PostrunHooks 初始化完成（postprocess / obligation_extract 已转为队列驱动）"
+    )
 
     postprocess_executors = {
         "postprocess": make_postprocess_executor(postprocess_hook),
@@ -175,12 +217,17 @@ def build_background(
     for subagent in agents.subagents:
         sub_postprocess_hook = subagent.make_postprocess_hook()
         if sub_postprocess_hook is not None:
-            postprocess_executors[f"{subagent.name}_postprocess"] = make_postprocess_executor(sub_postprocess_hook)
+            postprocess_executors[f"{subagent.name}_postprocess"] = (
+                make_postprocess_executor(sub_postprocess_hook)
+            )
 
-    legacy_postprocess_executors = {**postprocess_executors, **obligation_extract_executors}
+    legacy_postprocess_executors = {
+        **postprocess_executors,
+        **obligation_extract_executors,
+    }
     submitters = infra.messaging.submitters
 
-    # 事务性发件箱（Transactional Outbox）：直接由各 Pod 抢单并投递 Kafka，不进入 Redis Stream
+    # 事务性发件箱(Transactional Outbox)：直接由各 Pod 抢单并投递 Kafka，不进入 Redis Stream
     outbox_executors = {
         "image_analysis": make_image_analysis_executor(
             image_repo=infra.image_repo,
@@ -212,6 +259,9 @@ def build_background(
         repo=infra.runtime_task_repo,
         executors=outbox_executors,
         activation_service=activation_service,
+        dlq_publisher=infra.messaging.publishers[0]
+        if infra.messaging.publishers
+        else None,
     )
     # 注册 Fast-Path 快速直发回调到 RuntimeServices
     infra.runtime.set_outbox_handler(
@@ -220,47 +270,75 @@ def build_background(
     )
     outbox_poller = OutboxPoller(outbox_dispatcher)
 
-    # 内部工作队列（Redis Stream）：仅保留 Agent 内部执行的闭环工单
+    # 内部工作队列(Redis Stream)：仅保留 Agent 内部执行的闭环工单
     worker_specs = [
-        WorkerSpec("worker-postprocess", MojingTaskStream.POSTPROCESS, legacy_postprocess_executors),
-        WorkerSpec("worker-obligation-extract", MojingTaskStream.OBLIGATION_EXTRACT, obligation_extract_executors),
-        WorkerSpec("worker-memory-extract", MojingTaskStream.MEMORY_EXTRACT, {
-            "memory_extract": make_memory_extract_executor(
-                llm=infra.hook_llm,
-                db=infra.db,
-                memory_ledger_store=infra.memory_ledger_repo,
-                runtime_task_repo=infra.runtime_task_repo,
-                document_repo=infra.document_repo,
-                skin_profile_repo=infra.skin_profile_service,
-                dream_wakeup=session_bundle.dream_wakeup,
-            ),
-        }),
-        WorkerSpec("worker-cabinet-product", MojingTaskStream.CABINET_PRODUCT, {
-            "cabinet_product_record": make_cabinet_product_record_executor(
-                cabinet_repo=infra.skincare_cabinet_service,
-            ),
-        }),
-        WorkerSpec("worker-subagent-dispatch", MojingTaskStream.SUBAGENT_DISPATCH, {
-            "subagent_dispatch": make_subagent_dispatch_executor(session_bundle.subagent_store),
-        }),
-        WorkerSpec("worker-background-legacy", MojingTaskStream.BACKGROUND, {
-            "subagent_dispatch": make_subagent_dispatch_executor(session_bundle.subagent_store),
-            "dream": DreamExecutor(
-                store=infra.dream_repo,
-                runner=MojingDreamSubagentRunner(
-                    db=infra.db,
-                    memory_ledger_repo=infra.memory_ledger_repo,
-                    session_repo=infra.session_repo,
-                    document_repo=infra.document_repo,
-                    runtime_task_repo=infra.runtime_task_repo,
+        WorkerSpec(
+            "worker-postprocess",
+            MojingTaskStream.POSTPROCESS,
+            legacy_postprocess_executors,
+        ),
+        WorkerSpec(
+            "worker-obligation-extract",
+            MojingTaskStream.OBLIGATION_EXTRACT,
+            obligation_extract_executors,
+        ),
+        WorkerSpec(
+            "worker-memory-extract",
+            MojingTaskStream.MEMORY_EXTRACT,
+            {
+                "memory_extract": make_memory_extract_executor(
                     llm=infra.hook_llm,
+                    db=infra.db,
+                    memory_ledger_store=infra.memory_ledger_repo,
+                    runtime_task_repo=infra.runtime_task_repo,
+                    document_repo=infra.document_repo,
                     skin_profile_repo=infra.skin_profile_service,
-                    skin_diary_service=infra.skin_diary_service,
-                    skincare_cabinet_service=infra.skincare_cabinet_service,
-                    deep_research_service=infra.deep_research_service,
+                    dream_wakeup=session_bundle.dream_wakeup,
                 ),
-            ),
-        }),
+            },
+        ),
+        WorkerSpec(
+            "worker-cabinet-product",
+            MojingTaskStream.CABINET_PRODUCT,
+            {
+                "cabinet_product_record": make_cabinet_product_record_executor(
+                    cabinet_repo=infra.skincare_cabinet_service,
+                ),
+            },
+        ),
+        WorkerSpec(
+            "worker-subagent-dispatch",
+            MojingTaskStream.SUBAGENT_DISPATCH,
+            {
+                "subagent_dispatch": make_subagent_dispatch_executor(
+                    session_bundle.subagent_store
+                ),
+            },
+        ),
+        WorkerSpec(
+            "worker-background-legacy",
+            MojingTaskStream.BACKGROUND,
+            {
+                "subagent_dispatch": make_subagent_dispatch_executor(
+                    session_bundle.subagent_store
+                ),
+                "dream": DreamExecutor(
+                    store=infra.dream_repo,
+                    runner=MojingDreamSubagentRunner(
+                        db=infra.db,
+                        memory_ledger_repo=infra.memory_ledger_repo,
+                        session_repo=infra.session_repo,
+                        document_repo=infra.document_repo,
+                        runtime_task_repo=infra.runtime_task_repo,
+                        llm=infra.hook_llm,
+                        skin_profile_repo=infra.skin_profile_service,
+                        skin_diary_service=infra.skin_diary_service,
+                        skincare_cabinet_service=infra.skincare_cabinet_service,
+                        deep_research_service=infra.deep_research_service,
+                    ),
+                ),
+            },
+        ),
     ]
     worker_bundle = build_task_workers(
         worker_specs,

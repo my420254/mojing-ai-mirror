@@ -1,15 +1,17 @@
-"""Shared helpers for Mojing DreamSubagent tools."""
+"""''DreamSubagent'' 各读写工具共享的上下文解析与格式校验辅助函数。"""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from simpleclaw.tools.base import ToolResult
+from Mojing.tools.base import ToolResult
 
 
 def json_result(payload: dict[str, Any], *, ok: bool = True) -> ToolResult:
-    return ToolResult(content=json.dumps(payload, ensure_ascii=False, default=str), ok=ok)
+    return ToolResult(
+        content=json.dumps(payload, ensure_ascii=False, default=str), ok=ok
+    )
 
 
 def ledger_to_dict(ledger: Any) -> dict[str, Any]:
@@ -28,7 +30,9 @@ def ledger_to_dict(ledger: Any) -> dict[str, Any]:
         "tokens_after": ledger.tokens_after,
         "dropped_count": ledger.dropped_count,
         "source_chunk": ledger.source_chunk,
-        "memory_before": ledger.memory_before.to_dict() if ledger.memory_before else None,
+        "memory_before": ledger.memory_before.to_dict()
+        if ledger.memory_before
+        else None,
         "memory_actions": ledger.memory_actions or [],
         "memory_after": ledger.memory_after.to_dict() if ledger.memory_after else None,
         "business_snapshot": ledger.business_snapshot,

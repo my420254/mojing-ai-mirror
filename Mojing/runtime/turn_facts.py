@@ -1,10 +1,9 @@
-"""Compact per-turn facts for post-turn workers."""
+"""面向回合后后台工作协程的精简单回合结构化事实快照。"""
 
 from __future__ import annotations
 
+from Mojing.llm.messages import AssistantMessage, ToolResultMessage
 from loguru import logger
-
-from simpleclaw.core.messages import AssistantMessage, ToolResultMessage
 
 
 async def collect_turn_facts(
@@ -16,7 +15,7 @@ async def collect_turn_facts(
     messages: list,
     tool_result_events: list[dict] | None = None,
 ) -> dict[str, list[dict]]:
-    """Collect message, tool invocation, and runtime task facts for one turn."""
+    """汇聚并打包单次对话回合中的消息变更、工具调用与生成的运行时任务摘要事实。"""
     message_tool_calls, message_tool_results = extract_message_tool_facts(messages)
     return {
         "tool_calls": message_tool_calls,
@@ -42,20 +41,32 @@ def extract_message_tool_facts(messages: list) -> tuple[list[dict], list[dict]]:
     for index, msg in enumerate(messages):
         if isinstance(msg, AssistantMessage):
             for call in msg.tool_calls or []:
-                tool_calls.append({
-                    "message_index": index,
-                    "tool_call_id": call.id,
-                    "tool_name": call.name,
-                    "arguments": dict(call.arguments or {}),
-                    "source": "message_history",
-                })
+                if isinstance(call, dict):
+                    call_id = call.get("id")
+                    call_name = call.get("name")
+                    call_args = dict(call.get("args") or {})
+                else:
+                    call_id = getattr(call, "id", "")
+                    call_name = getattr(call, "name", "")
+                    call_args = dict(getattr(call, "args", None) or {})
+                tool_calls.append(
+                    {
+                        "message_index": index,
+                        "tool_call_id": call_id,
+                        "tool_name": call_name,
+                        "arguments": call_args,
+                        "source": "message_history",
+                    }
+                )
         elif isinstance(msg, ToolResultMessage):
-            tool_results.append({
-                "message_index": index,
-                "tool_call_id": msg.call_id,
-                "result": msg.content,
-                "source": "message_history",
-            })
+            tool_results.append(
+                {
+                    "message_index": index,
+                    "tool_call_id": msg.tool_call_id,
+                    "result": msg.content,
+                    "source": "message_history",
+                }
+            )
     return tool_calls, tool_results
 
 
@@ -80,7 +91,9 @@ async def collect_tool_invocation_facts(
     except Exception as exc:
         logger.warning(
             "collect tool invocation facts failed: tenant={} session={} err={}",
-            tenant_key, session_key, exc,
+            tenant_key,
+            session_key,
+            exc,
         )
         return []
     return [compact_tool_invocation(row) for row in rows]
@@ -107,7 +120,9 @@ async def collect_runtime_task_facts(
     except Exception as exc:
         logger.warning(
             "collect runtime task facts failed: tenant={} session={} err={}",
-            tenant_key, session_key, exc,
+            tenant_key,
+            session_key,
+            exc,
         )
         return []
     result: list[dict] = []
@@ -125,7 +140,9 @@ def compact_tool_invocation(row: dict) -> dict:
         "tool_name": str(row.get("tool_name") or ""),
         "execution_mode": str(row.get("execution_mode") or ""),
         "status": str(row.get("status") or ""),
-        "input_json": row.get("input_json") if isinstance(row.get("input_json"), dict) else None,
+        "input_json": row.get("input_json")
+        if isinstance(row.get("input_json"), dict)
+        else None,
         "output_summary": str(row.get("output_summary") or "")[:1000],
         "runtime_task_id": str(row.get("runtime_task_id") or ""),
         "business_ref_type": str(row.get("business_ref_type") or ""),
@@ -145,6 +162,10 @@ def compact_runtime_task(row: dict) -> dict:
         "business_ref_id": str(row.get("business_ref_id") or ""),
         "summary": str(row.get("summary") or "")[:500],
         "error": str(row.get("error") or row.get("last_error") or "")[:500],
-        "input_json": row.get("input_json") if isinstance(row.get("input_json"), dict) else None,
-        "output_json": row.get("output_json") if isinstance(row.get("output_json"), dict) else None,
+        "input_json": row.get("input_json")
+        if isinstance(row.get("input_json"), dict)
+        else None,
+        "output_json": row.get("output_json")
+        if isinstance(row.get("output_json"), dict)
+        else None,
     }

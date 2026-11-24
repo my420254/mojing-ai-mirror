@@ -1,4 +1,4 @@
-"""PostgreSQL persistence for governed subagent runs and artifacts."""
+"""受治理子智能体(Subagent)执行生命周期与产物档案的 PostgreSQL 持久化仓储。"""
 
 from __future__ import annotations
 
@@ -6,18 +6,19 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from simpleclaw.subagent.runtime import (
+from Mojing.infra.json_utils import json_or_none as _json_or_none
+from Mojing.storage.database import Database
+from Mojing.subagent.runtime import (
     SubagentArtifact,
     SubagentRunRequest,
     SubagentRunResult,
     SubagentRunStatus,
     now_ms,
 )
-from Mojing.storage.database import Database
 
 
 class SubagentRuntimeRepository:
-    """Persist subagent runtime governance records."""
+    """持久化维护子智能体运行记录、状态迁移及生成产物关联信息。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -70,6 +71,7 @@ class SubagentRuntimeRepository:
                 request.trace_id,
                 _dt_pg(request.created_at_ms),
             )
+
     async def mark_run_status(
         self,
         run_id: str,
@@ -82,10 +84,17 @@ class SubagentRuntimeRepository:
         run_id = str(run_id or "").strip()
         if not run_id:
             return
-        completed_at = _dt_pg(now_ms()) if status in {"completed", "failed", "skipped", "cancelled", "superseded"} else None
+        completed_at = (
+            _dt_pg(now_ms())
+            if status in {"completed", "failed", "skipped", "cancelled", "superseded"}
+            else None
+        )
         output_json = await self._pg_output_json(run_id)
         if status == "running":
-            output_json.setdefault("started_at", datetime.fromtimestamp(now_ms() / 1000, tz=UTC).isoformat())
+            output_json.setdefault(
+                "started_at",
+                datetime.fromtimestamp(now_ms() / 1000, tz=UTC).isoformat(),
+            )
         if summary is not None:
             output_json["summary"] = summary
         if metadata is not None:
@@ -109,6 +118,7 @@ class SubagentRuntimeRepository:
                 completed_at,
                 run_id,
             )
+
     async def complete_run(self, result: SubagentRunResult) -> None:
         status = result.status
         summary = result.summary
@@ -122,11 +132,13 @@ class SubagentRuntimeRepository:
         if result.side_effects:
             metadata["side_effects"] = result.side_effects
         output_json = await self._pg_output_json(result.run_id)
-        output_json.update({
-            "summary": summary,
-            "reply_text": result.reply_text or None,
-            "metadata": metadata,
-        })
+        output_json.update(
+            {
+                "summary": summary,
+                "reply_text": result.reply_text or None,
+                "metadata": metadata,
+            }
+        )
         async with self._db.acquire() as conn:
             await conn.execute(
                 """
@@ -148,6 +160,7 @@ class SubagentRuntimeRepository:
             )
         if result.artifacts:
             await self.save_artifacts(result.artifacts)
+
     async def save_artifacts(self, artifacts: list[SubagentArtifact]) -> None:
         if not artifacts:
             return
@@ -191,6 +204,7 @@ class SubagentRuntimeRepository:
                     _dt_pg(artifact.created_at_ms),
                     _dt_pg(artifact.updated_at_ms),
                 )
+
     async def _pg_output_json(self, run_id: str) -> dict[str, Any]:
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
@@ -214,12 +228,6 @@ class SubagentRuntimeRepository:
             except json.JSONDecodeError:
                 return {}
         return {}
-
-
-def _json_or_none(value: Any) -> str | None:
-    if value is None:
-        return None
-    return json.dumps(value, ensure_ascii=False, default=str)
 
 
 def _dt(ms: int | None) -> datetime | None:

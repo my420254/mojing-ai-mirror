@@ -1,5 +1,3 @@
-"""Deep report chat subagent."""
-
 from Mojing.subagent.deep_report.agent import DeepReportSubagent
 from Mojing.subagent.deep_report.context import (
     DeepReportHandoffContractAttentionProvider,

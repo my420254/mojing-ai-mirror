@@ -13,15 +13,19 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.harness.hooks import PostrunHook
-from simpleclaw.subagent.base import SubagentBase
-from simpleclaw.tools.registry import ToolRegistry
-
 from Mojing.agent.shared import (
     MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
     MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
 )
+from Mojing.context.assembler import ContextBuilder
+from Mojing.harness.hooks import PostrunHook
+from Mojing.skills import get_skin_diary_skill_registry
+from Mojing.storage.database import Database
+from Mojing.storage.document_repo import DocumentRepository
+from Mojing.storage.memory_repo import AgentMemory
+from Mojing.storage.obligation_repo import ObligationRepository
+from Mojing.storage.session_repo import SessionRepository
+from Mojing.subagent.base import SubagentBase
 from Mojing.subagent.catalog import get_subagent_descriptor
 from Mojing.subagent.skin_diary.context import (
     SkinDiaryHandoffContractAttentionProvider,
@@ -29,22 +33,17 @@ from Mojing.subagent.skin_diary.context import (
     SkinDiaryResultContextProvider,
     skin_diary_document_provider,
 )
-from Mojing.skills import get_skin_diary_skill_registry
-from Mojing.storage.database import Database
-from Mojing.storage.document_repo import DocumentRepository
-from Mojing.storage.memory_repo import AgentMemory
-from Mojing.storage.obligation_repo import ObligationRepository
-from Mojing.storage.session_repo import SessionRepository
+from Mojing.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
-    from simpleclaw.llm.base import LLMProvider
-    from simpleclaw.runtime.side_effects import PostTurnEffects
+    from Mojing.llm.base import LLMProvider
+    from Mojing.runtime.side_effects import PostTurnEffects
+    from Mojing.services.skin_diary import SkinDiaryServiceClient
+    from Mojing.services.skin_processor import SkinProcessorProfileService
+    from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
+    from Mojing.services.weather import VolcengineWeatherSearchService
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
-    from Mojing.services.skin_processor import SkinProcessorProfileService
-    from Mojing.services.skin_diary import SkinDiaryServiceClient
-    from Mojing.services.weather import VolcengineWeatherSearchService
 
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "system.md"
@@ -65,18 +64,18 @@ class SkinDiarySubagent(SubagentBase):
         self,
         db: Database,
         document_repo: DocumentRepository,
-        llm: "LLMProvider",
-        hook_llm: "LLMProvider",
+        llm: LLMProvider,
+        hook_llm: LLMProvider,
         obligation_repo: ObligationRepository,
         session_repo: SessionRepository,
         llm_cache_repo: object | None = None,
-        image_repo: "ImageRepository | None" = None,
-        runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        skincare_cabinet_repo: "SkincareCabinetServiceClient | None" = None,
-        weather_service: "VolcengineWeatherSearchService | None" = None,
-        skin_diary_service: "SkinDiaryServiceClient | None" = None,
-        skin_profile_repo: "SkinProcessorProfileService | None" = None,
-        post_turn_effects: "PostTurnEffects | None" = None,
+        image_repo: ImageRepository | None = None,
+        runtime_task_repo: RuntimeTaskRepository | None = None,
+        skincare_cabinet_repo: SkincareCabinetServiceClient | None = None,
+        weather_service: VolcengineWeatherSearchService | None = None,
+        skin_diary_service: SkinDiaryServiceClient | None = None,
+        skin_profile_repo: SkinProcessorProfileService | None = None,
+        post_turn_effects: PostTurnEffects | None = None,
     ) -> None:
         self._db = db
         self._document_repo = document_repo
@@ -91,6 +90,7 @@ class SkinDiarySubagent(SubagentBase):
         self._skill_registry = get_skin_diary_skill_registry()
 
         from Mojing.config import load_compliance, load_workspace_section
+
         self._workspace_soul = load_workspace_section("SOUL.md")
         self._compliance = load_compliance()
 
@@ -153,35 +153,48 @@ class SkinDiarySubagent(SubagentBase):
         ]
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
+        from Mojing.harness.readiness import SkinDiaryGenerationReadiness
+        from Mojing.harness.tool_gates import (
+            SkinDiaryGenerationGate,
+            ToolLifecycle,
+            TurnDuplicateToolCallGate,
+        )
+        from Mojing.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
         from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
         from Mojing.tools.skin_diary_generation import GenerateSkinDiaryTool
-        from simpleclaw.harness.lifecycle import ToolLifecycle
-        from Mojing.harness.readiness import SkinDiaryGenerationReadiness
-        from Mojing.harness.tool_gates import SkinDiaryGenerationGate, TurnDuplicateToolCallGate
-        from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
         before_tool_hooks = [
             TurnDuplicateToolCallGate(),
-            SkinDiaryGenerationGate(SkinDiaryGenerationReadiness(
-                document_repo=self._document_repo,
-                runtime_task_repo=self._runtime_task_repo,
-                skin_diary_service=self._skin_diary_service,
-            )),
+            SkinDiaryGenerationGate(
+                SkinDiaryGenerationReadiness(
+                    document_repo=self._document_repo,
+                    runtime_task_repo=self._runtime_task_repo,
+                    skin_diary_service=self._skin_diary_service,
+                )
+            ),
         ]
-        registry = ToolRegistry(tool_lifecycle=ToolLifecycle(before_tool_hooks=before_tool_hooks))
+        registry = ToolRegistry(
+            tool_lifecycle=ToolLifecycle(before_tool_hooks=before_tool_hooks)
+        )
         registry.register(LoadSkillTool())
         registry.register(UnloadSkillTool())
-        registry.register(GenerateSkinDiaryTool(
-            document_repo=self._document_repo,
-            runtime_task_repo=self._runtime_task_repo,
-            skin_profile_repo=self._skin_profile_repo,
-        ))
+        registry.register(
+            GenerateSkinDiaryTool(
+                document_repo=self._document_repo,
+                runtime_task_repo=self._runtime_task_repo,
+                skin_profile_repo=self._skin_profile_repo,
+            )
+        )
         if self._image_repo is not None:
-            registry.register(RetrieveEvidenceTool(
-                llm=self._llm,
-                memory=AgentMemory(db=self._db, tenant_key=tenant_key, source="skin_diary"),
-                image_repo=self._image_repo,
-            ))
+            registry.register(
+                RetrieveEvidenceTool(
+                    llm=self._llm,
+                    memory=AgentMemory(
+                        db=self._db, tenant_key=tenant_key, source="skin_diary"
+                    ),
+                    image_repo=self._image_repo,
+                )
+            )
         return registry
 
     def make_postprocess_hook(self) -> PostrunHook:
@@ -190,5 +203,5 @@ class SkinDiarySubagent(SubagentBase):
     def make_cold_path_hook(self) -> PostrunHook:
         return self._cold_path_hook
 
-    def make_post_turn_effects(self) -> "PostTurnEffects | None":
+    def make_post_turn_effects(self) -> PostTurnEffects | None:
         return self._post_turn_effects

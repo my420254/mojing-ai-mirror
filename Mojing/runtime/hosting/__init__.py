@@ -1,7 +1,9 @@
-"""Process-local background resource hosting."""
-
 from Mojing.runtime.hosting.lifecycle import ApplicationLifecycle
-from Mojing.runtime.hosting.task_worker import FinalFailureHandler, TaskExecutor, TaskWorker
+from Mojing.runtime.hosting.task_worker import (
+    FinalFailureHandler,
+    TaskExecutor,
+    TaskWorker,
+)
 from Mojing.runtime.hosting.workers import (
     ManagedTaskWorker,
     WorkerBundle,

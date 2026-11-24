@@ -1,1 +1,0 @@
-"""Mojing agent identity definitions."""

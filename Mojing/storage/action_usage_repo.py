@@ -1,4 +1,4 @@
-"""Tenant action usage counters for durable business actions."""
+"""面向高成本持久化业务动作(如深度报告重生成等)的租户级使用频次计数器。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from Mojing.storage.database import Database
 
 
 class ActionUsageRepository:
-    """Read/write PostgreSQL action usage counters."""
+    """读写 PostgreSQL 中的租户业务动作配额使用计数表。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -45,6 +45,7 @@ class ActionUsageRepository:
             "succeeded_count": int(row["succeeded_count"] or 0),
             "failed_count": int(row["failed_count"] or 0),
         }
+
     async def _incr(self, tenant_key: str, action_key: str, *, column: str) -> None:
         if not tenant_key or not action_key:
             return
@@ -52,7 +53,7 @@ class ActionUsageRepository:
             return
         async with self._db.acquire() as conn:
             await conn.execute(
-                f"""
+                """
                 INSERT INTO agent.agent_action_usage
                     (usage_id, user_id, action_key, usage_count,
                      submitted_count, succeeded_count, failed_count,
@@ -60,7 +61,7 @@ class ActionUsageRepository:
                 VALUES
                     ($1, $2, $3, 0,
                      0, 0, 0,
-                     '{{}}'::jsonb, now(), now(), false)
+                     '{}'::jsonb, now(), now(), false)
                 ON CONFLICT (usage_id) DO UPDATE SET
                     deleted = false,
                     updated_at = now()
@@ -83,4 +84,4 @@ class ActionUsageRepository:
 
 
 def _usage_id(tenant_key: str, action_key: str) -> str:
-    return hashlib.sha256(f"{tenant_key}:{action_key}".encode("utf-8")).hexdigest()[:32]
+    return hashlib.sha256(f"{tenant_key}:{action_key}".encode()).hexdigest()[:32]

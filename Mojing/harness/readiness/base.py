@@ -1,11 +1,12 @@
-"""Shared readiness contracts and helpers."""
+"""各业务能力就绪状态(Readiness)检查的共享契约与通用辅助函数。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
+from Mojing.infra.json_utils import normalize_status
 
 ACTIVE_STATUSES = {"queued", "running", "wait_external"}
 ACTIVE_STATUS_ALIASES = ACTIVE_STATUSES | {
@@ -28,15 +29,6 @@ class CapabilityDecision:
 
 def status_of(task: dict[str, Any] | None) -> str:
     return normalize_status((task or {}).get("status"))
-
-
-def normalize_status(value: Any) -> str:
-    status = str(value or "").strip().lower()
-    if status in ACTIVE_STATUS_ALIASES - ACTIVE_STATUSES:
-        return "wait_external"
-    if status == "noop":
-        return "succeeded"
-    return status
 
 
 def stringify_time(value: Any) -> str | None:
@@ -78,5 +70,5 @@ def parse_time(value: Any) -> datetime | None:
             except ValueError:
                 return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt

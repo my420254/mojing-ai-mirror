@@ -14,12 +14,8 @@ SessionStore 冷启动时调用：
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable
-
-from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.context.providers import MemoryDynamicContextProvider
-from simpleclaw.tools.base import Tool
-from simpleclaw.tools.registry import ToolRegistry
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from Mojing.agent.shared import (
     MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
@@ -27,40 +23,45 @@ from Mojing.agent.shared import (
 )
 from Mojing.agent.shared.capabilities import AgentCapabilities
 from Mojing.config import load_stable_sections
-from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, VALID_JOURNEY_STAGES
-from Mojing.runtime.tool_runtime.registry_factory import MojingToolRegistryFactory
 from Mojing.context import (
-    AuthorizedLocationContextProvider,
     AsyncOutcomeAttentionDispatcher,
+    AuthorizedLocationContextProvider,
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
     DeepReportOutcomeAttentionProvider,
     DocumentContextProvider,
-    EvidenceAttentionProvider,
     ImageAnalysisCompletionAttentionProvider,
     ImageAnalysisFailureAttentionProvider,
     ImageUploadAttentionProvider,
+    LongTextUploadAttentionProvider,
     ObligationRuntimeTaskAttentionProvider,
+    SelfieAgeAttentionProvider,
+    SkincareCabinetContextProvider,
+    SkincareCabinetResearchRuntimeTaskAttentionProvider,
     SkinDiaryCompletionAttentionProvider,
     SkinDiaryHandoffRuntimeTaskAttentionProvider,
-    SkincareCabinetResearchRuntimeTaskAttentionProvider,
-    SelfieAgeAttentionProvider,
     main_agent_document_specs,
 )
+from Mojing.context.assembler import ContextBuilder
+from Mojing.context.types import MemoryDynamicContextProvider
+from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, VALID_JOURNEY_STAGES
+from Mojing.runtime.tool_runtime.registry_factory import MojingToolRegistryFactory
 from Mojing.skills import get_main_skill_registry
 from Mojing.storage.memory_repo import AgentMemory
+from Mojing.tools.base import Tool
+from Mojing.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
+    from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
+    from Mojing.storage.action_usage_repo import ActionUsageRepository
+    from Mojing.storage.completion_event_repo import CompletionEventRepository
     from Mojing.storage.database import Database
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.action_usage_repo import ActionUsageRepository
-    from Mojing.storage.completion_event_repo import CompletionEventRepository
-    from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.storage.tenant_state_repo import TenantStateRepository
-    from simpleclaw.tools.invocation import ToolInvocationStore
+    from Mojing.tools.invocation import ToolInvocationStore
 
 
 class MainAgent:
@@ -75,20 +76,23 @@ class MainAgent:
     def __init__(
         self,
         *,
-        db: "Database",
-        document_repo: "DocumentRepository",
-        image_repo: "ImageRepository",
+        db: Database,
+        document_repo: DocumentRepository,
+        image_repo: ImageRepository,
         base_registry: ToolRegistry,
         tool_factories: list[Callable[[str], Tool]] | None = None,
         device_tool_factories: list[Callable[[str], Tool]] | None = None,
-        staged_tool_factories: list[tuple[frozenset[str], Callable[[str], Tool]]] | None = None,
-        runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        action_usage_repo: "ActionUsageRepository | None" = None,
-        completion_event_repo: "CompletionEventRepository | None" = None,
-        skincare_cabinet_repo: "SkincareCabinetServiceClient | None" = None,
-        skin_profile_repo: "SkinProcessorProfileService | None" = None,
-        tenant_state_repo: "TenantStateRepository | None" = None,
-        tool_invocation_store: "ToolInvocationStore | None" = None,
+        staged_tool_factories: list[tuple[frozenset[str], Callable[[str], Tool]]]
+        | None = None,
+        runtime_task_repo: RuntimeTaskRepository | None = None,
+        action_usage_repo: ActionUsageRepository | None = None,
+        completion_event_repo: CompletionEventRepository | None = None,
+        skincare_cabinet_repo: SkincareCabinetServiceClient | None = None,
+        skin_profile_repo: SkinProcessorProfileService | None = None,
+        tenant_state_repo: TenantStateRepository | None = None,
+        tool_invocation_store: ToolInvocationStore | None = None,
+        redis_client: Any | None = None,
+        weather_service: Any | None = None,
     ) -> None:
         self._db = db
         self._document_repo = document_repo
@@ -104,6 +108,8 @@ class MainAgent:
         self._skin_profile_repo = skin_profile_repo
         self._tenant_state_repo = tenant_state_repo
         self._tool_invocation_store = tool_invocation_store
+        self._redis_client = redis_client
+        self._weather_service = weather_service
         self._deep_report_gate_attention_state: dict[str, object] = {}
         self._deep_report_outcome_attention_state: dict[str, object] = {}
         self._skincare_cabinet_task_attention_state: dict[str, object] = {}
@@ -124,7 +130,7 @@ class MainAgent:
             tool_invocation_store=self._tool_invocation_store,
         )
 
-        # 启动时预热所有合法阶段的 stable_sections（文件 I/O 只发生一次）
+        # 启动时预热所有合法阶段的 stable_sections(文件 I/O 只发生一次)
         self._stable_cache: dict[tuple[str, str], list[str]] = {
             (s, surface): load_stable_sections(stage=s, prompt_surface=surface)
             for s in self._VALID_STAGES
@@ -132,7 +138,7 @@ class MainAgent:
         }
 
     # ------------------------------------------------------------------
-    # 冷启动装配（SessionStore.get_or_create 调用）
+    # 冷启动装配(SessionStore.get_or_create 调用)
     # ------------------------------------------------------------------
 
     async def make_context_builder(
@@ -182,6 +188,7 @@ class MainAgent:
         return self._attention_providers()
 
     def _base_dynamic_context_providers(self):
+        """组装 WARM 常驻动态上下文提供者（用户画像/时间/定位/紧凑护肤柜）。"""
         return [
             DocumentContextProvider(
                 document_repo=self._document_repo,
@@ -189,17 +196,24 @@ class MainAgent:
                 source="main_agent",
             ),
             CurrentTimeContextProvider(source="main_agent"),
-            AuthorizedLocationContextProvider(),
+            AuthorizedLocationContextProvider(
+                redis_client=self._redis_client,
+                weather_service=self._weather_service,
+            ),
+            SkincareCabinetContextProvider(
+                skincare_cabinet_repo=self._skincare_cabinet_repo
+            ),
         ]
 
     def _attention_providers(self):
+        """组装单轮事件型注意力提供者（不含关键词劫持规则）。"""
         providers = [
             ImageUploadAttentionProvider(),
+            LongTextUploadAttentionProvider(),
             SelfieAgeAttentionProvider(
                 image_repo=self._image_repo,
             ),
             *self._runtime_task_attention_providers(),
-            EvidenceAttentionProvider(),
         ]
         deep_report_gate_provider = self._deep_report_gate_attention_provider()
         if deep_report_gate_provider is not None:
@@ -236,28 +250,38 @@ class MainAgent:
                     completion_event_repo=completion_event_repo,
                 )
             )
-        async_outcome_providers.extend([
-            SkinDiaryCompletionAttentionProvider(
-                runtime_task_repo=self._runtime_task_repo,
-                emission_state=self._get_attention_state("_skin_diary_completion_attention_state"),
-                completion_event_repo=completion_event_repo,
-            ),
-            ImageAnalysisCompletionAttentionProvider(
-                runtime_task_repo=self._runtime_task_repo,
-                emission_state=self._get_attention_state("_image_analysis_completion_attention_state"),
-                completion_event_repo=completion_event_repo,
-            ),
-            ImageAnalysisFailureAttentionProvider(
-                runtime_task_repo=self._runtime_task_repo,
-                emission_state=self._get_attention_state("_image_analysis_failure_attention_state"),
-                completion_event_repo=completion_event_repo,
-            ),
-            DeepReportOutcomeAttentionProvider(
-                runtime_task_repo=self._runtime_task_repo,
-                emission_state=self._get_attention_state("_deep_report_outcome_attention_state"),
-                completion_event_repo=completion_event_repo,
-            ),
-        ])
+        async_outcome_providers.extend(
+            [
+                SkinDiaryCompletionAttentionProvider(
+                    runtime_task_repo=self._runtime_task_repo,
+                    emission_state=self._get_attention_state(
+                        "_skin_diary_completion_attention_state"
+                    ),
+                    completion_event_repo=completion_event_repo,
+                ),
+                ImageAnalysisCompletionAttentionProvider(
+                    runtime_task_repo=self._runtime_task_repo,
+                    emission_state=self._get_attention_state(
+                        "_image_analysis_completion_attention_state"
+                    ),
+                    completion_event_repo=completion_event_repo,
+                ),
+                ImageAnalysisFailureAttentionProvider(
+                    runtime_task_repo=self._runtime_task_repo,
+                    emission_state=self._get_attention_state(
+                        "_image_analysis_failure_attention_state"
+                    ),
+                    completion_event_repo=completion_event_repo,
+                ),
+                DeepReportOutcomeAttentionProvider(
+                    runtime_task_repo=self._runtime_task_repo,
+                    emission_state=self._get_attention_state(
+                        "_deep_report_outcome_attention_state"
+                    ),
+                    completion_event_repo=completion_event_repo,
+                ),
+            ]
+        )
         async_outcome_providers.extend(self._skincare_cabinet_runtime_task_providers())
         providers.append(AsyncOutcomeAttentionDispatcher(async_outcome_providers))
         return providers

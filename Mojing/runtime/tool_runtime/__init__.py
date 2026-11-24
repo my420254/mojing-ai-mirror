@@ -1,4 +1,4 @@
-"""Tool-triggered runtime governance for Mojing."""
+"""Mojing 工具触发型后台异步任务(Tool-Triggered Runtime)治理子包。"""
 
 from Mojing.runtime.tool_runtime.policies import time_window_dedupe
 from Mojing.runtime.tool_runtime.registry_factory import MojingToolRegistryFactory

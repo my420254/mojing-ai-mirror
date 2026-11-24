@@ -1,18 +1,18 @@
-"""Dream, memory, and session-store composition for Mojing."""
+"""Mojing 睡眠记忆巩固(Dream)、长期记忆与会话存储(SessionStore)依赖装配。"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from loguru import logger
 
-from simpleclaw.context.compressor import ContextCompressor
-from simpleclaw.dream import DreamScheduler
-
-from Mojing.agent.memory.memory_extract import make_memory_extract_submitter
 from Mojing.api.composition.agents import AgentBundle
 from Mojing.api.composition.infrastructure import InfrastructureBundle
+from Mojing.context.compressor import ContextCompressor
+from Mojing.dream import DreamScheduler
+from Mojing.memory.memory_extract import make_memory_extract_submitter
 from Mojing.runtime.dream import DreamWakeupService, MojingDreamAdmissionContextBuilder
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
@@ -47,13 +47,31 @@ def build_sessions(
         admission_context_factory=dream_admission.build,
     )
 
-    main_compressor = ContextCompressor(max_tokens=2200, target_tokens=1000, min_keep_tokens=600)
+    # 在线会话滑窗压缩使用零延迟确定性锚点提取(llm=None, <1ms)，彻底杜绝同步阻塞用户首字 TTFT；
+    # 深度大模型长期记忆提炼由 maybe_compress 入队的 memory_extract 后台 worker 异步完成。
+    main_compressor = ContextCompressor(
+        llm=None,
+        max_tokens=6000,
+        target_tokens=3500,
+        min_keep_tokens=2000,
+        keep_recent_messages=10,
+        summary_timeout_s=2.5,
+        include_summary_message=False,
+    )
     main_memory_extractor = make_memory_extract_submitter(
         runtime=infra.runtime,
         source="main",
         memory_ledger_store=infra.memory_ledger_repo,
     )
-    subagent_compressor = ContextCompressor(max_tokens=2200, target_tokens=1000, min_keep_tokens=600)
+    subagent_compressor = ContextCompressor(
+        llm=None,
+        max_tokens=6000,
+        target_tokens=3500,
+        min_keep_tokens=2000,
+        keep_recent_messages=10,
+        summary_timeout_s=2.5,
+        include_summary_message=False,
+    )
     subagent_memory_extractors = {
         subagent.memory_source(): make_memory_extract_submitter(
             runtime=infra.runtime,
@@ -89,7 +107,9 @@ def build_sessions(
         session_guard=infra.session_guard,
         tool_cache=infra.tool_cache,
     )
-    logger.info("SubagentStore 就绪：subagents={}", [agent.name for agent in agents.subagents])
+    logger.info(
+        "SubagentStore 就绪：subagents={}", [agent.name for agent in agents.subagents]
+    )
     return SessionBundle(
         sessions=sessions,
         subagent_store=subagent_store,

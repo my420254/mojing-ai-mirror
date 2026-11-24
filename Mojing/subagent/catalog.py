@@ -1,17 +1,16 @@
-"""Business subagent metadata used by dispatch and background governance."""
+"""用于任务派发与后台运行时治理的业务子智能体静态元数据目录。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
 
-
 SubagentMode = Literal["chat", "background"]
 
 
 @dataclass(frozen=True, slots=True)
 class SubagentDescriptor:
-    """Static identity and governance policy for one business subagent."""
+    """单个业务子智能体的静态身份标识与调度治理策略描述。"""
 
     name: str
     mode: SubagentMode
@@ -29,7 +28,9 @@ class SubagentDescriptor:
         return f"{self.session_prefix}{tenant_key}"
 
     def matches_session(self, session_key: str) -> bool:
-        return self.session_prefix is not None and session_key.startswith(self.session_prefix)
+        return self.session_prefix is not None and session_key.startswith(
+            self.session_prefix
+        )
 
 
 SUBAGENT_CATALOG: tuple[SubagentDescriptor, ...] = (

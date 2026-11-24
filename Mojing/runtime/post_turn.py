@@ -1,17 +1,16 @@
-"""Post-turn runtime task enqueue helpers."""
-
 from __future__ import annotations
 
 import asyncio
 import json
 from typing import Any
 
+from Mojing.llm.messages import AssistantMessage
+from Mojing.llm.messages import UserMessage
+from Mojing.llm.messages import ToolResultMessage
 from loguru import logger
 
-from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
-from simpleclaw.runtime.task_protocol import TaskEnvelope
 from Mojing.runtime.streams import MojingTaskStream
-
+from Mojing.runtime.task_protocol import TaskEnvelope
 
 _RECENT_QA_LIMIT = 3
 _RECENT_USER_CHARS = 2000
@@ -19,11 +18,13 @@ _RECENT_ASSISTANT_CHARS = 4000
 _FIRST_TOKEN_CONTEXT_PREFIX = "【已发送给用户的第一气泡，可以延续这条消息继续输出】"
 
 
-def build_recent_qa_context(messages: list, *, limit: int = _RECENT_QA_LIMIT) -> list[dict[str, str]]:
-    """Return the latest completed QA pairs in chronological order.
+def build_recent_qa_context(
+    messages: list, *, limit: int = _RECENT_QA_LIMIT
+) -> list[dict[str, str]]:
+    """按时间正序提取最近若干轮完整的问答对话对。
 
-    Tool messages are intentionally excluded. This context is a bounded
-    disambiguation snapshot for postprocess, not another copy of task history.
+    刻意排除中间 ''ToolMessage'' 工具明细：此处仅作为轻量有界消歧快照提供给后处理任务，
+    并非整份工具历史日志的冗余拷贝。
     """
     pairs: list[dict[str, str]] = []
     current_user = ""
@@ -33,10 +34,12 @@ def build_recent_qa_context(messages: list, *, limit: int = _RECENT_QA_LIMIT) ->
         nonlocal current_user, assistant_parts
         assistant = "\n".join(part for part in assistant_parts if part).strip()
         if current_user and assistant:
-            pairs.append({
-                "user": current_user[-_RECENT_USER_CHARS:],
-                "assistant": assistant[-_RECENT_ASSISTANT_CHARS:],
-            })
+            pairs.append(
+                {
+                    "user": current_user[-_RECENT_USER_CHARS:],
+                    "assistant": assistant[-_RECENT_ASSISTANT_CHARS:],
+                }
+            )
         current_user = ""
         assistant_parts = []
 
@@ -74,7 +77,7 @@ async def enqueue_post_turn_tasks(
     runtime_tasks: list[dict] | None = None,
     recent_qa: list[dict] | None = None,
 ) -> None:
-    """Queue postprocess and obligation extraction for a completed main turn."""
+    """为主智能体已完成的一轮对话统一入队档案后处理(postprocess)与承诺抽取(obligation)任务。"""
     common_payload = {
         "tenant_key": tenant_key,
         "session_key": session_key,
@@ -89,8 +92,7 @@ async def enqueue_post_turn_tasks(
     }
     obligation_payload = {
         **common_payload,
-        # Deterministic obligation checks consume these bounded facts. Cold
-        # Path never renders them into the model prompt.
+        # 确定性承诺派发规则仅消费上述有界结构化事实，绝不在主对话冷路径渲染进模型提示词。
         "execution_facts": {
             "media": list(media or [])[:8],
             "tool_results": _compact_tool_results(tool_results),
@@ -127,12 +129,18 @@ async def enqueue_post_turn_tasks(
         if isinstance(result, Exception):
             logger.warning(
                 "post-turn enqueue failed: type={} tenant={} session={} err={}",
-                task.task_type, tenant_key, session_key, result,
+                task.task_type,
+                tenant_key,
+                session_key,
+                result,
             )
         else:
             logger.info(
                 "post-turn queued: type={} tenant={} session={} queue_id={}",
-                task.task_type, tenant_key, session_key, result,
+                task.task_type,
+                tenant_key,
+                session_key,
+                result,
             )
 
 
@@ -190,15 +198,17 @@ def _compact_tool_results(items: list[dict] | None) -> list[dict[str, str]]:
         if not isinstance(item, dict):
             continue
         parsed = _parse_result_payload(item.get("result") or item.get("content"))
-        compact.append({
-            "tool_name": str(item.get("tool_name") or parsed.get("tool") or ""),
-            "task_id": str(parsed.get("task_id") or ""),
-            "runtime_task_id": str(parsed.get("runtime_task_id") or ""),
-            "business_ref_type": str(parsed.get("business_ref_type") or ""),
-            "business_ref_id": str(parsed.get("business_ref_id") or ""),
-            "job_id": str(parsed.get("job_id") or ""),
-            "status": str(parsed.get("status") or parsed.get("action") or ""),
-        })
+        compact.append(
+            {
+                "tool_name": str(item.get("tool_name") or parsed.get("tool") or ""),
+                "task_id": str(parsed.get("task_id") or ""),
+                "runtime_task_id": str(parsed.get("runtime_task_id") or ""),
+                "business_ref_type": str(parsed.get("business_ref_type") or ""),
+                "business_ref_id": str(parsed.get("business_ref_id") or ""),
+                "job_id": str(parsed.get("job_id") or ""),
+                "status": str(parsed.get("status") or parsed.get("action") or ""),
+            }
+        )
     return compact
 
 
@@ -209,21 +219,25 @@ def _compact_runtime_tasks(items: list[dict] | None) -> list[dict[str, str]]:
             continue
         input_json = item.get("input_json")
         if not isinstance(input_json, dict):
-            input_json = item.get("payload") if isinstance(item.get("payload"), dict) else {}
-        compact.append({
-            "task_id": str(item.get("task_id") or ""),
-            "task_type": str(item.get("task_type") or ""),
-            "session_key": str(item.get("session_key") or ""),
-            "tool_name": str(item.get("tool_name") or ""),
-            "status": str(item.get("status") or ""),
-            "business_ref_type": str(item.get("business_ref_type") or ""),
-            "business_ref_id": str(item.get("business_ref_id") or ""),
-            "action_key": str(input_json.get("action_key") or ""),
-            "source": str(input_json.get("source") or ""),
-            "target_session_key": str(input_json.get("session_key") or ""),
-            "job_id": str(input_json.get("job_id") or ""),
-            "message_id": str(input_json.get("message_id") or ""),
-        })
+            input_json = (
+                item.get("payload") if isinstance(item.get("payload"), dict) else {}
+            )
+        compact.append(
+            {
+                "task_id": str(item.get("task_id") or ""),
+                "task_type": str(item.get("task_type") or ""),
+                "session_key": str(item.get("session_key") or ""),
+                "tool_name": str(item.get("tool_name") or ""),
+                "status": str(item.get("status") or ""),
+                "business_ref_type": str(item.get("business_ref_type") or ""),
+                "business_ref_id": str(item.get("business_ref_id") or ""),
+                "action_key": str(input_json.get("action_key") or ""),
+                "source": str(input_json.get("source") or ""),
+                "target_session_key": str(input_json.get("session_key") or ""),
+                "job_id": str(input_json.get("job_id") or ""),
+                "message_id": str(input_json.get("message_id") or ""),
+            }
+        )
     return compact
 
 

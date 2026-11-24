@@ -1,4 +1,4 @@
-"""Compatibility exports for obligation dispatching."""
+"""延迟承诺(Obligation)自动派发组件的兼容重导出包。"""
 
 from __future__ import annotations
 

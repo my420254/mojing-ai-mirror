@@ -1,4 +1,4 @@
-"""Resolve RuntimeTask ids through existing business service clients."""
+"""通过现有业务服务客户端按 ''RuntimeTask'' ID 反向解析关联的外部结果详情。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from Mojing.runtime.task_types import MojingTaskType
 
 
 class DreamBusinessResultResolver:
-    """A single Dream-facing facade over business-owned result services."""
+    """面向 Dream 睡眠巩固阶段的统一业务结果反查门面服务。"""
 
     def __init__(
         self,
@@ -36,7 +36,11 @@ class DreamBusinessResultResolver:
             return {"ok": False, "task_id": task_id, "error": "runtime task not found"}
         owner = _field(task, "tenant_key")
         if owner and owner != tenant_key:
-            return {"ok": False, "task_id": task_id, "error": "runtime task tenant mismatch"}
+            return {
+                "ok": False,
+                "task_id": task_id,
+                "error": "runtime task tenant mismatch",
+            }
 
         task_type = _field(task, "task_type")
         status = _field(task, "status")
@@ -62,7 +66,12 @@ class DreamBusinessResultResolver:
         except Exception as exc:
             return {**base, "ok": False, "result_available": False, "error": str(exc)}
         if result is None:
-            return {**base, "ok": False, "result_available": False, "error": "business result unavailable"}
+            return {
+                **base,
+                "ok": False,
+                "result_available": False,
+                "error": "business result unavailable",
+            }
         return {**base, "ok": True, "result_available": True, "result": result}
 
     async def _resolve_succeeded(self, task: Any, *, tenant_key: str) -> Any:
@@ -70,18 +79,27 @@ class DreamBusinessResultResolver:
         if task_type == MojingTaskType.IMAGE_ANALYSIS:
             if self._skin_profile_service is None:
                 return None
-            return await self._skin_profile_service.get_service_contents_for_task(task, tenant_key=tenant_key)
+            return await self._skin_profile_service.get_service_contents_for_task(
+                task, tenant_key=tenant_key
+            )
 
         if task_type == MojingTaskType.SKIN_DIARY_GENERATION:
             if self._skin_diary_service is None:
                 return None
-            return await self._skin_diary_service.get_latest_result_for_task(task, tenant_key=tenant_key)
+            return await self._skin_diary_service.get_latest_result_for_task(
+                task, tenant_key=tenant_key
+            )
 
-        if task_type in {MojingTaskType.CABINET_PRODUCT_RESEARCH, MojingTaskType.CABINET_PRODUCT_RECORD}:
+        if task_type in {
+            MojingTaskType.CABINET_PRODUCT_RESEARCH,
+            MojingTaskType.CABINET_PRODUCT_RECORD,
+        }:
             product_id = _int_or_none(_field(task, "business_ref_id"))
             if self._skincare_cabinet_service is None or product_id is None:
                 return None
-            return await self._skincare_cabinet_service.get(product_id=product_id, user_id=tenant_key)
+            return await self._skincare_cabinet_service.get(
+                product_id=product_id, user_id=tenant_key
+            )
 
         if task_type == MojingTaskType.DEEP_RESEARCH:
             query = _service_query(task, tenant_key=tenant_key)
@@ -111,7 +129,12 @@ def _service_query(task: Any, *, tenant_key: str) -> dict[str, str] | None:
     )
     if not task_id or not user_id or not session_id or not message_id:
         return None
-    return {"task_id": task_id, "user_id": user_id, "session_id": session_id, "message_id": message_id}
+    return {
+        "task_id": task_id,
+        "user_id": user_id,
+        "session_id": session_id,
+        "message_id": message_id,
+    }
 
 
 def _field(value: Any, key: str) -> str:
@@ -129,4 +152,3 @@ def _int_or_none(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
-

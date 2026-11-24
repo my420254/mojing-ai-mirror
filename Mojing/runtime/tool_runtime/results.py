@@ -1,7 +1,7 @@
-"""Canonical model-visible tool result payloads for Mojing.
+"""面向大模型可见的 Mojing 工具标准化结构返回信封构造方法。
 
-These helpers describe the outcome of the tool invocation itself. They do not
-claim the durable business task has completed.
+此类辅助函数仅客观描述工具“调用提交本身”的状态(如已入队或被去重拦截)，
+刻意不对异步后台业务任务是否已最终完成做出虚假声明。
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from simpleclaw.tools.base import ToolResult
 from Mojing.delivery.cards import normalize_card
+from Mojing.tools.base import ToolResult
 
 _DEFAULT_SUBMITTED_GUIDANCE = (
     "工具调用已经提交异步任务。请告诉用户任务已开始处理；不要说业务结果已经完成。"
@@ -26,13 +26,15 @@ _DEFAULT_NO_CHANGE_GUIDANCE = (
 
 
 def json_tool_result(payload: dict[str, Any], *, ok: bool | None = None) -> ToolResult:
-    """Return a compact JSON ToolResult with None values removed."""
+    """剔除 ''None'' 空值字段后返回紧凑规整的 JSON ''ToolResult'' 载荷。"""
     clean = {key: value for key, value in payload.items() if value is not None}
     if "card" in clean and clean["card"] is not None:
         clean["card"] = normalize_card(clean["card"], required=True)
     result_ok = bool(clean.get("ok", True)) if ok is None else bool(ok)
     clean["ok"] = result_ok
-    return ToolResult(content=json.dumps(clean, ensure_ascii=False, default=str), ok=result_ok)
+    return ToolResult(
+        content=json.dumps(clean, ensure_ascii=False, default=str), ok=result_ok
+    )
 
 
 def tool_submitted(
@@ -46,7 +48,7 @@ def tool_submitted(
     runtime_task_status: str = "queued",
     **extra: Any,
 ) -> ToolResult:
-    """A durable tool passed gate and submitted a RuntimeTask."""
+    """持久化工具已通过门禁检验并成功提交了一条后台 ''RuntimeTask'' 时的返回载荷。"""
     payload: dict[str, Any] = {
         "ok": True,
         "action": "submitted",
@@ -74,7 +76,7 @@ def tool_deduped(
     model_guidance: str | None = None,
     **extra: Any,
 ) -> ToolResult:
-    """A tool invocation was intentionally short-circuited as duplicate."""
+    """当工具调用被前置防重门禁刻意短路拦截为重复请求时返回的说明载荷。"""
     payload: dict[str, Any] = {
         "ok": True,
         "action": "deduped",
@@ -98,7 +100,7 @@ def tool_no_change(
     model_guidance: str | None = None,
     **extra: Any,
 ) -> ToolResult:
-    """A synchronous tool succeeded but no new business action was needed."""
+    """同步工具检查成功且发现无需额外新发起外部业务写操作时返回的友好载荷。"""
     payload: dict[str, Any] = {
         "ok": True,
         "action": "no_change",

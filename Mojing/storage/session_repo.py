@@ -15,9 +15,11 @@ import json
 from datetime import datetime
 from typing import Any
 
+from loguru import logger
+
+from Mojing.context.compressor import estimate_content_tokens
 from Mojing.storage.database import Database
 from Mojing.storage.postgres_database import PostgresDatabase
-from simpleclaw.context.compressor import estimate_content_tokens
 
 
 class SessionRepository:
@@ -39,7 +41,7 @@ class SessionRepository:
     ) -> tuple[list[dict], int]:
         """返回该会话的 (messages, last_consolidated)。
 
-        messages          — 按 seq ASC 排序的全部已存储消息（OpenAI 字典格式）
+        messages          — 按 seq ASC 排序的全部已存储消息(OpenAI 字典格式)
         last_consolidated — 来自 agent_sessions 的工作窗口起始指针
         """
         return await self._pg_load_messages(
@@ -47,6 +49,7 @@ class SessionRepository:
             session_key,
             device_scoped=device_scoped,
         )
+
     async def _pg_load_messages(
         self,
         tenant_key: str,
@@ -76,7 +79,7 @@ class SessionRepository:
                     SELECT message_json
                     FROM agent.agent_messages
                     WHERE session_id = $1
-                      AND owner_user_id::text = $2
+                      AND (owner_user_id::text = $2 OR user_id = $2)
                       AND deleted = false
                     ORDER BY seq ASC
                     """,
@@ -115,7 +118,9 @@ class SessionRepository:
                 )
         if device_scoped:
             return messages, 0
-        last_consolidated = int(session_row["last_consolidated_seq"] or 0) if session_row else 0
+        last_consolidated = (
+            int(session_row["last_consolidated_seq"] or 0) if session_row else 0
+        )
         return messages, last_consolidated
 
     async def get_last_user_message_at(
@@ -123,7 +128,7 @@ class SessionRepository:
         tenant_key: str,
         session_key: str,
     ) -> datetime | None:
-        """返回该会话最后一条用户消息的时间（UTC），无则返回 None。
+        """返回该会话最后一条用户消息的时间(UTC)，无则返回 None。
 
         用于判断 session 静默时长——不被后台写回/consolidation 误重置。
         复用 idx_messages_role 索引。
@@ -143,7 +148,7 @@ class SessionRepository:
             )
         return row["last_user_message_at"] if row else None
 
-    async def upsert_hotgo_delivery_target(
+    async def upsert_backend_delivery_target(
         self,
         *,
         tenant_key: str,
@@ -155,12 +160,20 @@ class SessionRepository:
         session_key = str(session_key or "").strip()
         external_user_id = str(external_user_id or "").strip()
         external_session_id = str(external_session_id or "").strip()
-        target = json.dumps({
-            "user_id": external_user_id,
-            "session_id": external_session_id,
-        }, ensure_ascii=False)
-        if not tenant_key or not session_key or not external_user_id or not external_session_id:
-            raise ValueError("HotGo delivery target fields must be non-empty")
+        target = json.dumps(
+            {
+                "user_id": external_user_id,
+                "session_id": external_session_id,
+            },
+            ensure_ascii=False,
+        )
+        if (
+            not tenant_key
+            or not session_key
+            or not external_user_id
+            or not external_session_id
+        ):
+            raise ValueError("Backend delivery target fields must be non-empty")
         async with self._db.acquire() as conn:
             await conn.execute(
                 """
@@ -169,14 +182,14 @@ class SessionRepository:
                      last_consolidated_seq, metadata_json, created_at, updated_at, deleted)
                 VALUES
                     ($1, $2, $2, 'main', true,
-                     0, jsonb_build_object('delivery', jsonb_build_object('hotgo', $3::jsonb)),
+                     0, jsonb_build_object('delivery', jsonb_build_object('backend', $3::jsonb)),
                      now(), now(), false)
                 ON CONFLICT (session_id) DO UPDATE SET
                     metadata_json = COALESCE(agent.agent_sessions.metadata_json, '{}'::jsonb)
                         || jsonb_build_object(
                             'delivery',
                             COALESCE(agent.agent_sessions.metadata_json->'delivery', '{}'::jsonb)
-                                || jsonb_build_object('hotgo', $3::jsonb)
+                                || jsonb_build_object('backend', $3::jsonb)
                         ),
                     updated_at = now(),
                     deleted = false
@@ -186,7 +199,7 @@ class SessionRepository:
                 target,
             )
 
-    async def get_hotgo_delivery_target(
+    async def get_backend_delivery_target(
         self,
         *,
         tenant_key: str,
@@ -196,8 +209,8 @@ class SessionRepository:
             row = await conn.fetchrow(
                 """
                 SELECT
-                    metadata_json #>> '{delivery,hotgo,user_id}' AS external_user_id,
-                    metadata_json #>> '{delivery,hotgo,session_id}' AS external_session_id
+                    metadata_json #>> '{delivery,backend,user_id}' AS external_user_id,
+                    metadata_json #>> '{delivery,backend,session_id}' AS external_session_id
                 FROM agent.agent_sessions
                 WHERE user_id = $1
                   AND session_id = $2
@@ -232,7 +245,7 @@ class SessionRepository:
         dedupe_key: str,
         ingress_id: str | None = None,
     ) -> dict[str, Any]:
-        """Atomically persist one activation message and consume its event."""
+        """在同一数据库事务内原子落盘系统唤醒消息并核销对应完成事件。"""
         content = str(content or "").strip()
         dedupe_key = str(dedupe_key or "").strip()
         if not tenant_key or not session_key or not content or not dedupe_key:
@@ -391,11 +404,10 @@ class SessionRepository:
         start_seq: int,
         message_count: int,
     ) -> bool:
-        """Confirm that every message expected for a turn was actually inserted.
+        """二次核验本轮预期的每条消息是否均已真正成功落盘。
 
-        ``agent_messages`` currently ignores ``(session_id, seq)`` conflicts.
-        Checking deterministic message ids prevents such a conflict from being
-        mistaken for a successful durable turn.
+        由于 ''agent_messages'' 对 ''(session_id, seq)'' 冲突采用了忽略策略，
+        此处显式核对确定性消息 ID 是否在库，避免把序号冲突跳过误判为落盘成功。
         """
         if message_count <= 0:
             return False
@@ -416,6 +428,7 @@ class SessionRepository:
                 expected_ids,
             )
         return int(row["persisted_count"] or 0) == len(expected_ids)
+
     async def _pg_append_messages(
         self,
         *,
@@ -447,18 +460,32 @@ class SessionRepository:
                 )
 
                 actual_start_seq = int(start_seq)
-                lock_key = f"hardware_messages:{session_key}" if owner_user_id else f"session_messages:{session_key}"
+                lock_key = (
+                    f"hardware_messages:{session_key}"
+                    if owner_user_id
+                    else f"session_messages:{session_key}"
+                )
                 await conn.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                     lock_key,
                 )
                 row = await conn.fetchrow(
-                    "SELECT COALESCE(max(seq) + 1, 0) AS next_seq FROM agent.agent_messages WHERE session_id = $1",
+                    """
+                    SELECT COALESCE(max(seq) + 1, 0) AS next_seq
+                    FROM agent.agent_messages
+                    WHERE session_id = $1
+                      AND (owner_user_id::text = $2 OR user_id = $2)
+                    """,
                     session_key,
+                    tenant_key,
                 )
                 if row is not None and row.get("next_seq") is not None:
                     db_next_seq = int(row["next_seq"] or 0)
-                    actual_start_seq = db_next_seq if owner_user_id else max(actual_start_seq, db_next_seq)
+                    actual_start_seq = (
+                        db_next_seq
+                        if owner_user_id
+                        else max(actual_start_seq, db_next_seq)
+                    )
 
                 for i, msg in enumerate(new_messages):
                     seq = int(actual_start_seq + i)
@@ -467,7 +494,7 @@ class SessionRepository:
                     tool_name = None
                     tool_calls = msg.get("tool_calls") or []
                     if tool_calls:
-                        fn = (tool_calls[0].get("function") or {})
+                        fn = tool_calls[0].get("function") or {}
                         tool_name = fn.get("name")
                     msg_json = json.dumps(msg, ensure_ascii=False)
                     tokens_estimate = _estimate_message_tokens(msg)
@@ -505,8 +532,81 @@ class SessionRepository:
                 return actual_start_seq, len(new_messages)
 
     # ------------------------------------------------------------------
-    # 更新 consolidated 指针（冷路径压缩后调用）
+    # 更新 consolidated 指针(冷路径压缩后调用)
     # ------------------------------------------------------------------
+
+    async def load_compression_state(
+        self,
+        tenant_key: str,
+        session_key: str,
+    ) -> tuple[int, str]:
+        """从 agent_sessions.metadata_json->'compression' 读取锚点迭代摘要状态。"""
+        if not tenant_key or not session_key:
+            return 0, ""
+        async with self._db.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT metadata_json->'compression' AS compression_meta
+                FROM agent.agent_sessions
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND deleted = false
+                LIMIT 1
+                """,
+                tenant_key,
+                session_key,
+            )
+        if row is None:
+            return 0, ""
+        raw = row["compression_meta"]
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except (TypeError, json.JSONDecodeError):
+                return 0, ""
+        if not isinstance(raw, dict):
+            return 0, ""
+        return int(raw.get("cycle") or 0), str(raw.get("summary_text") or "").strip()
+
+    async def save_compression_state(
+        self,
+        tenant_key: str,
+        session_key: str,
+        *,
+        cycle: int,
+        summary_text: str,
+    ) -> None:
+        """将 ContextCompressor 锚点摘要与压缩轮次持久化至 agent_sessions.metadata_json。"""
+        clean_summary = str(summary_text or "").strip()
+        if not tenant_key or not session_key or not clean_summary:
+            return
+        payload = json.dumps(
+            {"cycle": int(cycle or 0), "summary_text": clean_summary},
+            ensure_ascii=False,
+        )
+        async with self._db.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO agent.agent_sessions
+                    (session_id, user_id, tenant_key, session_type, is_primary,
+                     last_consolidated_seq, metadata_json, created_at, updated_at, deleted)
+                VALUES
+                    ($1, $2, $2, 'main', false, 0,
+                     jsonb_build_object('compression', $3::jsonb), now(), now(), false)
+                ON CONFLICT (session_id) DO UPDATE SET
+                    metadata_json = jsonb_set(
+                        COALESCE(agent.agent_sessions.metadata_json, '{}'::jsonb),
+                        '{compression}',
+                        $3::jsonb,
+                        true
+                    ),
+                    updated_at = now(),
+                    deleted = false
+                """,
+                session_key,
+                tenant_key,
+                payload,
+            )
 
     async def update_consolidated(
         self,
@@ -532,6 +632,8 @@ class SessionRepository:
                 tenant_key,
                 session_key,
             )
+
+
 def _estimate_message_tokens(msg: dict[str, Any]) -> int:
     total = estimate_content_tokens(msg.get("content") or "")
     for tc in msg.get("tool_calls") or []:
@@ -577,9 +679,11 @@ def _text_content(msg: dict[str, Any]) -> str | None:
     content = msg.get("content")
     if isinstance(content, str):
         text = content.strip()
-        if str(msg.get("role") or "").strip() == "assistant" and text.startswith(_FIRST_TOKEN_CONTEXT_PREFIX):
-            # First-token opener is a hidden LLM-only context marker. Persist only
-            # the user-visible opener text, never the internal control prefix.
+        if str(msg.get("role") or "").strip() == "assistant" and text.startswith(
+            _FIRST_TOKEN_CONTEXT_PREFIX
+        ):
+            # 首字开场白前缀仅是仅供大模型感知的隐藏上下文控制标记；落盘时仅保留
+            # 对用户真正可见的开场白正文，绝不将内部控制前缀写入持久化历史。
             text = text.removeprefix(_FIRST_TOKEN_CONTEXT_PREFIX).lstrip()
         return text or None
     return None

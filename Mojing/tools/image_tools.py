@@ -1,17 +1,17 @@
 """图片分析工具 — 将图片分析任务派发为 durable task。
 
-AnalyzeImageTool 是耦合 durable 工具（needs_followup=True）：
+AnalyzeImageTool 是耦合 durable 工具(needs_followup=True)：
 LLM 先判断图片是否适合分析并触发工具；工具声明 durable task，
 ToolExecutionRuntime 统一入队后，把提交成功的 ack 回灌给 LLM，
 由 LLM 用自然语言告知用户“图片分析已派发，反馈回来会告诉你”。
 
 图片解析优先级：
-  1. 本轮上传的图片（media 中的最后一张）
-  2. 最近一次存库的图片（ImageRepository.get_latest）
+  1. 本轮上传的图片(media 中的最后一张)
+  2. 最近一次存库的图片(ImageRepository.get_latest)
 
 去重：同一张图在 dedupe_window_s 秒内不重复投递。
 
-build_image_analysis_envelope（模块级辅助）：
+build_image_analysis_envelope(模块级辅助)：
   LLM 主动调用 analyze_image 后使用这份 envelope 构造逻辑，
   保证 payload 字段一致。上传路径只记录图片资产，不自动派发分析。
 """
@@ -22,17 +22,17 @@ import hashlib
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
-from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.task_protocol import TaskEnvelope, make_trace_id
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_runtime.results import tool_deduped, tool_submitted
 from Mojing.storage.image_repo import ImageRepository, normalize_image_ref
+from Mojing.tools.base import InjectedToolArg, Tool, ToolResult
 
 
 def build_image_analysis_envelope(
@@ -51,8 +51,8 @@ def build_image_analysis_envelope(
     """构造图片分析任务信封；上传路径和 LLM 主动调用共用。
 
     Args:
-        source: "current_turn"（LLM 用本轮上传图）
-                / "latest_known"（LLM 用历史最近一张）/ "explicit"
+        source: "current_turn"(LLM 用本轮上传图)
+                / "latest_known"(LLM 用历史最近一张)/ "explicit"
     """
     image_ref = normalize_image_ref(image_ref)
     job_id = str(job_id or uuid.uuid4().hex)
@@ -90,11 +90,19 @@ def build_image_analysis_envelope(
 
 
 class AnalyzeImageArgs(BaseModel):
-    pass
+    tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
+    session_key: Annotated[str, InjectedToolArg] = Field(default="")
+    origin_session_key: Annotated[str, InjectedToolArg] = Field(default="")
+    query: Annotated[str, InjectedToolArg] = Field(default="")
+    media: Annotated[list[str], InjectedToolArg] = Field(default_factory=list)
+    message_id: Annotated[str | None, InjectedToolArg] = Field(default=None)
+    trace_id: Annotated[str | None, InjectedToolArg] = Field(default=None)
+    owner_user_id: Annotated[str | None, InjectedToolArg] = Field(default=None)
+    binding_id: Annotated[str | None, InjectedToolArg] = Field(default=None)
 
 
 class AnalyzeImageTool(Tool):
-    """Trigger image analysis after the main agent judges the photo is suitable."""
+    """当主 Agent 评估用户上传自拍照片质量合格后，触发外部测肤图像分析任务。"""
 
     name = "analyze_image"
     description = (
@@ -120,16 +128,8 @@ class AnalyzeImageTool(Tool):
         self._image_repo = image_repo
         self._runtime_task_repo = runtime_task_repo
         self._dedupe_window_s = max(0, dedupe_window_s)
-        # 由 set_context() 每轮更新
-        self._tenant_key = "__default__"
-        self._session_key = "cli:direct"
-        self._origin_session_key = ""
-        self._query = ""
-        self._media: list[str] = []
-        self._message_id: str | None = None
-        self._has_succeeded_image_analysis: bool = False
 
-    def set_context(
+    async def prepare_task(
         self,
         *,
         tenant_key: str = "",
@@ -139,112 +139,116 @@ class AnalyzeImageTool(Tool):
         media: list[str] | None = None,
         message_id: str | None = None,
         trace_id: str | None = None,
-        **_,
-    ) -> None:
-        """由 SessionStore.set_turn_context() 在每轮开始时调用。"""
-        if tenant_key:
-            self._tenant_key = tenant_key
-        if session_key:
-            self._session_key = session_key
-        self._origin_session_key = str(origin_session_key or "").strip()
-        self._query = query
-        self._media = [normalize_image_ref(ref) for ref in list(media or []) if normalize_image_ref(ref)]
-        self._message_id = message_id
-        self._trace_id = trace_id or getattr(self, "_trace_id", None)
-        self._owner_user_id = str(_.get("owner_user_id") or "").strip() or None
-        self._binding_id = str(_.get("binding_id") or "").strip() or None
-        self._has_succeeded_image_analysis = False
+        owner_user_id: str | None = None,
+        binding_id: str | None = None,
+        **_: Any,
+    ) -> TaskEnvelope | ToolResult:
+        eff_tenant = str(tenant_key or "").strip()
+        eff_session = str(session_key or "").strip()
+        eff_origin_session = str(origin_session_key or "").strip()
+        eff_media = [
+            normalize_image_ref(ref)
+            for ref in list(media or [])
+            if normalize_image_ref(ref)
+        ]
+        eff_owner = str(owner_user_id or "").strip() or None
+        eff_binding = str(binding_id or "").strip() or None
 
-    async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
         # 解析图片：本轮上传 → 本轮硬件回图 → 最近存库
         image_ref = ""
         source = "explicit"
-        if self._media:
-            image_ref = normalize_image_ref(self._media[-1])
+        if eff_media:
+            image_ref = normalize_image_ref(eff_media[-1])
             source = "current_turn"
         if (
             not image_ref
-            and self._message_id
+            and message_id
             and hasattr(self._image_repo, "get_latest_for_message")
         ):
             image_ref = normalize_image_ref(
                 await self._image_repo.get_latest_for_message(
-                    self._tenant_key,
-                    self._message_id,
-                ) or ""
+                    eff_tenant,
+                    message_id,
+                )
+                or ""
             )
             if image_ref:
                 source = "current_turn_capture"
         if not image_ref:
-            image_ref = await self._image_repo.get_latest(self._tenant_key) or ""
+            image_ref = await self._image_repo.get_latest(eff_tenant) or ""
             source = "latest_known"
         if not image_ref:
-            logger.warning("analyze_image: no image available for tenant={}", self._tenant_key)
-            return ToolResult(content=json.dumps({"ok": False, "error": "no image available"}), ok=False)
+            logger.warning(
+                "analyze_image: no image available for tenant={}", eff_tenant
+            )
+            return ToolResult(
+                content=json.dumps({"ok": False, "error": "no image available"}),
+                ok=False,
+            )
 
-        deduped = await self._dedupe_existing_analysis(image_ref)
+        deduped = await self._dedupe_existing_analysis(image_ref, tenant_key=eff_tenant)
         if deduped is not None:
             return deduped
 
-        job = await self._find_reusable_uploaded_job(image_ref)
+        job = await self._find_reusable_uploaded_job(image_ref, tenant_key=eff_tenant)
         if job is None:
             try:
                 job = await self._image_repo.create_job(
-                    tenant_key=self._tenant_key,
-                    session_key=self._session_key,
+                    tenant_key=eff_tenant,
+                    session_key=eff_session,
                     image_ref=image_ref,
-                    message_id=self._message_id,
+                    message_id=message_id,
                     status="uploaded",
-                    owner_user_id=self._owner_user_id,
-                    binding_id=self._binding_id,
+                    owner_user_id=eff_owner,
+                    binding_id=eff_binding,
                 )
             except TypeError:
                 try:
                     job = await self._image_repo.create_job(
-                        tenant_key=self._tenant_key,
-                        session_key=self._session_key,
+                        tenant_key=eff_tenant,
+                        session_key=eff_session,
                         image_ref=image_ref,
-                        message_id=self._message_id,
+                        message_id=message_id,
                         status="uploaded",
                     )
                 except Exception as exc:
-                    logger.warning("analyze_image create_job failed: tenant={} err={}", self._tenant_key, exc)
+                    logger.warning(
+                        "analyze_image create_job failed: tenant={} err={}",
+                        eff_tenant,
+                        exc,
+                    )
                     return ToolResult(
-                        content=json.dumps({"ok": False, "error": "failed to create image analysis job"}),
+                        content=json.dumps(
+                            {
+                                "ok": False,
+                                "error": "failed to create image analysis job",
+                            }
+                        ),
                         ok=False,
                     )
             except Exception as exc:
-                logger.warning("analyze_image create_job failed: tenant={} err={}", self._tenant_key, exc)
+                logger.warning(
+                    "analyze_image create_job failed: tenant={} err={}", eff_tenant, exc
+                )
                 return ToolResult(
-                    content=json.dumps({"ok": False, "error": "failed to create image analysis job"}),
+                    content=json.dumps(
+                        {"ok": False, "error": "failed to create image analysis job"}
+                    ),
                     ok=False,
                 )
 
-        await self._load_image_analysis_history()
         return build_image_analysis_envelope(
-            tenant_key=self._tenant_key,
-            session_key=self._session_key,
-            origin_session_key=self._origin_session_key,
+            tenant_key=eff_tenant,
+            session_key=eff_session,
+            origin_session_key=eff_origin_session,
             image_ref=image_ref,
             job_id=str(job["job_id"]),
             image_id=str(job["image_id"]),
-            message_id=self._message_id,
-            trace_id=getattr(self, "_trace_id", None),
-            query=self._query,
+            message_id=message_id,
+            trace_id=trace_id,
+            query=query,
             source=source,
         )
-
-    async def _load_image_analysis_history(self) -> None:
-        self._has_succeeded_image_analysis = False
-        if self._runtime_task_repo is None or not hasattr(self._runtime_task_repo, "has_succeeded_task_for"):
-            return
-        try:
-            self._has_succeeded_image_analysis = await self._runtime_task_repo.has_succeeded_task_for(
-                tenant_key=self._tenant_key,
-                task_type=MojingTaskType.IMAGE_ANALYSIS,
-            )
-        except Exception as exc:
-            logger.warning("analyze_image history lookup failed: tenant={} err={}", self._tenant_key, exc)
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
         try:
@@ -257,36 +261,42 @@ class AnalyzeImageTool(Tool):
         except Exception as exc:
             logger.warning(
                 "analyze_image mark_queued failed: tenant={} job_id={} err={}",
-                self._tenant_key,
+                task.tenant_key,
                 task.payload.get("job_id"),
                 exc,
             )
         logger.info(
             "analyze_image queued: tenant={} session_key={} message_id={} job_id={} queue_id={} image={}",
-            self._tenant_key,
-            self._session_key,
-            self._message_id or "",
+            task.tenant_key,
+            task.session_key,
+            task.payload.get("message_id") or "",
             task.payload.get("job_id"),
             queue_id,
             task.payload.get("image"),
         )
 
-    async def _dedupe_existing_analysis(self, image_ref: str) -> ToolResult | None:
+    async def _dedupe_existing_analysis(
+        self, image_ref: str, *, tenant_key: str
+    ) -> ToolResult | None:
         if self._dedupe_window_s <= 0:
             return None
-        image_job_result, allow_runtime_fallback = await self._dedupe_by_image_job(image_ref)
+        image_job_result, allow_runtime_fallback = await self._dedupe_by_image_job(
+            image_ref, tenant_key=tenant_key
+        )
         if image_job_result is not None:
             return image_job_result
         if not allow_runtime_fallback:
             return None
-        return await self._dedupe_by_runtime_task()
+        return await self._dedupe_by_runtime_task(tenant_key=tenant_key)
 
-    async def _dedupe_by_image_job(self, image_ref: str) -> tuple[ToolResult | None, bool]:
-        """Return (dedupe_result, allow_runtime_fallback)."""
+    async def _dedupe_by_image_job(
+        self, image_ref: str, *, tenant_key: str
+    ) -> tuple[ToolResult | None, bool]:
+        """返回 ''(去重命中结果, 是否允许运行时兜底继续入队)'' 二元组。"""
         if not hasattr(self._image_repo, "find_latest_job"):
             return None, True
         try:
-            latest = await self._image_repo.find_latest_job(self._tenant_key)
+            latest = await self._image_repo.find_latest_job(tenant_key)
         except Exception as exc:
             logger.warning("analyze_image image job dedupe lookup failed: {}", exc)
             return None, True
@@ -311,12 +321,14 @@ class AnalyzeImageTool(Tool):
             False,
         )
 
-    async def _find_reusable_uploaded_job(self, image_ref: str) -> dict[str, Any] | None:
-        """Reuse the current uploaded asset row instead of creating a duplicate job."""
+    async def _find_reusable_uploaded_job(
+        self, image_ref: str, *, tenant_key: str
+    ) -> dict[str, Any] | None:
+        """复用当前已登记的同一上传媒体资产记录，避免因重试生成重复分析任务。"""
         if not hasattr(self._image_repo, "find_latest_job"):
             return None
         try:
-            latest = await self._image_repo.find_latest_job(self._tenant_key)
+            latest = await self._image_repo.find_latest_job(tenant_key)
         except Exception as exc:
             logger.warning("analyze_image uploaded job lookup failed: {}", exc)
             return None
@@ -329,12 +341,14 @@ class AnalyzeImageTool(Tool):
             return None
         return latest
 
-    async def _dedupe_by_runtime_task(self) -> ToolResult | None:
-        if self._runtime_task_repo is None or not hasattr(self._runtime_task_repo, "find_latest_task_for"):
+    async def _dedupe_by_runtime_task(self, *, tenant_key: str) -> ToolResult | None:
+        if self._runtime_task_repo is None or not hasattr(
+            self._runtime_task_repo, "find_latest_task_for"
+        ):
             return None
         try:
             latest = await self._runtime_task_repo.find_latest_task_for(
-                tenant_key=self._tenant_key,
+                tenant_key=tenant_key,
                 task_type=MojingTaskType.IMAGE_ANALYSIS,
             )
         except Exception as exc:
@@ -389,7 +403,11 @@ def _age_seconds(value: Any) -> float | None:
     dt = _coerce_datetime(value)
     if dt is None:
         return None
-    now = datetime.now(dt.tzinfo) if dt.tzinfo is not None else datetime.now(UTC).replace(tzinfo=None)
+    now = (
+        datetime.now(dt.tzinfo)
+        if dt.tzinfo is not None
+        else datetime.now(UTC).replace(tzinfo=None)
+    )
     return max(0.0, (now - dt).total_seconds())
 
 

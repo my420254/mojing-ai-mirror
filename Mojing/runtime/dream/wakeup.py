@@ -1,4 +1,4 @@
-"""Event-driven Dream wakeup for Mojing memory ledgers."""
+"""面向 Mojing 记忆账本的事件驱动式睡眠记忆巩固(Dream)唤醒调度器。"""
 
 from __future__ import annotations
 
@@ -8,15 +8,14 @@ from typing import Any
 
 from loguru import logger
 
-from simpleclaw.dream import (
+from Mojing.dream import (
     DreamAdmissionContext,
     DreamAdmissionPolicy,
     DreamCandidate,
     DreamScheduler,
     DreamSignal,
 )
-from simpleclaw.dream.protocol import now_ms
-
+from Mojing.dream.protocol import now_ms
 
 DreamAdmissionContextFactory = Callable[
     [DreamCandidate],
@@ -25,11 +24,11 @@ DreamAdmissionContextFactory = Callable[
 
 
 class DreamWakeupService:
-    """Schedule Dream jobs from concrete memory ledger events.
+    """依据具体记忆账本事件按需触发后台睡眠巩固(Dream)作业。
 
-    The source of truth for V1 is ``agent_memory_ledgers``:
-    ``status='applied'`` means memory_extract has finished, and
-    ``dream_status='pending'`` means Dream has not reviewed it yet.
+    V1 版本的权威事实源为 ''agent_memory_ledgers'' 数据表：
+    ''status='applied''' 表示前置 ''memory_extract'' 记忆抽取已生效入库；
+    ''dream_status='pending''' 表示该账本记录尚未经过 Dream 巩固审阅与合并去重。
     """
 
     def __init__(
@@ -48,7 +47,7 @@ class DreamWakeupService:
         self._policy = policy or DreamAdmissionPolicy()
 
     async def emit_memory_ledger_applied(self, ledger_id: str) -> str:
-        """Wake Dream after memory_extract marks one ledger applied."""
+        """当 ''memory_extract'' 将一条账本状态标记为 ''applied'' 后唤醒调度 Dream 巩固。"""
 
         ledger_id = str(ledger_id or "").strip()
         if not ledger_id:
@@ -71,7 +70,7 @@ class DreamWakeupService:
         tenant_key: str,
         reason: str = "tenant memory ledgers pending global dream review",
     ) -> str:
-        """Try one cheap tenant-global Dream scheduling pass."""
+        """尝试执行一次轻量级、租户全局维度的 Dream 批量调度检查。"""
 
         tenant = str(tenant_key or "").strip()
         if not tenant:
@@ -79,7 +78,9 @@ class DreamWakeupService:
         ledgers = await self._list_pending_ledgers(tenant_key=tenant)
         if not ledgers:
             return "noop"
-        return await self._schedule_ledgers(tenant=tenant, ledgers=ledgers, reason=reason)
+        return await self._schedule_ledgers(
+            tenant=tenant, ledgers=ledgers, reason=reason
+        )
 
     async def try_schedule_for_session(
         self,
@@ -89,19 +90,23 @@ class DreamWakeupService:
         source: str = "main",
         reason: str = "memory ledgers pending dream review",
     ) -> str:
-        """Compatibility entrypoint that now schedules tenant-global Dream."""
+        """向后兼容的唤醒入口，当前统一转调租户全局维度的 Dream 调度流程。"""
 
         del session_key, source
         return await self.try_schedule_for_tenant(tenant_key=tenant_key, reason=reason)
 
-    async def _schedule_ledgers(self, *, tenant: str, ledgers: list[Any], reason: str) -> str:
-        """Claim and schedule one already selected tenant-global ledger batch."""
+    async def _schedule_ledgers(
+        self, *, tenant: str, ledgers: list[Any], reason: str
+    ) -> str:
+        """认领并排期执行已选定的一批租户全局待巩固记忆账本。"""
 
         candidate = _candidate_from_ledgers(ledgers, reason=reason)
         context = await self._build_admission_context(candidate)
         decision = self._policy.admit(candidate, context)
         if not decision.allowed:
-            await self._mark_deferred(ledgers, reason=decision.reason, candidate=candidate)
+            await self._mark_deferred(
+                ledgers, reason=decision.reason, candidate=candidate
+            )
             logger.debug(
                 "dream wakeup deferred: tenant={} reason={} ledgers={}",
                 tenant,
@@ -117,7 +122,9 @@ class DreamWakeupService:
         try:
             result = await self._scheduler.schedule(candidate, context=context)
         except Exception as exc:
-            await self._mark_schedule_failed(claimed, error=str(exc) or exc.__class__.__name__, candidate=candidate)
+            await self._mark_schedule_failed(
+                claimed, error=str(exc) or exc.__class__.__name__, candidate=candidate
+            )
             logger.warning(
                 "dream wakeup schedule failed: tenant={} ledgers={} err={}",
                 tenant,
@@ -126,7 +133,9 @@ class DreamWakeupService:
             )
             return "schedule_failed"
         if not result.admitted:
-            await self._mark_deferred(claimed, reason=result.decision.reason, candidate=candidate)
+            await self._mark_deferred(
+                claimed, reason=result.decision.reason, candidate=candidate
+            )
             return "deferred"
 
         await self._mark_scheduled(
@@ -145,24 +154,31 @@ class DreamWakeupService:
         return "scheduled"
 
     async def _list_pending_ledgers(self, *, tenant_key: str) -> list[Any]:
-        list_for_tenant = getattr(self._memory_ledger_repo, "list_applied_pending_for_tenant", None)
+        list_for_tenant = getattr(
+            self._memory_ledger_repo, "list_applied_pending_for_tenant", None
+        )
         if list_for_tenant is not None:
-            return list(await list_for_tenant(
-                tenant_key=tenant_key,
-                limit=self._batch_size,
-            ))
-        # Test fallback for older in-memory fakes.
+            return list(
+                await list_for_tenant(
+                    tenant_key=tenant_key,
+                    limit=self._batch_size,
+                )
+            )
+        # 兼容单测中使用的旧版内存伪造对象(Fake Repo)回退路径。
         items = await self._memory_ledger_repo.list_dream_pending(
             tenant_key=tenant_key,
             limit=self._batch_size,
         )
         return [
-            item for item in items
+            item
+            for item in items
             if getattr(item, "status", "") == "applied"
             and getattr(item, "dream_status", "pending") == "pending"
         ]
 
-    async def _build_admission_context(self, candidate: DreamCandidate) -> DreamAdmissionContext:
+    async def _build_admission_context(
+        self, candidate: DreamCandidate
+    ) -> DreamAdmissionContext:
         if self._admission_context_factory is None:
             return DreamAdmissionContext()
         context = self._admission_context_factory(candidate)
@@ -170,7 +186,9 @@ class DreamWakeupService:
             return await context
         return context
 
-    async def _claim_ledgers(self, ledgers: list[Any], candidate: DreamCandidate) -> list[Any]:
+    async def _claim_ledgers(
+        self, ledgers: list[Any], candidate: DreamCandidate
+    ) -> list[Any]:
         ids = [str(getattr(item, "ledger_id", "") or "") for item in ledgers]
         claim = getattr(self._memory_ledger_repo, "claim_pending_for_dream", None)
         metadata = {
@@ -179,11 +197,13 @@ class DreamWakeupService:
             "dream_claimed_at_ms": now_ms(),
         }
         if claim is not None:
-            return list(await claim(
-                ledger_ids=ids,
-                candidate_id=candidate.candidate_id,
-                metadata=metadata,
-            ))
+            return list(
+                await claim(
+                    ledger_ids=ids,
+                    candidate_id=candidate.candidate_id,
+                    metadata=metadata,
+                )
+            )
         claimed = []
         for ledger in ledgers:
             if getattr(ledger, "dream_status", "pending") != "pending":
@@ -196,24 +216,32 @@ class DreamWakeupService:
             claimed.append(updated or ledger)
         return claimed
 
-    async def _mark_deferred(self, ledgers: list[Any], *, reason: str, candidate: DreamCandidate) -> None:
+    async def _mark_deferred(
+        self, ledgers: list[Any], *, reason: str, candidate: DreamCandidate
+    ) -> None:
         for ledger in ledgers:
             metadata = dict(getattr(ledger, "metadata", None) or {})
             metadata["dream_defer_reason"] = reason
             metadata["dream_last_candidate_id"] = candidate.candidate_id
-            metadata["dream_attempt_count"] = int(metadata.get("dream_attempt_count") or 0) + 1
+            metadata["dream_attempt_count"] = (
+                int(metadata.get("dream_attempt_count") or 0) + 1
+            )
             await self._memory_ledger_repo.update_ledger(
                 getattr(ledger, "ledger_id", ""),
                 dream_status="pending",
                 metadata=metadata,
             )
 
-    async def _mark_schedule_failed(self, ledgers: list[Any], *, error: str, candidate: DreamCandidate) -> None:
+    async def _mark_schedule_failed(
+        self, ledgers: list[Any], *, error: str, candidate: DreamCandidate
+    ) -> None:
         for ledger in ledgers:
             metadata = dict(getattr(ledger, "metadata", None) or {})
             metadata["dream_schedule_error"] = error
             metadata["dream_last_candidate_id"] = candidate.candidate_id
-            metadata["dream_attempt_count"] = int(metadata.get("dream_attempt_count") or 0) + 1
+            metadata["dream_attempt_count"] = (
+                int(metadata.get("dream_attempt_count") or 0) + 1
+            )
             await self._memory_ledger_repo.update_ledger(
                 getattr(ledger, "ledger_id", ""),
                 dream_status="pending",
@@ -246,15 +274,19 @@ class DreamWakeupService:
 def _candidate_from_ledgers(ledgers: list[Any], *, reason: str) -> DreamCandidate:
     first = ledgers[0]
     tenant_key = str(getattr(first, "tenant_key", "") or "")
-    session_keys = sorted({
-        str(getattr(item, "session_key", "") or "").strip()
-        for item in ledgers
-        if str(getattr(item, "session_key", "") or "").strip()
-    })
-    sources = sorted({
-        str(getattr(item, "source", "") or "main").strip() or "main"
-        for item in ledgers
-    })
+    session_keys = sorted(
+        {
+            str(getattr(item, "session_key", "") or "").strip()
+            for item in ledgers
+            if str(getattr(item, "session_key", "") or "").strip()
+        }
+    )
+    sources = sorted(
+        {
+            str(getattr(item, "source", "") or "main").strip() or "main"
+            for item in ledgers
+        }
+    )
     signal = DreamSignal(
         tenant_key=tenant_key,
         session_key=None,
@@ -285,7 +317,11 @@ def _candidate_from_ledgers(ledgers: list[Any], *, reason: str) -> DreamCandidat
 
 
 def _ledger_ids(ledgers: list[Any]) -> list[str]:
-    return [str(getattr(item, "ledger_id", "") or "") for item in ledgers if str(getattr(item, "ledger_id", "") or "")]
+    return [
+        str(getattr(item, "ledger_id", "") or "")
+        for item in ledgers
+        if str(getattr(item, "ledger_id", "") or "")
+    ]
 
 
 def _batch_subject_id(ledgers: list[Any]) -> str:

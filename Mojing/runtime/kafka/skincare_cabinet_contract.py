@@ -1,25 +1,22 @@
-"""Agent-side contract for publishing skincare_cabinet.requested Kafka messages."""
+"""Agent 侧发布 ''skincare_cabinet.requested'' Kafka 请求信封的消息契约构造器。"""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import inspect
 from typing import Any
 import uuid
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.runtime.kafka._consumer_utils import BoundedDedupeCache, is_terminal_runtime_task
+from Mojing.runtime.timing import utc_now
 
 
 SKINCARE_CABINET_TOPIC = "skincare_cabinet"
 SKINCARE_CABINET_STATUSES = {"accepted", "progress", "completed", "failed", "cancelled"}
 
 
-def utc_now() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
-
-
 def build_skincare_cabinet_requested_envelope(task: TaskEnvelope, *, timestamp: str | None = None) -> dict[str, Any]:
-    """Build the Mojing Agent -> SkinVault requested envelope."""
+    """构造 Mojing Agent 发往 SkinVault 护肤品调研服务的请求信封。"""
     payload = dict(task.payload or {})
     task_id = _required_text(task.task_id, "task_id")
     user_id = _required_text(payload.get("user_id") or payload.get("userId") or task.tenant_key, "user_id")
@@ -112,7 +109,7 @@ class SkincareCabinetStatusConsumer:
     def __init__(self, runtime_task_repo: Any, *, status_handler: Any | None = None) -> None:
         self.runtime_task_repo = runtime_task_repo
         self.status_handler = status_handler
-        self._processed_keys: set[str] = set()
+        self._processed_keys = BoundedDedupeCache(4096)
 
     async def handle_envelope(self, envelope: dict[str, Any]) -> Any:
         event_type = _required_text(envelope.get("event_type"), "event_type")
@@ -127,24 +124,26 @@ class SkincareCabinetStatusConsumer:
         dedupe_key = str(envelope.get("idempotency_key") or envelope.get("msg_id") or "").strip()
         if dedupe_key and dedupe_key in self._processed_keys:
             return {"ignored": True, "reason": "duplicate", "status": status}
-        if dedupe_key:
-            self._processed_keys.add(dedupe_key)
 
         payload = dict(envelope.get("payload") or {})
         task_id = _required_text(payload.get("task_id") or envelope.get("task_id"), "task_id")
+        if await is_terminal_runtime_task(self.runtime_task_repo, task_id):
+            self._processed_keys.add(dedupe_key)
+            return {"ignored": True, "reason": "terminal_task", "status": status}
         external_task_id = _text(payload.get("external_task_id") or payload.get("service_task_id")) or None
         output_patch = {"skincareCabinet": _skincare_cabinet_output(envelope, payload, status)}
 
+        result: Any
         if status == "accepted":
-            return await self.runtime_task_repo.mark_wait_external(
+            result = await self.runtime_task_repo.mark_wait_external(
                 task_id,
                 external_job_id=external_task_id,
                 summary="skincare cabinet accepted",
                 output_patch=output_patch,
             )
-        if status == "progress":
+        elif status == "progress":
             message = _text(payload.get("message")) or "skincare cabinet progress"
-            return await self.runtime_task_repo.mark_progress(
+            result = await self.runtime_task_repo.mark_progress(
                 task_id,
                 stage_code=_text(payload.get("stage")) or "progress",
                 progress_percent=_int(payload.get("progress_percent"), default=0),
@@ -153,46 +152,53 @@ class SkincareCabinetStatusConsumer:
                 stage_name=_text(payload.get("stage")) or "progress",
                 output_patch=output_patch,
             )
-        if status == "completed":
+        elif status == "completed":
             if self.status_handler is not None and hasattr(self.status_handler, "handle_completed"):
-                return await self.status_handler.handle_completed(
+                result = await self.status_handler.handle_completed(
                     envelope=envelope,
                     payload=payload,
                     output_patch=output_patch,
                 )
-            result_id = _text(payload.get("business_ref_id") or payload.get("content_id"))
-            return await self.runtime_task_repo.mark_succeeded(
-                task_id,
-                summary=_text(payload.get("result_summary")) or "skincare cabinet completed",
-                business_ref_type=_text(payload.get("business_ref_type")) or "skincare_cabinet_product",
-                business_ref_id=result_id or None,
-                output_json=output_patch,
-            )
-        if status == "failed":
+            else:
+                result_id = _text(payload.get("business_ref_id") or payload.get("content_id"))
+                result = await self.runtime_task_repo.mark_succeeded(
+                    task_id,
+                    summary=_text(payload.get("result_summary")) or "skincare cabinet completed",
+                    business_ref_type=_text(payload.get("business_ref_type")) or "skincare_cabinet_product",
+                    business_ref_id=result_id or None,
+                    output_json=output_patch,
+                )
+        elif status == "failed":
             error = f"{payload.get('error_code') or 'SKINCARE_CABINET_FAILED'}: {payload.get('message') or ''}".strip()
             if self.status_handler is not None and hasattr(self.status_handler, "handle_failed"):
-                return await self.status_handler.handle_failed(
+                result = await self.status_handler.handle_failed(
                     envelope=envelope,
                     payload=payload,
                     error=error,
                     output_patch=output_patch,
                 )
-            return await self.runtime_task_repo.mark_failed(
-                task_id,
-                error,
-                summary=_text(payload.get("message")) or "skincare cabinet failed",
-                output_patch=output_patch,
-            )
-        if status == "cancelled":
+            else:
+                result = await self.runtime_task_repo.mark_failed(
+                    task_id,
+                    error,
+                    summary=_text(payload.get("message")) or "skincare cabinet failed",
+                    output_patch=output_patch,
+                )
+        elif status == "cancelled":
             reason = _text(payload.get("cancel_reason")) or "skincare cabinet cancelled"
             if self.status_handler is not None and hasattr(self.status_handler, "handle_cancelled"):
-                return await self.status_handler.handle_cancelled(
+                result = await self.status_handler.handle_cancelled(
                     envelope=envelope,
                     payload=payload,
                     output_patch=output_patch,
                 )
-            return await self.runtime_task_repo.mark_cancelled(task_id, summary=reason, output_patch=output_patch)
-        raise ValueError(f"unsupported skincare_cabinet status: {status}")
+            else:
+                result = await self.runtime_task_repo.mark_cancelled(task_id, summary=reason, output_patch=output_patch)
+        else:
+            raise ValueError(f"unsupported skincare_cabinet status: {status}")
+
+        self._processed_keys.add(dedupe_key)
+        return result
 
 
 def _skincare_cabinet_output(envelope: dict[str, Any], payload: dict[str, Any], status: str) -> dict[str, Any]:

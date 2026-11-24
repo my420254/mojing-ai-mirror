@@ -1,5 +1,3 @@
-"""Skin diary chat subagent."""
-
 from Mojing.subagent.skin_diary.agent import SkinDiarySubagent
 from Mojing.subagent.skin_diary.context import (
     SkinDiaryHandoffContractAttentionProvider,

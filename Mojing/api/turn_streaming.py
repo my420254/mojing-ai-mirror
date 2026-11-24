@@ -1,4 +1,4 @@
-"""Streaming gates, hardware chunk batching, card extraction, and error formatting."""
+"""流式推送门控、硬件端文本微批分片(Chunk Batching)、业务卡片提取与异常归一化模块。"""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ from Mojing.delivery.cards import normalize_card
 
 
 def _extract_card(result: Any) -> dict[str, Any] | None:
-    """Extract a validated card from a structured tool result.
+    """从结构化工具返回结果中提取经过校验的前端卡片对象。
 
-    Tool results remain model-visible JSON. Only the validated ``card``
-    member is projected as a separate SSE event for the mini-program.
+    原始工具返回 JSON 仍保留对大模型的可见性，仅将合法的 ''card'' 字段
+    单独投影为 SSE 卡片事件推送给小程序前端展示。
     """
     if not isinstance(result, str):
         return None
@@ -34,10 +34,15 @@ def _extract_card(result: Any) -> dict[str, Any] | None:
 
 
 def format_user_facing_error(raw_error: str) -> str:
-    """Normalize internal LLM/network exceptions to user-friendly messages."""
+    """将底层 LLM 调用或网络传输异常归一化为对终端用户友好的提示文案。"""
     if any(
         kw in raw_error
-        for kw in ("InvalidParameter", "Error while downloading", "dial tcp", "dimensions are too small")
+        for kw in (
+            "InvalidParameter",
+            "Error while downloading",
+            "dial tcp",
+            "dimensions are too small",
+        )
     ):
         return "抱歉，您上传的图片无法解析或尺寸过小，请尝试重新上传清晰的面部照片~"
     if any(kw in raw_error for kw in ("BadRequestError", "400")):
@@ -56,8 +61,7 @@ async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:
             trace_id=fields.get("ingress_id") or fields.get("message_id") or "",
         )
     except Exception as exc:
-        # The device turn is already durable. A notification failure must not
-        # roll back the conversation or hide the successful hardware reply.
+        # 硬件设备本回合回复已完成持久化落盘；后续通知推送失败绝不允许回滚对话历史或掩盖成功回复。
         logger.warning(
             "hardware dialogue Kafka notification failed: user={} session={} err={}",
             fields.get("user_id", ""),
@@ -67,7 +71,7 @@ async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:
 
 
 class _HardwareChunkBatcher:
-    """Batch incremental device-turn text into hardware_dialogue.chunk events."""
+    """将硬件端高频增量 token 按时间/字符阈值聚合为 ''hardware_dialogue.chunk'' 事件，降低端侧 TTS/UI 抖动。"""
 
     def __init__(
         self,
@@ -109,11 +113,14 @@ class _HardwareChunkBatcher:
         self._buf.append(token)
         joined_len = sum(len(t) for t in self._buf)
         now = time.monotonic()
-        if joined_len >= self._max_chars or (now - self._last_flush) >= self._interval_s:
+        if (
+            joined_len >= self._max_chars
+            or (now - self._last_flush) >= self._interval_s
+        ):
             self.flush(final=False)
 
     def abort(self) -> None:
-        """End an interrupted hardware stream without publishing its stale tail."""
+        """在硬件语音被打断时安全终止推送流，丢弃未发出的陈旧尾部缓冲。"""
         self._buf = []
         self.flush(final=True, persisted=False)
 

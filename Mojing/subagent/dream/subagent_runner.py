@@ -1,4 +1,4 @@
-"""Mojing Dream runner backed by a real SimpleClaw subagent loop."""
+"""基于真实 SimpleClaw 子智能体循环驱动的 Mojing 睡眠记忆巩固(Dream)运行器。"""
 
 from __future__ import annotations
 
@@ -8,18 +8,21 @@ from typing import Any
 
 from loguru import logger
 
-from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.context.providers import ContextSection
-from simpleclaw.dream.protocol import DreamArtifact, DreamJob, DreamResult
-from simpleclaw.llm.base import LLMProvider
-from simpleclaw.subagent.runner import SubagentRunner
-from simpleclaw.tools.registry import ToolRegistry
-
-from Mojing.config import make_dream_mutation_enabled
 from Mojing.agent.shared import (
     MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
     MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
 )
+from Mojing.config import make_dream_mutation_enabled
+from Mojing.context.assembler import ContextBuilder
+from Mojing.context.types import ContextSection
+from Mojing.dream.protocol import DreamArtifact, DreamJob, DreamResult
+from Mojing.infra.json_utils import extract_json_object as _parse_json_safe
+from Mojing.llm.base import LLMProvider
+from Mojing.storage.database import Database
+from Mojing.storage.document_repo import DocumentRepository
+from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
+from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.storage.session_repo import SessionRepository
 from Mojing.subagent.dream.protocol import DreamWorkset
 from Mojing.subagent.dream.tools import (
     ApplyMemoryChangeSetTool,
@@ -31,13 +34,12 @@ from Mojing.subagent.dream.tools import (
     ReadRuntimeTasksTool,
     ReadSessionMessagesTool,
 )
-from Mojing.subagent.dream.workset import DreamBusinessResultResolver, DreamWorksetBuilder
-from Mojing.storage.database import Database
-from Mojing.storage.document_repo import DocumentRepository
-from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
-from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-from Mojing.storage.session_repo import SessionRepository
-
+from Mojing.subagent.dream.workset import (
+    DreamBusinessResultResolver,
+    DreamWorksetBuilder,
+)
+from Mojing.subagent.runner import SubagentRunner
+from Mojing.tools.registry import ToolRegistry
 
 _DREAM_SUBAGENT_PROMPT_PATH = Path(__file__).parent / "prompt" / "system.md"
 
@@ -49,12 +51,10 @@ def load_dream_subagent_prompt() -> str:
 
 
 class MojingDreamSubagentRunner:
-    """Run one global Mojing DreamSubagent job.
+    """执行一次租户全局视角的 Mojing ''DreamSubagent'' 睡眠巩固作业。
 
-    This runner intentionally uses the main-agent/global perspective. It does
-    not split dream into per-memory-source subagents. The job signal tells the
-    subagent why it woke up; tools let it inspect enough evidence before it
-    writes a draft DreamArtifact.
+    刻意采用主智能体/租户全局视角而非按单个记忆源拆分子智能体：触发信号仅告知
+    子智能体因何被唤醒，具体巩固则通过工具检索充足证据后产出一份 ''DreamArtifact'' 草稿。
     """
 
     def __init__(
@@ -104,11 +104,18 @@ class MojingDreamSubagentRunner:
                 await self._memory_ledger_repo.update_ledger(
                     ledger.ledger_id,
                     dream_status="not_needed",
-                    metadata={"dream_skip_reason": f"ledger status is {ledger.status}", "dream_job_id": job.job_id},
+                    metadata={
+                        "dream_skip_reason": f"ledger status is {ledger.status}",
+                        "dream_job_id": job.job_id,
+                    },
                 )
-            return DreamResult.skipped(job.job_id, summary=f"dream skipped: ledger status={invalid[0].status}")
+            return DreamResult.skipped(
+                job.job_id, summary=f"dream skipped: ledger status={invalid[0].status}"
+            )
 
-        workset = await self._workset_builder.build(tenant_key=job.tenant_key, ledgers=ledgers)
+        workset = await self._workset_builder.build(
+            tenant_key=job.tenant_key, ledgers=ledgers
+        )
         if workset.unresolved_task_ids:
             for ledger in ledgers:
                 await self._memory_ledger_repo.update_ledger(
@@ -129,11 +136,16 @@ class MojingDreamSubagentRunner:
             await self._memory_ledger_repo.update_ledger(
                 ledger.ledger_id,
                 dream_status="running",
-                metadata={"dream_job_id": job.job_id, "dream_runner": "mojing_dream_subagent"},
+                metadata={
+                    "dream_job_id": job.job_id,
+                    "dream_runner": "mojing_dream_subagent",
+                },
             )
 
         try:
-            content, applied_count = await self._run_or_fallback(job, ledgers, workset=workset)
+            content, applied_count = await self._run_or_fallback(
+                job, ledgers, workset=workset
+            )
         except Exception as exc:
             error = str(exc) or exc.__class__.__name__
             for ledger in ledgers:
@@ -141,7 +153,10 @@ class MojingDreamSubagentRunner:
                     ledger.ledger_id,
                     dream_status="failed",
                     last_error=error,
-                    metadata={"dream_job_id": job.job_id, "dream_runner": "mojing_dream_subagent"},
+                    metadata={
+                        "dream_job_id": job.job_id,
+                        "dream_runner": "mojing_dream_subagent",
+                    },
                 )
             raise
 
@@ -181,12 +196,18 @@ class MojingDreamSubagentRunner:
             for item in payload.get("memory_ledger_ids") or []
             if str(item or "").strip()
         ]
-        signal = payload.get("signal") if isinstance(payload.get("signal"), dict) else {}
+        signal = (
+            payload.get("signal") if isinstance(payload.get("signal"), dict) else {}
+        )
         for item in (signal or {}).get("memory_ledger_ids") or []:
             text = str(item or "").strip()
             if text and text not in ledger_ids:
                 ledger_ids.append(text)
-        signal_payload = (signal or {}).get("payload") if isinstance((signal or {}).get("payload"), dict) else {}
+        signal_payload = (
+            (signal or {}).get("payload")
+            if isinstance((signal or {}).get("payload"), dict)
+            else {}
+        )
         for item in (signal_payload or {}).get("memory_ledger_ids") or []:
             text = str(item or "").strip()
             if text and text not in ledger_ids:
@@ -210,11 +231,17 @@ class MojingDreamSubagentRunner:
         workset: DreamWorkset,
     ) -> tuple[str, int]:
         allow_mutation = make_dream_mutation_enabled(job.tenant_key)
-        packet = _job_packet(job, ledgers, workset=workset, allow_mutation=allow_mutation)
+        packet = _job_packet(
+            job, ledgers, workset=workset, allow_mutation=allow_mutation
+        )
         if self._llm is None:
-            return json.dumps(_fallback_artifact(job, packet), ensure_ascii=False, indent=2), 0
+            return json.dumps(
+                _fallback_artifact(job, packet), ensure_ascii=False, indent=2
+            ), 0
 
-        registry = self._build_tool_registry(job, ledgers, allow_mutation=allow_mutation)
+        registry = self._build_tool_registry(
+            job, ledgers, allow_mutation=allow_mutation
+        )
         runner = SubagentRunner(self._llm)
         context_builder = ContextBuilder(
             stable_sections=[load_dream_subagent_prompt()],
@@ -234,19 +261,30 @@ class MojingDreamSubagentRunner:
         if self._skin_profile_repo is not None:
             try:
                 from datetime import datetime, timedelta
-                from Mojing.agent.skin.skin_trend import compute_trends, render_trend_facts
+
+                from Mojing.agent.skin.skin_trend import (
+                    compute_trends,
+                    render_trend_facts,
+                )
+
                 end = datetime.utcnow()
                 start = end - timedelta(days=30)
-                rows = await self._skin_profile_repo.list_profiles_in_range(job.tenant_key, start, end)
+                rows = await self._skin_profile_repo.list_profiles_in_range(
+                    job.tenant_key, start, end
+                )
                 trends = compute_trends(rows)
                 if trends:
-                    sections.append(ContextSection(
-                        content=render_trend_facts(trends),
-                        source="skin_trend_facts",
-                        metadata={"dream_job_id": job.job_id},
-                    ))
+                    sections.append(
+                        ContextSection(
+                            content=render_trend_facts(trends),
+                            source="skin_trend_facts",
+                            metadata={"dream_job_id": job.job_id},
+                        )
+                    )
             except Exception as exc:
-                logger.warning("dream skin trend build failed job={}: {}", job.job_id, exc)
+                logger.warning(
+                    "dream skin trend build failed job={}: {}", job.job_id, exc
+                )
         messages, reply = await runner.run_turn(
             "Run Mojing DreamSubagent review for the provided DreamJob. Return strict JSON only.",
             history=[],
@@ -262,7 +300,11 @@ class MojingDreamSubagentRunner:
         del messages
         data = _parse_json_safe(reply)
         if data is None:
-            logger.warning("MojingDreamSubagentRunner JSON parse failed job={} raw={}", job.job_id, reply[:300])
+            logger.warning(
+                "MojingDreamSubagentRunner JSON parse failed job={} raw={}",
+                job.job_id,
+                reply[:300],
+            )
             data = {
                 "artifact_version": "mojing.dream_subagent.v1",
                 "status": "draft",
@@ -279,33 +321,60 @@ class MojingDreamSubagentRunner:
         data.setdefault("runner", "mojing_dream_subagent")
         applied_count = 0
         for tool in registry.tools:
-            if isinstance(tool, ApplyMemoryChangeSetTool) and tool.last_result is not None:
+            if (
+                isinstance(tool, ApplyMemoryChangeSetTool)
+                and tool.last_result is not None
+            ):
                 applied_count += int(tool.last_result.get("applied_count") or 0)
         return json.dumps(data, ensure_ascii=False, indent=2), applied_count
 
-    def _build_tool_registry(self, job: DreamJob, ledgers: list[Any], *, allow_mutation: bool) -> ToolRegistry:
+    def _build_tool_registry(
+        self, job: DreamJob, ledgers: list[Any], *, allow_mutation: bool
+    ) -> ToolRegistry:
         ledger = ledgers[0] if ledgers else None
         registry = ToolRegistry()
-        registry.register(ReadMemoryLedgerTool(
-            self._memory_ledger_repo,
-            default_ledger_id=getattr(ledger, "ledger_id", None) or job.source_id,
-        ))
-        registry.register(ReadSessionMessagesTool(session_repo=self._session_repo, tenant_key=job.tenant_key))
+        registry.register(
+            ReadMemoryLedgerTool(
+                self._memory_ledger_repo,
+                default_ledger_id=getattr(ledger, "ledger_id", None) or job.source_id,
+            )
+        )
+        registry.register(
+            ReadSessionMessagesTool(
+                session_repo=self._session_repo, tenant_key=job.tenant_key
+            )
+        )
         registry.register(ReadMemoryEntriesTool(db=self._db, tenant_key=job.tenant_key))
-        registry.register(ReadDocumentTool(document_repo=self._document_repo, tenant_key=job.tenant_key))
-        registry.register(ReadDocumentVersionsTool(document_repo=self._document_repo, tenant_key=job.tenant_key))
+        registry.register(
+            ReadDocumentTool(
+                document_repo=self._document_repo, tenant_key=job.tenant_key
+            )
+        )
+        registry.register(
+            ReadDocumentVersionsTool(
+                document_repo=self._document_repo, tenant_key=job.tenant_key
+            )
+        )
         if self._runtime_task_repo is not None:
-            registry.register(ReadRuntimeTasksTool(runtime_task_repo=self._runtime_task_repo, tenant_key=job.tenant_key))
+            registry.register(
+                ReadRuntimeTasksTool(
+                    runtime_task_repo=self._runtime_task_repo, tenant_key=job.tenant_key
+                )
+            )
         if self._business_result_resolver is not None:
-            registry.register(ReadBusinessResultTool(
-                resolver=self._business_result_resolver,
+            registry.register(
+                ReadBusinessResultTool(
+                    resolver=self._business_result_resolver,
+                    tenant_key=job.tenant_key,
+                )
+            )
+        registry.register(
+            ApplyMemoryChangeSetTool(
+                db=self._db,
                 tenant_key=job.tenant_key,
-            ))
-        registry.register(ApplyMemoryChangeSetTool(
-            db=self._db,
-            tenant_key=job.tenant_key,
-            full_mutation_allowed=allow_mutation,
-        ))
+                full_mutation_allowed=allow_mutation,
+            )
+        )
         return registry
 
 
@@ -355,38 +424,61 @@ def _job_packet(
                 "When uncertain, produce draft suggestions instead of applying changes.",
             ],
         },
-        "source_ledger": _ledger_summary(first_ledger) if first_ledger is not None else None,
+        "source_ledger": _ledger_summary(first_ledger)
+        if first_ledger is not None
+        else None,
         "source_ledgers": [_ledger_summary(ledger) for ledger in ledgers],
         "workset": workset.to_dict(),
         "recommended_first_tools": _recommended_tools(job, ledgers, workset=workset),
     }
 
 
-def _recommended_tools(job: DreamJob, ledgers: list[Any], *, workset: DreamWorkset) -> list[dict[str, Any]]:
+def _recommended_tools(
+    job: DreamJob, ledgers: list[Any], *, workset: DreamWorkset
+) -> list[dict[str, Any]]:
     tools = []
     if ledgers:
         for ledger in ledgers[:5]:
-            tools.append({"tool": "read_memory_ledger", "arguments": {"ledger_id": ledger.ledger_id}})
+            tools.append(
+                {
+                    "tool": "read_memory_ledger",
+                    "arguments": {"ledger_id": ledger.ledger_id},
+                }
+            )
         first = ledgers[0]
-        tools.append({
-            "tool": "read_session_messages",
-            "arguments": {
-                "session_key": first.session_key,
-                "start": _min_seq(ledgers, "message_seq_start"),
-                "end": _max_seq(ledgers, "message_seq_end"),
-            },
-        })
+        tools.append(
+            {
+                "tool": "read_session_messages",
+                "arguments": {
+                    "session_key": first.session_key,
+                    "start": _min_seq(ledgers, "message_seq_start"),
+                    "end": _max_seq(ledgers, "message_seq_end"),
+                },
+            }
+        )
     elif job.session_key:
-        tools.append({"tool": "read_session_messages", "arguments": {"session_key": job.session_key}})
-    tools.extend([
-        {"tool": "read_memory_entries", "arguments": {"source": "main", "top_k": 20}},
-        {"tool": "read_document", "arguments": {"doc_name": "USER.md"}},
-        {"tool": "read_document", "arguments": {"doc_name": "SOUL.md"}},
-        {"tool": "read_runtime_tasks", "arguments": {"limit": 20}},
-    ])
+        tools.append(
+            {
+                "tool": "read_session_messages",
+                "arguments": {"session_key": job.session_key},
+            }
+        )
+    tools.extend(
+        [
+            {
+                "tool": "read_memory_entries",
+                "arguments": {"source": "main", "top_k": 20},
+            },
+            {"tool": "read_document", "arguments": {"doc_name": "USER.md"}},
+            {"tool": "read_document", "arguments": {"doc_name": "SOUL.md"}},
+            {"tool": "read_runtime_tasks", "arguments": {"limit": 20}},
+        ]
+    )
     for task in workset.business_tasks[:10]:
         if task.status == "succeeded":
-            tools.append({"tool": "read_business_result", "arguments": {"task_id": task.task_id}})
+            tools.append(
+                {"tool": "read_business_result", "arguments": {"task_id": task.task_id}}
+            )
     return tools
 
 
@@ -434,7 +526,8 @@ def _artifact_metadata(job: DreamJob, ledgers: list[Any]) -> dict[str, Any]:
         refs["message_range"] = {
             "start": _min_seq(ledgers, "message_seq_start"),
             "end": _max_seq(ledgers, "message_seq_end"),
-            "input_cursor": job.input_cursor or getattr(ledgers[0], "input_cursor", None),
+            "input_cursor": job.input_cursor
+            or getattr(ledgers[0], "input_cursor", None),
         }
     return {
         "tenant_key": job.tenant_key,
@@ -491,30 +584,21 @@ def _summary(job: DreamJob, ledgers: list[Any]) -> str:
 
 
 def _min_seq(ledgers: list[Any], attr: str) -> int | None:
-    values = [int(value) for value in (getattr(ledger, attr, None) for ledger in ledgers) if value is not None]
+    values = [
+        int(value)
+        for value in (getattr(ledger, attr, None) for ledger in ledgers)
+        if value is not None
+    ]
     return min(values) if values else None
 
 
 def _max_seq(ledgers: list[Any], attr: str) -> int | None:
-    values = [int(value) for value in (getattr(ledger, attr, None) for ledger in ledgers) if value is not None]
+    values = [
+        int(value)
+        for value in (getattr(ledger, attr, None) for ledger in ledgers)
+        if value is not None
+    ]
     return max(values) if values else None
-
-
-def _parse_json_safe(raw: str) -> dict[str, Any] | None:
-    try:
-        value = json.loads(raw)
-        return value if isinstance(value, dict) else None
-    except json.JSONDecodeError:
-        pass
-    start = raw.find("{")
-    end = raw.rfind("}") + 1
-    if start >= 0 and end > start:
-        try:
-            value = json.loads(raw[start:end])
-            return value if isinstance(value, dict) else None
-        except json.JSONDecodeError:
-            return None
-    return None
 
 
 def _default_prompt() -> str:

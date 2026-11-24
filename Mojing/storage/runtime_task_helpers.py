@@ -1,34 +1,26 @@
-"""Runtime task protocol helpers shared by PostgreSQL storage."""
+"""PostgreSQL 存储层共用的运行时异步任务协议辅助函数与状态映射工具。"""
 
 from __future__ import annotations
 
 from datetime import datetime
-import json
+from functools import partial
 from typing import Any
 
-from simpleclaw.runtime.task_protocol import RuntimeTaskRecord, TaskEnvelope
+from Mojing.harness.readiness.base import ACTIVE_STATUS_ALIASES
+from Mojing.infra.json_utils import (
+    json_or_none,
+    normalize_status as _canonical_normalize_status,
+    parse_json_dict as parse_json,
+)
+from Mojing.runtime.task_protocol import RuntimeTaskRecord, TaskEnvelope
 
+WAIT_EXTERNAL_ALIASES = set(ACTIVE_STATUS_ALIASES - {"queued", "running"})
 
-WAIT_EXTERNAL_ALIASES = {
-    "wait_external",
-    "wait_external_owned",
-    "triggered",
-    "external",
-    "waiting_external",
-}
+normalize_status = partial(_canonical_normalize_status, default="queued")
 
 
 def task_id(task: TaskEnvelope | str) -> str:
     return task.task_id if isinstance(task, TaskEnvelope) else str(task)
-
-
-def normalize_status(value: Any) -> str:
-    status = str(value or "").strip().lower()
-    if status in WAIT_EXTERNAL_ALIASES:
-        return "wait_external"
-    if status == "noop":
-        return "succeeded"
-    return status or "queued"
 
 
 def initial_business_ref(task: TaskEnvelope) -> tuple[str | None, str | None]:
@@ -44,12 +36,6 @@ def initial_business_ref(task: TaskEnvelope) -> tuple[str | None, str | None]:
     return None, None
 
 
-def json_or_none(value: dict[str, Any] | None) -> str | None:
-    if value is None:
-        return None
-    return json.dumps(value, ensure_ascii=False, default=str)
-
-
 def claimed_by_host_patterns(hosts: list[str] | tuple[str, ...] | None) -> list[str]:
     patterns: list[str] = []
     for host in hosts or ():
@@ -57,16 +43,6 @@ def claimed_by_host_patterns(hosts: list[str] | tuple[str, ...] | None) -> list[
         if text:
             patterns.append(f"%:{text}:%")
     return patterns
-
-
-def parse_json(value: Any) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return value
-    try:
-        parsed = json.loads(value or "{}")
-    except (TypeError, json.JSONDecodeError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
 
 
 def dict_from_item(item: dict[str, Any]) -> dict[str, Any]:

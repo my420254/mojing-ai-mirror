@@ -1,14 +1,13 @@
-"""PostgreSQL storage for Agent tool invocation tracing."""
+"""Agent 工具调用链路与追踪元数据的 PostgreSQL 持久化存储模块。"""
 
 from __future__ import annotations
 
-from datetime import datetime
 import json
+from datetime import datetime
 from typing import Any
 
-from simpleclaw.tools.invocation import ToolInvocationCompletion, ToolInvocationRecord
 from Mojing.storage.postgres_database import PostgresDatabase
-
+from Mojing.tools.invocation import ToolInvocationCompletion, ToolInvocationRecord
 
 _SELECT_COLUMNS = """
     invocation_id,
@@ -35,7 +34,7 @@ _SELECT_COLUMNS = """
 
 
 class PostgresToolInvocationRepository:
-    """Persist tool invocation linkage into agent.agent_tool_invocations."""
+    """将工具调用关联关系与执行记录持久化写入 ''agent.agent_tool_invocations'' 表。"""
 
     def __init__(self, db: PostgresDatabase) -> None:
         self._db = db
@@ -115,7 +114,7 @@ class PostgresToolInvocationRepository:
             await conn.execute(
                 f"""
                 UPDATE agent.agent_tool_invocations
-                SET {', '.join(assignments)}
+                SET {", ".join(assignments)}
                 WHERE invocation_id = ${len(params)}
                   AND deleted = false
                 """,
@@ -129,7 +128,9 @@ class PostgresToolInvocationRepository:
         tool_names: tuple[str, ...],
     ) -> dict[str, Any] | None:
         tenant_key = str(tenant_key or "").strip()
-        names = [str(name or "").strip() for name in tool_names if str(name or "").strip()]
+        names = [
+            str(name or "").strip() for name in tool_names if str(name or "").strip()
+        ]
         if not tenant_key or not names:
             return None
         async with self._db.acquire() as conn:

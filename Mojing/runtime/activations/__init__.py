@@ -1,4 +1,4 @@
-from simpleclaw.runtime import SystemActivationRequest
+from Mojing.runtime import SystemActivationRequest
 from Mojing.runtime.activations.service import RuntimeActivationService
 from Mojing.runtime.activations.deep_report import build_deep_report_completion_activation
 from Mojing.runtime.activations.failures import build_runtime_task_failure_activation

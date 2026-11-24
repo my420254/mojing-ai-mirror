@@ -20,13 +20,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from loguru import logger
-
+from Mojing.infra.json_utils import parse_json_dict as _parse_json
+from Mojing.infra.user_read_cache import (
+    get_cached_document,
+    invalidate_cached_document,
+    set_cached_document,
+)
 from Mojing.storage.database import Database
 
 _DOC_TYPE_MAP = {
-    "USER.md":       "user",
-    "SOUL.md":       "soul",
+    "USER.md": "user",
+    "SOUL.md": "soul",
     "SKIN_DIARY_TODO.md": "skin_diary_todo",
 }
 
@@ -37,7 +41,7 @@ def _doc_type(doc_name: str) -> str:
 
 @dataclass(slots=True)
 class DocumentWriteContext:
-    """Lightweight provenance for document side effects."""
+    """文档变更记录的轻量级溯源追踪元信息(记录触发来源与关联任务 ID)。"""
 
     change_source: str | None = None
     source_task_id: str | None = None
@@ -66,18 +70,20 @@ def document_write_context(
     change_summary: str | None = None,
     operator_id: str | None = None,
 ):
-    """Attach provenance to all document writes in the current async context."""
+    """在当前异步执行上下文中为后续所有文档写入操作附加溯源来源标记。"""
 
-    token = _DOCUMENT_WRITE_CONTEXT.set(DocumentWriteContext(
-        change_source=change_source,
-        source_task_id=source_task_id,
-        session_key=session_key,
-        trace_id=trace_id,
-        message_seq_start=message_seq_start,
-        message_seq_end=message_seq_end,
-        change_summary=change_summary,
-        operator_id=operator_id,
-    ))
+    token = _DOCUMENT_WRITE_CONTEXT.set(
+        DocumentWriteContext(
+            change_source=change_source,
+            source_task_id=source_task_id,
+            session_key=session_key,
+            trace_id=trace_id,
+            message_seq_start=message_seq_start,
+            message_seq_end=message_seq_end,
+            change_summary=change_summary,
+            operator_id=operator_id,
+        )
+    )
     try:
         yield
     finally:
@@ -87,12 +93,37 @@ def document_write_context(
 class DocumentRepository:
     """对 agent.agent_documents 的轻量读写封装层。"""
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, *, redis_client: Any | None = None) -> None:
+        """初始化文档仓储实例，支持可选 Redis 旁路缓存加速高频读。
+
+    入参说明:
+        db: 数据库连接池实例。
+        redis_client: 可选异步 Redis 客户端，用于 USER.md 等低频写高频读文档的 Cache-Aside 缓存。
+
+    生产考量: 实例构建时完成必要成员的引用绑定与初始校验，避免运行时空指针异常。
+        """
         self._db = db
+        self._redis = redis_client
+
+    def set_redis_client(self, redis_client: Any | None) -> None:
+        """动态绑定或替换异步 Redis 客户端，供基础设施装配阶段延迟注入。
+
+    入参说明:
+        redis_client: 异步 Redis 客户端实例，传 None 时自动回退为直连 PostgreSQL。
+        """
+        self._redis = redis_client
 
     async def get(self, tenant_key: str, doc_name: str) -> str | None:
-        """返回文档内容，若文档不存在则返回 None。"""
-        async with self._db.acquire() as conn:
+        """按 Cache-Aside 策略读取文档正文，命中 Redis 时免查 PostgreSQL，未命中回源并回填。"""
+        hit, cached = await get_cached_document(self._redis, tenant_key, doc_name)
+        if hit:
+            return cached
+        ctx = (
+            self._db.acquire_readonly(tenant_key=tenant_key)
+            if hasattr(self._db, "acquire_readonly")
+            else self._db.acquire()
+        )
+        async with ctx as conn:
             row = await conn.fetchrow(
                 """
                 SELECT content_markdown
@@ -106,9 +137,14 @@ class DocumentRepository:
                 tenant_key,
                 doc_name,
             )
-        return row["content_markdown"] if row else None
-    async def get_metadata(self, tenant_key: str, doc_name: str) -> dict[str, Any] | None:
-        """Return lightweight document metadata without loading large content."""
+        content = row["content_markdown"] if row else None
+        await set_cached_document(self._redis, tenant_key, doc_name, content)
+        return content
+
+    async def get_metadata(
+        self, tenant_key: str, doc_name: str
+    ) -> dict[str, Any] | None:
+        """仅返回轻量级文档版本与时间元信息，避免不必要地拉取大字段正文。"""
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -132,6 +168,7 @@ class DocumentRepository:
             "created_at": row["created_at"],
         }
         return _format_datetime_fields(item, ("updated_at", "created_at"))
+
     async def list_versions_by_source_tasks(
         self,
         *,
@@ -139,9 +176,13 @@ class DocumentRepository:
         source_task_ids: list[str] | tuple[str, ...],
         limit: int = 20,
     ) -> list[dict[str, Any]]:
-        """Return document versions produced by known runtime task ids."""
+        """根据已知的运行时任务 ID 列表反查其产出的历史文档版本记录。"""
         tenant_key = str(tenant_key or "").strip()
-        task_ids = [str(task_id or "").strip() for task_id in source_task_ids if str(task_id or "").strip()]
+        task_ids = [
+            str(task_id or "").strip()
+            for task_id in source_task_ids
+            if str(task_id or "").strip()
+        ]
         if not tenant_key or not task_ids:
             return []
         task_ids = task_ids[:50]
@@ -166,6 +207,7 @@ class DocumentRepository:
                 limit,
             )
         return [_format_version_row(dict(row)) for row in rows]
+
     async def list_recent_versions_for_session(
         self,
         *,
@@ -173,7 +215,7 @@ class DocumentRepository:
         session_key: str,
         limit: int = 10,
     ) -> list[dict[str, Any]]:
-        """Return recent document versions associated with one session."""
+        """查询与指定会话近期关联的文档变更版本记录列表。"""
         tenant_key = str(tenant_key or "").strip()
         session_key = str(session_key or "").strip()
         if not tenant_key or not session_key:
@@ -199,6 +241,7 @@ class DocumentRepository:
                 limit,
             )
         return [_format_version_row(dict(row)) for row in rows]
+
     async def set(
         self,
         tenant_key: str,
@@ -214,18 +257,24 @@ class DocumentRepository:
         change_summary: str | None = None,
         operator_id: str | None = None,
     ) -> None:
-        """插入或更新一条文档记录（由后处理写入器调用）。"""
+        """插入或更新一条文档记录(由后处理写入器调用)。"""
         now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
         doc_type = _doc_type(doc_name)
         content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
         ctx = _DOCUMENT_WRITE_CONTEXT.get()
         meta = DocumentWriteContext(
-            change_source=change_source or (ctx.change_source if ctx else None) or "document_repo",
+            change_source=change_source
+            or (ctx.change_source if ctx else None)
+            or "document_repo",
             source_task_id=source_task_id or (ctx.source_task_id if ctx else None),
             session_key=session_key or (ctx.session_key if ctx else None),
             trace_id=trace_id or (ctx.trace_id if ctx else None),
-            message_seq_start=message_seq_start if message_seq_start is not None else (ctx.message_seq_start if ctx else None),
-            message_seq_end=message_seq_end if message_seq_end is not None else (ctx.message_seq_end if ctx else None),
+            message_seq_start=message_seq_start
+            if message_seq_start is not None
+            else (ctx.message_seq_start if ctx else None),
+            message_seq_end=message_seq_end
+            if message_seq_end is not None
+            else (ctx.message_seq_end if ctx else None),
             change_summary=change_summary or (ctx.change_summary if ctx else None),
             operator_id=operator_id or (ctx.operator_id if ctx else None) or "agent",
         )
@@ -238,6 +287,8 @@ class DocumentRepository:
             content_hash=content_hash,
             meta=meta,
         )
+        await invalidate_cached_document(self._redis, tenant_key, doc_name)
+
     async def _pg_set(
         self,
         *,
@@ -269,7 +320,11 @@ class DocumentRepository:
                     """,
                     document_id,
                 )
-                if row and _parse_json(row["metadata_json"]).get("content_hash") == content_hash:
+                if (
+                    row
+                    and _parse_json(row["metadata_json"]).get("content_hash")
+                    == content_hash
+                ):
                     return
                 next_version = int(row["version"] or 0) + 1 if row else 1
                 await conn.execute(
@@ -350,20 +405,14 @@ def _format_version_row(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _document_id(tenant_key: str, doc_type: str, doc_name: str) -> str:
-    return hashlib.sha256(f"{tenant_key}:{doc_type}:{doc_name}".encode("utf-8")).hexdigest()[:32]
+    return hashlib.sha256(f"{tenant_key}:{doc_type}:{doc_name}".encode()).hexdigest()[
+        :32
+    ]
 
 
-def _parse_json(value: Any) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return value
-    try:
-        parsed = json.loads(value or "{}")
-    except (TypeError, json.JSONDecodeError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
-
-
-def _format_datetime_fields(item: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+def _format_datetime_fields(
+    item: dict[str, Any], keys: tuple[str, ...]
+) -> dict[str, Any]:
     for key in keys:
         value = item.get(key)
         if isinstance(value, datetime):

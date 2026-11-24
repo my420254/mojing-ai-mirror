@@ -1,13 +1,14 @@
-"""Skincare cabinet runtime executors."""
+"""护肤柜(SkinVault 调研/匹配)相关运行时异步任务执行器。"""
 
 from __future__ import annotations
 
 import inspect
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 
 
 def make_cabinet_product_research_executor(
@@ -16,7 +17,7 @@ def make_cabinet_product_research_executor(
     skincare_cabinet_service: Any | None = None,
     runtime_task_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """Publish skincare_cabinet.requested to Kafka or execute local fallback."""
+    """向 Kafka 投递 ''skincare_cabinet.requested'' 消息，或在单机模式执行本地回退处理。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         if mq_submitter is not None:
@@ -26,57 +27,93 @@ def make_cabinet_product_research_executor(
                     return await submitted
                 return submitted
             except Exception as exc:
-                logger.warning("executor.skincare_cabinet MQ submit failed: {}, falling back to local", exc)
+                logger.error(
+                    "executor.skincare_cabinet MQ submit failed: task_id={} err={}",
+                    task.task_id,
+                    exc,
+                )
+                return TaskExecutionResult.failed(
+                    "mq_submit_failed",
+                    summary="护肤品调研任务投递队列失败，等待重试。",
+                    details={
+                        "error_code": "MQ_SUBMIT_FAILED",
+                        "retryable": True,
+                        "detail": str(exc),
+                    },
+                )
 
-        logger.info("executor.skincare_cabinet executing local product research fallback")
+        logger.info(
+            "executor.skincare_cabinet executing local product save (MQ disabled)"
+        )
         payload = dict(task.payload or {})
         tenant_key = str(task.tenant_key or payload.get("tenant_key") or "").strip()
         brand = str(payload.get("brand") or "").strip()
-        product_name = str(payload.get("product_name") or "").strip()
+        product_name = str(
+            payload.get("product_name") or payload.get("productName") or ""
+        ).strip()
+        if not brand or not product_name:
+            return TaskExecutionResult.failed(
+                "missing_product_identity",
+                summary="brand and product_name are required for skincare cabinet research",
+            )
 
-        product_id = 0
-        if skincare_cabinet_service is not None and hasattr(skincare_cabinet_service, "save_researched_product"):
-            try:
-                product_id = await skincare_cabinet_service.save_researched_product(
-                    user_id=tenant_key,
-                    brand=brand or "品牌",
-                    product_name=product_name or "护肤品",
-                    category="护肤品",
-                    core_efficacy=["保湿", "舒缓", "水油平衡"],
-                    core_ingredients=["玻尿酸", "积雪草", "维生素B5"],
-                    in_cabinet=int(payload.get("in_cabinet") or 1),
-                )
-            except Exception as exc:
-                logger.warning("executor.skincare_cabinet local save failed: {}", exc)
+        if skincare_cabinet_service is None or not hasattr(
+            skincare_cabinet_service, "save_researched_product"
+        ):
+            return TaskExecutionResult.failed(
+                "cabinet_save_unavailable",
+                summary="护肤柜写入未完成，不要说已经加入护肤柜。",
+            )
+
+        try:
+            product_id = await skincare_cabinet_service.save_researched_product(
+                user_id=tenant_key,
+                brand=brand,
+                product_name=product_name,
+                category=str(payload.get("category") or ""),
+                core_efficacy=payload.get("core_efficacy") or [],
+                core_ingredients=payload.get("core_ingredients") or [],
+                image_url=str(
+                    payload.get("image_url") or payload.get("imageUrl") or ""
+                ),
+            )
+        except Exception as exc:
+            logger.warning("executor.skincare_cabinet local save failed: {}", exc)
+            return TaskExecutionResult.failed(
+                "cabinet_save_failed",
+                summary="护肤柜写入失败，不要说已经加入护肤柜。",
+            )
+        saved_id = str(product_id or "").strip()
+        if saved_id in {"", "0", "None"}:
+            return TaskExecutionResult.failed(
+                "cabinet_save_failed",
+                summary="护肤柜写入失败，不要说已经加入护肤柜。",
+            )
 
         summary = f"{brand} {product_name} 的资料已整理完成，已加入护肤柜。"
         output_patch = {
             "skincareCabinet": {
                 "status": "completed",
-                "business_ref_id": str(product_id),
+                "business_ref_id": saved_id,
                 "product": {
-                    "id": product_id,
+                    "id": saved_id,
                     "brand": brand,
                     "product_name": product_name,
                     "in_cabinet": 1,
                 },
             }
         }
-        if runtime_task_repo is not None:
-            try:
-                await runtime_task_repo.mark_succeeded(
-                    task.task_id,
-                    summary=summary,
-                    business_ref_type="skincare_cabinet_product",
-                    business_ref_id=str(product_id),
-                    output_json=output_patch,
-                )
-            except Exception as exc:
-                logger.warning("executor.skincare_cabinet mark_succeeded failed: {}", exc)
 
         return TaskExecutionResult.succeeded(
             summary=summary,
-            details={"product_id": product_id, "external_job_id": str(product_id), "status": "succeeded"},
+            details={
+                "product_id": saved_id,
+                "external_job_id": saved_id,
+                "business_ref_type": "skincare_cabinet_product",
+                "business_ref_id": saved_id,
+                "output_json": output_patch,
+                "status": "succeeded",
+            },
         )
 
     return execute
@@ -91,22 +128,27 @@ def make_cabinet_product_record_executor(
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = dict(task.payload or {})
         tenant_key = str(task.tenant_key or payload.get("tenant_key") or "").strip()
-        product_id_raw = payload.get("product_id")
-        try:
-            product_id = int(product_id_raw)
-        except Exception:
-            return TaskExecutionResult.failed(
-                "missing product_id",
-                summary="cabinet product record missing product_id",
-            )
-        if product_id <= 0 or not tenant_key:
+        product_id = str(payload.get("product_id") or "").strip()
+        if (
+            not product_id
+            or product_id in {"0", "None"}
+            or (product_id.lstrip("-").isdigit() and int(product_id) <= 0)
+            or not tenant_key
+        ):
             return TaskExecutionResult.failed(
                 "invalid product_id or tenant_key",
                 summary="cabinet product record invalid input",
             )
 
         user_id = tenant_key
-        existing = await cabinet_repo.get(product_id=product_id, user_id=user_id)
+        try:
+            existing = await cabinet_repo.get(product_id=product_id, user_id=user_id)
+        except Exception as exc:
+            return TaskExecutionResult.failed(
+                "skincare cabinet query failed",
+                summary="cabinet product record query failed",
+                details={"product_id": product_id, "reason": type(exc).__name__},
+            )
         if existing is None:
             return TaskExecutionResult.failed(
                 "skincare cabinet product not found",

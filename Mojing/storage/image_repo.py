@@ -8,11 +8,12 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from Mojing.infra.json_utils import parse_json_dict as _parse_json
 from Mojing.storage.database import Database
 
 
 class ImageRepository:
-    """PostgreSQL repository for media assets and image-analysis state."""
+    """媒体上传资产记录与测肤图像分析状态机的 PostgreSQL 仓储。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -23,7 +24,7 @@ class ImageRepository:
         session_key: str,
         image_ref: str,
     ) -> None:
-        """存储一条图片记录（每次上传时调用）。"""
+        """存储一条图片记录(每次上传时调用)。"""
         await self.create_job(
             tenant_key=tenant_key,
             session_key=session_key,
@@ -84,6 +85,7 @@ class ImageRepository:
             "created_at": now,
             "updated_at": now,
         }
+
     async def get_latest(self, tenant_key: str) -> str | None:
         """返回该租户最近一次上传的图片 URL，若无则返回 None。"""
         async with self._db.acquire() as conn:
@@ -101,8 +103,10 @@ class ImageRepository:
             )
         return normalize_image_ref(row["media_url"]) if row else None
 
-    async def get_latest_for_message(self, tenant_key: str, message_id: str) -> str | None:
-        """Return the newest image registered by one user turn."""
+    async def get_latest_for_message(
+        self, tenant_key: str, message_id: str
+    ) -> str | None:
+        """查询单轮用户消息最新上传并登记的一条图像资产记录。"""
         tenant_key = str(tenant_key or "").strip()
         message_id = str(message_id or "").strip()
         if not tenant_key or not message_id:
@@ -124,7 +128,9 @@ class ImageRepository:
             )
         return normalize_image_ref(row["media_url"]) if row else None
 
-    async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str] | None = None) -> str | None:
+    async def get_latest_excluding(
+        self, tenant_key: str, exclude_refs: list[str] | None = None
+    ) -> str | None:
         """返回排除指定图片后的最近上传图片 URL，用于重拍时取原图。"""
         row = await self.get_latest_record_excluding(tenant_key, exclude_refs)
         return str(row["image_ref"]) if row else None
@@ -168,7 +174,9 @@ class ImageRepository:
         exclude_refs: list[str] | None = None,
     ) -> dict[str, Any] | None:
         """返回最近图片记录，可排除本轮用户刚上传的图片。"""
-        return await self._get_latest_record_excluding(tenant_key, exclude_refs=exclude_refs)
+        return await self._get_latest_record_excluding(
+            tenant_key, exclude_refs=exclude_refs
+        )
 
     async def _get_latest_record_excluding(
         self,
@@ -182,7 +190,11 @@ class ImageRepository:
             for ref in (exclude_refs or [])
             if normalize_image_ref(ref)
         }
-        clean_statuses = tuple(str(status or "").strip() for status in statuses if str(status or "").strip())
+        clean_statuses = tuple(
+            str(status or "").strip()
+            for status in statuses
+            if str(status or "").strip()
+        )
 
         limit = 20 if excluded else 1
 
@@ -190,7 +202,9 @@ class ImageRepository:
         status_clause = ""
         if clean_statuses:
             pg_params.append(list(clean_statuses))
-            status_clause = f" AND latest_analysis_status = ANY(${len(pg_params)}::text[])"
+            status_clause = (
+                f" AND latest_analysis_status = ANY(${len(pg_params)}::text[])"
+            )
         pg_params.append(limit)
         async with self._db.acquire() as conn:
             rows = await conn.fetch(
@@ -215,11 +229,14 @@ class ImageRepository:
                 continue
             return record
         return None
+
     async def find_latest_job(self, tenant_key: str) -> dict[str, Any] | None:
         """返回该租户最近一条图片分析 job。"""
         return await self.get_latest_record_excluding(tenant_key)
 
-    async def get_job_by_id(self, tenant_key: str, job_id: str) -> dict[str, Any] | None:
+    async def get_job_by_id(
+        self, tenant_key: str, job_id: str
+    ) -> dict[str, Any] | None:
         """按 job_id 返回该租户的一条图片分析 job。"""
         job_id = str(job_id or "").strip()
         if not job_id:
@@ -241,8 +258,9 @@ class ImageRepository:
                 job_id,
             )
         return _pg_image_job_record(dict(row)) if row else None
-    async def get_latest_time(self, tenant_key: str) -> "datetime | None":
-        """返回该租户最近一次上传图片的时间（UTC），若无则返回 None。"""
+
+    async def get_latest_time(self, tenant_key: str) -> datetime | None:
+        """返回该租户最近一次上传图片的时间(UTC)，若无则返回 None。"""
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -257,6 +275,7 @@ class ImageRepository:
                 tenant_key,
             )
         return _parse_datetime(row["created_at"]) if row else None
+
     async def mark_queued(
         self,
         job_id: str,
@@ -292,34 +311,6 @@ class ImageRepository:
             result_update={"trigger_response": _json_safe(response)},
         )
 
-    async def mark_triggered(
-        self,
-        job_id: str,
-        *,
-        external_job_id: str | None = None,
-        response: Any = None,
-    ) -> None:
-        """兼容旧调用名，实际写入 wait_external。"""
-        await self.mark_wait_external(
-            job_id,
-            external_job_id=external_job_id,
-            response=response,
-        )
-
-    async def mark_profile_available(
-        self,
-        job_id: str,
-        *,
-        profile_id: int | str | None = None,
-        summary: str | None = None,
-    ) -> None:
-        """兼容旧调用名：图片画像结果已落库，即图片分析任务成功。"""
-        await self.mark_succeeded(
-            job_id,
-            profile_id=profile_id,
-            summary=summary,
-        )
-
     async def mark_succeeded(
         self,
         job_id: str,
@@ -335,36 +326,12 @@ class ImageRepository:
             result_update={"profile_id": profile_id},
         )
 
-    async def mark_user_md_synced(
-        self,
-        job_id: str,
-        *,
-        profile_id: int | str | None = None,
-        sync_outcome: str,
-    ) -> None:
-        """兼容旧调用名；USER.md 同步不再写 image job。"""
-        del job_id, profile_id, sync_outcome
-
     async def mark_failed(self, job_id: str, *, error: str) -> None:
         await self._update_job(
             job_id,
             status="failed",
             last_error=str(error or "")[:2000],
             completed_at=_now(),
-        )
-
-    async def mark_profile_available_for_profile(
-        self,
-        tenant_key: str,
-        profile: dict[str, Any],
-        *,
-        summary: str | None = None,
-    ) -> None:
-        """兼容旧调用名：按 profile 反查 image job 并标记图片分析成功。"""
-        await self.mark_succeeded_for_profile(
-            tenant_key,
-            profile,
-            summary=summary,
         )
 
     async def mark_succeeded_for_profile(
@@ -381,16 +348,6 @@ class ImageRepository:
                 profile_id=profile.get("profile_id"),
                 summary=summary,
             )
-
-    async def mark_user_md_synced_for_profile(
-        self,
-        tenant_key: str,
-        profile: dict[str, Any],
-        *,
-        sync_outcome: str,
-    ) -> None:
-        """兼容旧调用名；USER.md 同步不再写 image job。"""
-        del tenant_key, profile, sync_outcome
 
     async def mark_failed_for_profile(
         self,
@@ -434,7 +391,8 @@ class ImageRepository:
                 if row is not None:
                     return _pg_image_job_record(dict(row))
         return None
-    async def backdate_job(self, job_id: str, *, created_at: "datetime") -> None:
+
+    async def backdate_job(self, job_id: str, *, created_at: datetime) -> None:
         """测试回填专用：把 job 的全部时间列整体改写为历史时刻。
 
         /admin/lab 历史照片回填在分析完成后调用，让 probe/snapshot 视图
@@ -455,6 +413,7 @@ class ImageRepository:
                 created_at,
                 job_id,
             )
+
     async def _update_job(
         self,
         job_id: str,
@@ -479,6 +438,7 @@ class ImageRepository:
             started=started_at is not None,
             completed=completed_at is not None,
         )
+
     async def _merged_result_json(
         self,
         job_id: str,
@@ -499,6 +459,7 @@ class ImageRepository:
         current = _parse_json(row["result_json"]) if row else {}
         current.update({k: v for k, v in update.items() if v is not None})
         return current
+
     async def _pg_update_job(
         self,
         job_id: str,
@@ -541,7 +502,7 @@ class ImageRepository:
             await conn.execute(
                 f"""
                 UPDATE agent.agent_media_assets
-                SET {', '.join(assignments)}
+                SET {", ".join(assignments)}
                 WHERE media_id = ${len(params)}
                   AND deleted = false
                 """,
@@ -563,7 +524,11 @@ def normalize_image_ref(image_ref: Any) -> str:
     ref = str(image_ref or "").strip()
     if not ref:
         return ""
-    if (".volces.com/" in ref or ".ivolces.com/" in ref) and "/photos/" in ref and "?" in ref:
+    if (
+        (".volces.com/" in ref or ".ivolces.com/" in ref)
+        and "/photos/" in ref
+        and "?" in ref
+    ):
         return ref.split("?", 1)[0]
     return ref
 
@@ -580,12 +545,14 @@ def _pg_image_job_record(row: dict[str, Any]) -> dict[str, Any]:
         "created_at": _parse_datetime(row.get("created_at")),
         "updated_at": _parse_datetime(row.get("updated_at")),
         "last_error": row.get("last_error"),
-        "completed_at": _parse_datetime(row.get("completed_at")) if row.get("completed_at") else None,
+        "completed_at": _parse_datetime(row.get("completed_at"))
+        if row.get("completed_at")
+        else None,
     }
 
 
 def _profile_job_lookup_candidates(profile: dict[str, Any]) -> list[tuple[str, str]]:
-    """Return ordered WHERE candidates for mapping a skin profile back to an image job."""
+    """生成按优先级排序的 SQL WHERE 过滤条件候选列表，用于将皮肤档案反查映射回对应图像测肤任务。"""
     message_id = str(profile.get("message_id") or "").strip()
     image_ref = normalize_image_ref(profile.get("image_url"))
     analysis_id = str(profile.get("analysis_id") or "").strip()
@@ -613,18 +580,6 @@ def _profile_job_lookup_candidates(profile: dict[str, Any]) -> list[tuple[str, s
 
 def _image_id(image_ref: str) -> str:
     return hashlib.sha256(image_ref.encode("utf-8")).hexdigest()
-
-
-def _parse_json(raw: Any) -> dict[str, Any]:
-    if raw is None:
-        return {}
-    if isinstance(raw, dict):
-        return raw
-    try:
-        parsed = json.loads(raw)
-    except (TypeError, json.JSONDecodeError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
 
 
 def _json_safe(value: Any) -> Any:

@@ -1,17 +1,17 @@
-"""Repository for delayed agent obligations.
+"""延迟满足的 Agent 承诺/义务(Obligation)存储仓储。
 
-An obligation is not a runtime task. It is a durable promise/request that can
-be dispatched into a runtime task after its dependency becomes true.
+义务不同于立即可执行的 ''RuntimeTask''；它代表“当前置依赖条件成立后即可自动派发为
+RuntimeTask”的持久化待办承诺或延续请求。
 """
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 from typing import Any
 
+from Mojing.infra.json_utils import json_or_none as _json_or_none, parse_json_safe
 from Mojing.storage.database import Database
-
 
 _PG_SELECT_COLUMNS = """
     obligation_id, COALESCE(tenant_key, user_id) AS tenant_key, session_id AS session_key,
@@ -21,7 +21,7 @@ _PG_SELECT_COLUMNS = """
 
 
 class ObligationRepository:
-    """PostgreSQL repository for delayed agent obligations."""
+    """用于持久化管理延迟派发 Agent 承诺(Obligations)的 PostgreSQL 仓储。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -67,6 +67,7 @@ class ObligationRepository:
                 dedupe_key,
             )
         return await self.get(obligation_id)
+
     async def get(self, obligation_id: str) -> dict[str, Any] | None:
         obligation_id = str(obligation_id or "").strip()
         if not obligation_id:
@@ -81,6 +82,7 @@ class ObligationRepository:
             """,
             obligation_id,
         )
+
     async def get_by_dedupe_key(
         self,
         *,
@@ -103,6 +105,7 @@ class ObligationRepository:
             tenant_key,
             dedupe_key,
         )
+
     async def list_pending_for_dependency(
         self,
         *,
@@ -136,6 +139,7 @@ class ObligationRepository:
             """,
             *params,
         )
+
     async def find_pending_action(
         self,
         *,
@@ -172,6 +176,7 @@ class ObligationRepository:
             """,
             *params,
         )
+
     async def mark_dispatched_if_pending(
         self,
         *,
@@ -197,6 +202,7 @@ class ObligationRepository:
                 obligation_id,
             )
         return _updated_count(status) > 0
+
     async def revert_dispatched_to_pending(
         self,
         *,
@@ -223,6 +229,7 @@ class ObligationRepository:
                 dispatched_task_id,
             )
         return _updated_count(status) > 0
+
     async def cancel_pending(
         self,
         *,
@@ -254,6 +261,7 @@ class ObligationRepository:
                 *params,
             )
         return _updated_count(status)
+
     async def cancel_pending_obligation(self, *, obligation_id: str) -> bool:
         obligation_id = str(obligation_id or "").strip()
         if not obligation_id:
@@ -271,6 +279,7 @@ class ObligationRepository:
                 obligation_id,
             )
         return _updated_count(status) > 0
+
     async def list_recent(
         self,
         *,
@@ -294,11 +303,16 @@ class ObligationRepository:
             """,
             *pg_params,
         )
-    async def _pg_fetch_one(self, sql_template: str, *params: Any) -> dict[str, Any] | None:
+
+    async def _pg_fetch_one(
+        self, sql_template: str, *params: Any
+    ) -> dict[str, Any] | None:
         rows = await self._pg_fetch_many(sql_template, *params)
         return rows[0] if rows else None
 
-    async def _pg_fetch_many(self, sql_template: str, *params: Any) -> list[dict[str, Any]]:
+    async def _pg_fetch_many(
+        self, sql_template: str, *params: Any
+    ) -> list[dict[str, Any]]:
         sql = sql_template.format(cols=_PG_SELECT_COLUMNS)
         async with self._db.acquire() as conn:
             rows = await conn.fetch(sql, *params)
@@ -311,25 +325,14 @@ def _dict_from_row(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-def _json_or_none(value: Any) -> str | None:
-    if value is None:
-        return None
-    return json.dumps(value, ensure_ascii=False)
-
-
 def _decode_json(value: Any) -> Any:
-    if isinstance(value, (bytes, bytearray)):
-        value = value.decode("utf-8", errors="replace")
-    if isinstance(value, str):
-        try:
-            return json.loads(value)
-        except Exception:
-            return None
+    if isinstance(value, (bytes, bytearray, str)):
+        return parse_json_safe(value, default=None)
     return value
 
 
 def _pg_obligation_id(tenant_key: str, dedupe_key: str) -> str:
-    return hashlib.sha256(f"{tenant_key}:{dedupe_key}".encode("utf-8")).hexdigest()[:32]
+    return hashlib.sha256(f"{tenant_key}:{dedupe_key}".encode()).hexdigest()[:32]
 
 
 def _updated_count(status: str) -> int:

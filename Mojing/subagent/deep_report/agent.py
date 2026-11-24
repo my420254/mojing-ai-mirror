@@ -5,36 +5,35 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.context.providers import ContextBuildContext, ContextSection
-from simpleclaw.harness.hooks import PostrunHook
-from simpleclaw.subagent.base import SubagentBase
-from simpleclaw.tools.registry import ToolRegistry
-
 from Mojing.agent.shared import (
     MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
     MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
 )
-from Mojing.subagent.catalog import get_subagent_descriptor
-from Mojing.subagent.deep_report.context import (
-    DeepReportHandoffContractAttentionProvider,
-    DeepReportResultContextProvider,
-    deep_report_document_provider,
-)
+from Mojing.context.assembler import ContextBuilder
+from Mojing.context.types import ContextBuildContext, ContextSection
+from Mojing.harness.hooks import PostrunHook
 from Mojing.skills import get_deep_report_skill_registry
 from Mojing.storage.database import Database
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.memory_repo import AgentMemory
 from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.session_repo import SessionRepository
+from Mojing.subagent.base import SubagentBase
+from Mojing.subagent.catalog import get_subagent_descriptor
+from Mojing.subagent.deep_report.context import (
+    DeepReportHandoffContractAttentionProvider,
+    DeepReportResultContextProvider,
+    deep_report_document_provider,
+)
+from Mojing.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
-    from simpleclaw.llm.base import LLMProvider
-    from simpleclaw.runtime.side_effects import PostTurnEffects
+    from Mojing.llm.base import LLMProvider
+    from Mojing.runtime.side_effects import PostTurnEffects
+    from Mojing.services.deep_research import DeepResearchServiceClient
+    from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.services.skin_processor import SkinProcessorProfileService
-    from Mojing.services.deep_research import DeepResearchServiceClient
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "system.md"
 _DESCRIPTOR = get_subagent_descriptor("deep_report")
@@ -61,16 +60,16 @@ class DeepReportSubagent(SubagentBase):
         self,
         db: Database,
         document_repo: DocumentRepository,
-        llm: "LLMProvider",
-        hook_llm: "LLMProvider",
+        llm: LLMProvider,
+        hook_llm: LLMProvider,
         obligation_repo: ObligationRepository,
         session_repo: SessionRepository,
         llm_cache_repo: object | None = None,
-        runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        image_repo: "ImageRepository | None" = None,
-        skin_profile_repo: "SkinProcessorProfileService | None" = None,
-        deep_research_service: "DeepResearchServiceClient | None" = None,
-        post_turn_effects: "PostTurnEffects | None" = None,
+        runtime_task_repo: RuntimeTaskRepository | None = None,
+        image_repo: ImageRepository | None = None,
+        skin_profile_repo: SkinProcessorProfileService | None = None,
+        deep_research_service: DeepResearchServiceClient | None = None,
+        post_turn_effects: PostTurnEffects | None = None,
     ) -> None:
         self._db = db
         self._document_repo = document_repo
@@ -83,6 +82,7 @@ class DeepReportSubagent(SubagentBase):
         self._skill_registry = get_deep_report_skill_registry()
 
         from Mojing.config import load_compliance, load_workspace_section
+
         self._workspace_soul = load_workspace_section("SOUL.md")
         self._compliance = load_compliance()
 
@@ -172,11 +172,14 @@ class DeepReportSubagent(SubagentBase):
             DeepReportReadiness,
             ImageAnalysisReadiness,
         )
-        from Mojing.harness.tool_gates import DeepReportGate, TurnDuplicateToolCallGate
+        from Mojing.harness.tool_gates import (
+            DeepReportGate,
+            ToolLifecycle,
+            TurnDuplicateToolCallGate,
+        )
         from Mojing.tools.deep_research import DeepResearchTool
         from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
         from Mojing.tools.runtime_status import CheckRuntimeStatusTool
-        from simpleclaw.harness.lifecycle import ToolLifecycle
 
         image_analysis_readiness = ImageAnalysisReadiness(
             image_repo=self._image_repo,
@@ -208,18 +211,24 @@ class DeepReportSubagent(SubagentBase):
             )
         )
         if self._runtime_task_repo is not None:
-            registry.register(CheckRuntimeStatusTool(
-                runtime_task_repo=self._runtime_task_repo,
-                image_repo=self._image_repo,
-                include_deep_report=True,
-                include_skin_diary=False,
-            ))
+            registry.register(
+                CheckRuntimeStatusTool(
+                    runtime_task_repo=self._runtime_task_repo,
+                    image_repo=self._image_repo,
+                    include_deep_report=True,
+                    include_skin_diary=False,
+                )
+            )
         if self._image_repo is not None:
-            registry.register(RetrieveEvidenceTool(
-                llm=self._llm,
-                memory=AgentMemory(db=self._db, tenant_key=tenant_key, source="deep_report"),
-                image_repo=self._image_repo,
-            ))
+            registry.register(
+                RetrieveEvidenceTool(
+                    llm=self._llm,
+                    memory=AgentMemory(
+                        db=self._db, tenant_key=tenant_key, source="deep_report"
+                    ),
+                    image_repo=self._image_repo,
+                )
+            )
         return registry
 
     def make_postprocess_hook(self) -> PostrunHook:
@@ -228,5 +237,5 @@ class DeepReportSubagent(SubagentBase):
     def make_cold_path_hook(self) -> PostrunHook:
         return self._cold_path_hook
 
-    def make_post_turn_effects(self) -> "PostTurnEffects | None":
+    def make_post_turn_effects(self) -> PostTurnEffects | None:
         return self._post_turn_effects

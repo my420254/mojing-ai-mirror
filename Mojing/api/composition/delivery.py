@@ -1,4 +1,4 @@
-"""Proactive message delivery dependencies."""
+"""主动消息触达(Proactive Delivery)及其网关回调依赖装配。"""
 
 from __future__ import annotations
 
@@ -8,45 +8,45 @@ from typing import Any
 from loguru import logger
 
 from Mojing.config import (
-    make_hotgo_agent_message_base_url,
-    make_hotgo_agent_message_enabled,
-    make_hotgo_agent_message_max_attempts,
-    make_hotgo_agent_message_timeout_s,
-    make_hotgo_agent_projection_token,
+    make_backend_agent_message_base_url,
+    make_backend_agent_message_enabled,
+    make_backend_agent_message_max_attempts,
+    make_backend_agent_message_timeout_s,
+    make_backend_agent_projection_token,
 )
 from Mojing.delivery import ActivationDeliveryService
-from Mojing.delivery.hotgo import HotGoAgentMessageClient
+from Mojing.delivery.backend import BackendAgentMessageClient
 
 
 @dataclass(slots=True)
 class DeliveryBundle:
     activation_service: ActivationDeliveryService
-    hotgo_client: HotGoAgentMessageClient
+    backend_client: BackendAgentMessageClient
     projection_enabled: bool
 
 
 async def build_delivery(*, session_repo: Any) -> DeliveryBundle:
-    hotgo_client = HotGoAgentMessageClient(
-        base_url=make_hotgo_agent_message_base_url(),
-        token=make_hotgo_agent_projection_token(),
-        timeout_s=make_hotgo_agent_message_timeout_s(),
+    backend_client = BackendAgentMessageClient(
+        base_url=make_backend_agent_message_base_url(),
+        token=make_backend_agent_projection_token(),
+        timeout_s=make_backend_agent_message_timeout_s(),
     )
-    requested = make_hotgo_agent_message_enabled()
-    projection_enabled = requested and hotgo_client.enabled
+    requested = make_backend_agent_message_enabled()
+    projection_enabled = requested and backend_client.enabled
     if requested and not projection_enabled:
         logger.warning(
-            "HotGo proactive message projection requested but URL/token configuration is incomplete"
+            "Backend proactive message projection requested but URL/token configuration is incomplete"
         )
 
     activation_service = ActivationDeliveryService(
         session_repo=session_repo,
-        hotgo_client=hotgo_client,
+        backend_client=backend_client,
         projection_enabled=projection_enabled,
-        max_attempts=make_hotgo_agent_message_max_attempts(),
+        max_attempts=make_backend_agent_message_max_attempts(),
     )
     return DeliveryBundle(
         activation_service=activation_service,
-        hotgo_client=hotgo_client,
+        backend_client=backend_client,
         projection_enabled=projection_enabled,
     )
 

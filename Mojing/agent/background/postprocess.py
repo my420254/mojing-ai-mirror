@@ -3,9 +3,8 @@
 每轮用户对话结束后，该 Hook 将：
   1. 从数据库获取该租户当前的 USER.md / SOUL.md
   2. 构建一个包含本轮对话摘要及当前文档状态的提示词
-  3. 运行一个小型 ReactLoop（最多 3 次迭代），搭载局部文档 patch 工具
-  4. LLM 判断本轮是否产生了值得归档的稳定信息，最多调用一次 patch 工具，
-     然后回复 "done."
+  3. 运行一个小型 ReactLoop(最多 3 次迭代)，搭载局部文档 patch 工具
+  4. LLM 判断本轮是否产生了值得归档的稳定信息，最多调用一次 patch 工具，然后回复 "done."
 
 该 Hook 采用触发即忘模式——所有异常均被捕获并记录日志。
 """
@@ -18,20 +17,18 @@ from pathlib import Path
 
 from loguru import logger
 
-from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.core.events import ErrorEvent
-from simpleclaw.core.loop import ReactLoop
-from simpleclaw.harness.hooks import PostrunHook, TurnContext
-from simpleclaw.llm.base import LLMProvider
-from simpleclaw.runtime.task_protocol import TaskExecutionResult
-from simpleclaw.tools.base import Tool, ToolResult
-from simpleclaw.tools.registry import ToolRegistry
-
 from Mojing.agent.shared import (
     MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
     MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
 )
+from Mojing.context.assembler import ContextBuilder
+from Mojing.harness.hooks import PostrunHook, TurnContext
+from Mojing.llm.base import LLMProvider
+from Mojing.runtime.session_loop import MojingSessionLoop as ReactLoop
+from Mojing.runtime.task_protocol import TaskExecutionResult
 from Mojing.storage.document_repo import DocumentRepository
+from Mojing.tools.base import Tool, ToolResult
+from Mojing.tools.registry import ToolRegistry
 
 _MOJING_ROOT = Path(__file__).parents[2]
 _POSTPROCESS_PROMPT_PATH = _MOJING_ROOT / "workspace" / "postprocess.md"
@@ -102,12 +99,23 @@ class _UpdateUserSectionTool(_TrackedDocumentTool):
 
     async def execute(self, *, section: str, content: str) -> ToolResult:
         if section not in _USER_SECTION_KEYS:
-            return ToolResult(content=f"Error: section must be one of {list(_USER_SECTION_KEYS)}", ok=False)
+            return ToolResult(
+                content=f"Error: section must be one of {list(_USER_SECTION_KEYS)}",
+                ok=False,
+            )
         if _contains_markdown_heading(content):
-            return ToolResult(content="Error: content must be a section body without #/## headings.", ok=False)
+            return ToolResult(
+                content="Error: content must be a section body without #/## headings.",
+                ok=False,
+            )
         if _contains_managed_profile_content(content):
             return ToolResult(
                 content="Error: USER.md section content must not include Learned Skin Profile fields.",
+                ok=False,
+            )
+        if _contains_raw_gps_coordinates(content):
+            return ToolResult(
+                content="Error: USER.md must not store raw GPS coordinates or temporary weather query locations.",
                 ok=False,
             )
 
@@ -153,7 +161,9 @@ class _AppendSoulNoteTool(_TrackedDocumentTool):
 
 class _RemoveSoulNoteTool(_TrackedDocumentTool):
     name = "remove_soul_note"
-    description = "Remove one obsolete communication preference or red-line/refusal from SOUL.md."
+    description = (
+        "Remove one obsolete communication preference or red-line/refusal from SOUL.md."
+    )
     parameters = {
         "type": "object",
         "properties": {
@@ -250,6 +260,15 @@ def _contains_markdown_heading(content: str) -> bool:
     return re.search(r"(?m)^#{1,2}\s+", content) is not None
 
 
+_RAW_GPS_COORDINATE_RE = re.compile(
+    r"(?<!\d)-?\d{1,2}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}(?!\d)"
+)
+
+
+def _contains_raw_gps_coordinates(content: str) -> bool:
+    return bool(_RAW_GPS_COORDINATE_RE.search(str(content or "")))
+
+
 def _contains_managed_profile_content(content: str) -> bool:
     if "Learned Skin Profile" in content:
         return True
@@ -293,7 +312,10 @@ def remove_markdown_item(content: str, item: str) -> str:
     kept: list[str] = []
     changed = False
     for line in content.strip().splitlines():
-        if line.strip().startswith("- ") and _normalize_markdown_item(line) == normalized:
+        if (
+            line.strip().startswith("- ")
+            and _normalize_markdown_item(line) == normalized
+        ):
             changed = True
             continue
         kept.append(line)
@@ -326,9 +348,9 @@ def _render_input(
     recent_qa: list[dict] | None = None,
     postprocess_hints: list[dict] | None = None,
 ) -> str:
-    """构造 user message：只含有界动态数据（本轮、最近 QA、当前租户文档）。
+    """构造 user message：只含有界动态数据(本轮、最近 QA、当前租户文档)。
 
-    USER.md 格式模板已合并进 system prompt（稳定不变，享 prefix cache），
+    USER.md 格式模板已合并进 system prompt(稳定不变，享 prefix cache)，
     不在这里重复。
     """
     first_token_reply = str(first_token_reply or "").strip()
@@ -385,7 +407,7 @@ def _render_input(
 
 
 def _build_system_prompt(postprocess_prompt: str, user_md_template: str) -> str:
-    """合并 postprocess.md + USER.md 格式模板为 system prompt（稳定，进 prefix cache）。"""
+    """合并 postprocess.md + USER.md 格式模板为 system prompt(稳定，进 prefix cache)。"""
     return f"{postprocess_prompt}{_SEP}## USER.md 格式模板\n\n{user_md_template}"
 
 
@@ -395,7 +417,7 @@ class PostprocessHook(PostrunHook):
     def __init__(self, llm: LLMProvider, document_repo: DocumentRepository) -> None:
         self._llm = llm
         self._doc_repo = document_repo
-        # 系统提示 = postprocess.md 规则 + USER.md 格式骨架（都稳定不变）
+        # 系统提示 = postprocess.md 规则 + USER.md 格式骨架(都稳定不变)
         # → 整体进 prefix cache，每轮 LLM 调用都能复用，省 prefill
         self._system_prompt = _build_system_prompt(
             _load_postprocess_prompt(),
@@ -408,7 +430,9 @@ class PostprocessHook(PostrunHook):
         except Exception as exc:
             logger.warning(
                 "postprocess 执行失败 tenant={} session={}：{}",
-                ctx.tenant_key, ctx.session_key, exc,
+                ctx.tenant_key,
+                ctx.session_key,
+                exc,
             )
             return TaskExecutionResult.failed(
                 f"postprocess failed: {exc}",
@@ -416,7 +440,7 @@ class PostprocessHook(PostrunHook):
             )
 
     async def _run(self, ctx: TurnContext) -> TaskExecutionResult:
-        # 获取该租户当前的动态文档（可能为空，新用户首次写入）
+        # 获取该租户当前的动态文档(可能为空，新用户首次写入)
         user_md = await self._doc_repo.get(ctx.tenant_key, "USER.md")
         soul_md = await self._doc_repo.get(ctx.tenant_key, "SOUL.md")
 
@@ -456,10 +480,10 @@ class PostprocessHook(PostrunHook):
         )
 
         error_message: str | None = None
-        # 消费循环事件——仅关注副作用（文档写入）
+        # 消费循环事件——仅关注副作用(文档写入)
         async for event in loop.run(input_text):
-            if isinstance(event, ErrorEvent):
-                error_message = event.message
+            if getattr(event, "type", None) == "error":
+                error_message = getattr(event, "message", "")
 
         if error_message:
             return TaskExecutionResult.failed(
@@ -469,7 +493,8 @@ class PostprocessHook(PostrunHook):
 
         logger.debug(
             "postprocess 完成 tenant={} session={}",
-            ctx.tenant_key, ctx.session_key,
+            ctx.tenant_key,
+            ctx.session_key,
         )
         if changed_docs:
             return TaskExecutionResult.succeeded(

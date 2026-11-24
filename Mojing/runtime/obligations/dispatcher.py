@@ -1,4 +1,4 @@
-"""Dispatch pending obligations whose dependencies became true."""
+"""扫描并派发前置依赖条件已成立的待执行承诺(Pending Obligations)。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from loguru import logger
 from Mojing.runtime.obligations.actions import build_obligation_runtime_task
 
 if TYPE_CHECKING:
-    from simpleclaw.runtime.services import RuntimeServices
+    from Mojing.runtime.services import RuntimeServices
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.obligation_repo import ObligationRepository
 
@@ -28,7 +28,7 @@ async def dispatch_obligations_for_dependency(
     document_repo: "DocumentRepository | None" = None,
     skin_profile_context: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Dispatch pending obligations whose dependency has just become true."""
+    """触发派发所有因其依赖任务/条件刚变为成立而就绪的待办承诺。"""
     tenant_key = str(tenant_key or "").strip()
     dependency_type = str(dependency_type or "").strip()
     if obligation_repo is None or runtime is None or not tenant_key or not dependency_type:

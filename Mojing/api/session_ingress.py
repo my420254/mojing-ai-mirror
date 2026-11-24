@@ -11,18 +11,18 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
 from Mojing.api.bargein_filter import BargeInDecision, CascadeBargeInEngine
 from Mojing.api.request_link import RequestLink
+from Mojing.context.types import AttentionPacket
 from Mojing.delivery.cards import normalize_card
-from simpleclaw.context import AttentionPacket
-from simpleclaw.core.messages import AssistantMessage
-from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
-from simpleclaw.runtime import (
+from Mojing.llm.messages import AssistantMessage
+from Mojing.runtime import (
     InMemorySessionIngressStore,
     SessionIngressDispatchResult,
     SessionIngressItem,
@@ -43,7 +43,7 @@ AttentionPacketsCallback = Callable[[list[AttentionPacket]], None]
 
 @dataclass(slots=True)
 class UserTurnExecutionContext:
-    """HTTP request-local turn execution context."""
+    """HTTP 请求作用域内的单回合执行上下文。"""
 
     ingress_id: str
     session_key: str
@@ -79,7 +79,7 @@ class UserTurnExecutionContext:
 
 @dataclass(slots=True)
 class SystemActivationExecutionContext:
-    """Background activation context for proactive main-session reminders."""
+    """用于主会话主动提醒触达的后台唤醒执行上下文。"""
 
     ingress_id: str
     session_key: str
@@ -96,20 +96,22 @@ TurnRunner = Callable[[UserTurnExecutionContext], Awaitable[None]]
 
 
 class MainSessionIngressCoordinator:
-    """Bridge between SimpleClaw session ingress scheduler and Mojing turn runner."""
+    """连接 SimpleClaw 会话并发准入调度器与 Mojing 轮次执行器的桥接适配器。"""
 
     def __init__(
         self,
         run_turn: TurnRunner,
         *,
-        sessions: "SessionStore | None" = None,
-        completion_event_repo: "CompletionEventRepository | None" = None,
+        sessions: SessionStore | None = None,
+        completion_event_repo: CompletionEventRepository | None = None,
         dream_wakeup: Any | None = None,
         activation_delivery: Any | None = None,
     ) -> None:
         self._store = InMemorySessionIngressStore()
         self._queue = SessionIngressQueue(self._store)
-        self._contexts: dict[str, UserTurnExecutionContext | SystemActivationExecutionContext] = {}
+        self._contexts: dict[
+            str, UserTurnExecutionContext | SystemActivationExecutionContext
+        ] = {}
         self._contexts_lock = asyncio.Lock()
         self._scheduler = SessionTurnScheduler(
             self._queue,
@@ -283,19 +285,21 @@ class MainSessionIngressCoordinator:
     ) -> str:
         payload = dict(payload_json or {})
         effective_source_id = str(source_id or task_id or "").strip()
-        payload.update({
-            "activation_kind": activation_kind,
-            "task_id": task_id,
-            "summary": summary,
-            "reminder_text": reminder_text,
-            "source_type": source_type,
-            "source_id": effective_source_id,
-            "source_session_key": source_session_key,
-            "target_session_key": session_key,
-            "business_ref_type": business_ref_type,
-            "business_ref_id": business_ref_id,
-            "dedupe_key": dedupe_key,
-        })
+        payload.update(
+            {
+                "activation_kind": activation_kind,
+                "task_id": task_id,
+                "summary": summary,
+                "reminder_text": reminder_text,
+                "source_type": source_type,
+                "source_id": effective_source_id,
+                "source_session_key": source_session_key,
+                "target_session_key": session_key,
+                "business_ref_type": business_ref_type,
+                "business_ref_id": business_ref_id,
+                "dedupe_key": dedupe_key,
+            }
+        )
         item = SessionIngressItem.system_activation(
             session_key=session_key,
             tenant_key=tenant_key,
@@ -310,7 +314,7 @@ class MainSessionIngressCoordinator:
         )
         stored = await self._queue.enqueue(item)
         if persist_completion_event and self._completion_event_repo is not None:
-            from simpleclaw.runtime import SystemActivationRequest
+            from Mojing.runtime import SystemActivationRequest
 
             await self._completion_event_repo.upsert_from_activation(
                 SystemActivationRequest(
@@ -411,7 +415,9 @@ class MainSessionIngressCoordinator:
             if item.status == "dispatching":
                 await self.cancel(item.ingress_id, close_stream=True)
 
-    async def _close_user_context(self, ingress_id: str, *, emit_done: bool = False) -> None:
+    async def _close_user_context(
+        self, ingress_id: str, *, emit_done: bool = False
+    ) -> None:
         async with self._contexts_lock:
             ctx = self._contexts.pop(ingress_id, None)
         if ctx is None:
@@ -457,7 +463,9 @@ class MainSessionIngressCoordinator:
         except Exception as exc:
             if isinstance(ctx, UserTurnExecutionContext):
                 try:
-                    await ctx.queue.put(ctx.on_error(str(exc) or exc.__class__.__name__))
+                    await ctx.queue.put(
+                        ctx.on_error(str(exc) or exc.__class__.__name__)
+                    )
                     await ctx.queue.put(None)
                 except Exception:
                     logger.exception(
@@ -479,9 +487,13 @@ class MainSessionIngressCoordinator:
         del status
         await self._cleanup_context(item.ingress_id)
 
-    async def _run_system_activation(self, ctx: SystemActivationExecutionContext) -> None:
+    async def _run_system_activation(
+        self, ctx: SystemActivationExecutionContext
+    ) -> None:
         if self._sessions is None:
-            raise RuntimeError("system activation runtime dependencies are not configured")
+            raise RuntimeError(
+                "system activation runtime dependencies are not configured"
+            )
 
         projection_args: dict[str, Any] | None = None
         session_lock = self._sessions.get_lock(ctx.session_key)
@@ -513,7 +525,9 @@ class MainSessionIngressCoordinator:
                         "task_id": str(ctx.payload_json.get("task_id") or ""),
                         "source_type": source_type,
                         "source_id": source_id,
-                        "source_session_key": str(ctx.payload_json.get("source_session_key") or ""),
+                        "source_session_key": str(
+                            ctx.payload_json.get("source_session_key") or ""
+                        ),
                     },
                 )
             ]
@@ -549,7 +563,9 @@ class MainSessionIngressCoordinator:
                 ingress_id=ctx.ingress_id,
             )
             if bool(persisted.get("created")):
-                loop.messages.append(AssistantMessage(str(persisted.get("content") or reply_text)))
+                loop.messages.append(
+                    AssistantMessage(str(persisted.get("content") or reply_text))
+                )
             projection_args = {
                 "tenant_key": ctx.tenant_key,
                 "internal_session_key": ctx.session_key,
@@ -572,7 +588,7 @@ class MainSessionIngressCoordinator:
         source_type: str,
         source_id: str,
     ) -> str:
-        """Generate a read-only proactive notification without exposing tools."""
+        """在不暴露任何外部业务工具的前提下，生成只读主动提醒文本。"""
         context_metadata = {
             "tenant_key": ctx.tenant_key,
             "session_key": ctx.session_key,
@@ -597,17 +613,24 @@ class MainSessionIngressCoordinator:
 
         text_parts: list[str] = []
         try:
-            async for chunk in loop.llm.stream_with_retry(messages, tools=None):
-                if isinstance(chunk, TextChunk):
-                    text_parts.append(chunk.token)
-                elif isinstance(chunk, ToolCallChunk):
-                    logger.warning(
-                        "system activation ignored tool call: tenant={} session={} kind={} tool={}",
-                        ctx.tenant_key,
-                        ctx.session_key,
-                        ctx.activation_kind,
-                        chunk.name,
-                    )
+            stream = (
+                loop.llm.astream(messages)
+                if hasattr(loop.llm, "astream")
+                else loop.llm.stream_with_retry(messages, tools=None)
+            )
+            async for chunk in stream:
+                tok = getattr(chunk, "content", None) or getattr(chunk, "delta", None)
+                if tok:
+                    text_parts.append(str(tok))
+                elif getattr(chunk, "tool_calls", None):
+                    for tc in chunk.tool_calls:
+                        logger.warning(
+                            "system activation ignored tool call: tenant={} session={} kind={} tool={}",
+                            ctx.tenant_key,
+                            ctx.session_key,
+                            ctx.activation_kind,
+                            tc.get("name", ""),
+                        )
             reply_text = "".join(text_parts).strip()
             return reply_text
         except Exception as exc:
@@ -640,7 +663,9 @@ class MainSessionIngressCoordinator:
                         exc,
                     )
         except Exception as exc:
-            logger.exception("session ingress drain failed: session={} err={}", session_key, exc)
+            logger.exception(
+                "session ingress drain failed: session={} err={}", session_key, exc
+            )
             await self._store.mark_failed(
                 ingress_id,
                 str(exc) or exc.__class__.__name__,
@@ -674,8 +699,8 @@ def _payload_arrival_seq(item: SessionIngressItem) -> int | None:
 
 
 def _signal_stream_end(queue: asyncio.Queue[str | None]) -> None:
-    # Once a turn is superseded, none of its already-buffered text may leak
-    # after the interrupt. Drop the old buffer and make EOF the next item.
+    # 一旦当前回合被新请求抢占打断(superseded)，已缓冲的旧文本绝不能继续泄漏；
+    # 立即清空旧缓冲并强制将 EOF 哨兵作为队列中的下一个元素。
     while True:
         try:
             queue.get_nowait()
@@ -684,8 +709,7 @@ def _signal_stream_end(queue: asyncio.Queue[str | None]) -> None:
     try:
         queue.put_nowait(None)
     except asyncio.QueueFull:
-        # The queue was empty immediately above; this only protects against a
-        # concurrent producer winning the race. Drop that stale item as well.
+        # 上方刚刚确认队列已空，此处再次 Drain 仅用于兜底防范并发生产者竞态写入的残留分片。
         try:
             queue.get_nowait()
             queue.put_nowait(None)

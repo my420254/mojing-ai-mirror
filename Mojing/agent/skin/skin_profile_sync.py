@@ -11,9 +11,10 @@ from typing import Any
 
 from loguru import logger
 
+from Mojing.infra.json_utils import parse_json_safe
+from Mojing.services.skin_processor import SkinProcessorProfileService
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
-from Mojing.services.skin_processor import SkinProcessorProfileService
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 from Mojing.utils.skin_signals import (
     severity_rank,
@@ -22,7 +23,6 @@ from Mojing.utils.skin_signals import (
     signal_location_text,
     signal_severity,
 )
-
 
 _SKIN_SECTION_HEADING = "## Learned Skin Profile"
 _BLOCK_NAME = "Learned Skin Profile"
@@ -41,16 +41,22 @@ class SyncOutcome(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class SyncResult:
+    """业务上下文与交互状态传递载体。
+
+    数据规范: 统一跨层通信数据结构，明确字段边界与默认值，便于序列化与全链路排查追踪。
+    """
     outcome: SyncOutcome
     profile_id: int | str | None = None
     detail: str = ""
     profile: dict[str, Any] | None = None
 
 
-def extract_skin_summary(row: dict[str, Any], *, parse_json: Any = None) -> dict[str, str]:
+def extract_skin_summary(
+    row: dict[str, Any], *, parse_json: Any = None
+) -> dict[str, str]:
     """从外部皮肤画像结果提取 USER.md 需要的扁平摘要。"""
     if parse_json is None:
-        parse_json = _parse_json_field
+        parse_json = parse_json_safe
 
     attr = parse_json(row.get("skin_attribute_json")) or {}
     signals = parse_json(row.get("signals_json")) or []
@@ -63,7 +69,9 @@ def extract_skin_summary(row: dict[str, Any], *, parse_json: Any = None) -> dict
     skin_concern = _aggregate_signal_codes(signals)
     concern_distribution = _aggregate_signal_distribution(signals)
     overall_state = str(row.get("overall_state") or "")
-    skin_advantages = "、".join(advantages) if isinstance(advantages, list) else str(advantages)
+    skin_advantages = (
+        "、".join(advantages) if isinstance(advantages, list) else str(advantages)
+    )
     care_focus = _aggregate_care_suggestions(signals)
     status_dimensions = _aggregate_radar_dimensions(radar_dimensions)
     seeded_at = _format_date(row.get("created_at"))
@@ -154,7 +162,9 @@ class SkinProfileSyncer:
         # image job 状态只表达图片分析本身；USER.md 同步由 skin_profile_sync task 表达。
         del image_repo
 
-    async def sync(self, tenant_key: str, *, lookup: dict[str, Any] | None = None) -> SyncResult:
+    async def sync(
+        self, tenant_key: str, *, lookup: dict[str, Any] | None = None
+    ) -> SyncResult:
         row = await self._find_pending_profile(tenant_key, lookup=lookup)
         if row is None:
             return SyncResult(SyncOutcome.NO_PENDING)
@@ -165,10 +175,13 @@ class SkinProfileSyncer:
         except Exception as exc:
             logger.opt(exception=True).warning(
                 "skin_profile_sync failed: tenant={} profile={}",
-                tenant_key, profile_id,
+                tenant_key,
+                profile_id,
             )
             await self._skin_repo.mark_failed(profile_id, error=str(exc))
-            return SyncResult(SyncOutcome.FAILED, profile_id=profile_id, detail=str(exc))
+            return SyncResult(
+                SyncOutcome.FAILED, profile_id=profile_id, detail=str(exc)
+            )
 
     async def _find_pending_profile(
         self,
@@ -230,20 +243,11 @@ class SkinProfileSyncer:
 
         logger.info(
             "skin_profile_sync done: tenant={} profile={} outcome={}",
-            tenant_key, profile_id, outcome.value,
+            tenant_key,
+            profile_id,
+            outcome.value,
         )
         return SyncResult(outcome, profile_id=profile_id, profile=row)
-
-
-def _parse_json_field(raw: Any) -> Any:
-    if raw is None:
-        return None
-    if isinstance(raw, (dict, list)):
-        return raw
-    try:
-        return json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
-        return None
 
 
 def _deep_get(d: dict, *keys: str) -> Any:
@@ -264,7 +268,11 @@ def _aggregate_signal_codes(signals: list[dict]) -> str:
         previous = by_code.get(label, "")
         if not previous or severity_rank(severity) > severity_rank(previous):
             by_code[label] = severity
-    return "、".join(_signal_label(label, severity) for label, severity in by_code.items()) if by_code else ""
+    return (
+        "、".join(_signal_label(label, severity) for label, severity in by_code.items())
+        if by_code
+        else ""
+    )
 
 
 def _aggregate_signal_distribution(signals: list[dict]) -> str:
@@ -280,7 +288,9 @@ def _aggregate_signal_distribution(signals: list[dict]) -> str:
             bucket.append(label)
     if not grouped:
         return ""
-    return "；".join(f"{location}：{'、'.join(codes)}" for location, codes in grouped.items())
+    return "；".join(
+        f"{location}：{'、'.join(codes)}" for location, codes in grouped.items()
+    )
 
 
 def _signal_label(code: str, severity: str) -> str:

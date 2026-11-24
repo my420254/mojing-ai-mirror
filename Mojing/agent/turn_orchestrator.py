@@ -1,0 +1,679 @@
+"""Mojing 三档一次性前置分流路由与 MojingSessionLoop 统一执行中枢。
+
+彻底取消“规则正则快通道 / 小模型失败 / Pro 重试”串行瀑布，采用单次分流直接执行：
+- chat（Mini 档）：0 工具极速寒暄；
+- standard（Lite 档）：承载 80%+ 日常问答、天气/护肤柜/硬件/提醒/记忆等单跳或常规工具流（完整工具 + Prefix Cache）；
+- hard（Pro 档）：媒体图像、卡片回传、系统事件与跨周期深度分析/报告等重推理链路（完整工具 + Prefix Cache）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from loguru import logger
+
+from Mojing.agent.router import (
+    RouteDecision,
+    RouteLane,
+    aclassify_turn_intent_detailed,
+)
+from Mojing.infra.llm_obs import observe_tool, record_turn_span
+from Mojing.llm.messages import (
+    AssistantMessage,
+    AssistantMessageChunk,
+    SystemMessage,
+    UserMessage,
+)
+from Mojing.llm.volcengine_chat_model import VolcengineChatModel, VolcengineConfig
+from Mojing.runtime.session_loop import (
+    DoneEvent,
+    ErrorEvent,
+    TextEvent,
+    ToolResultEvent,
+    build_user_content,
+)
+from Mojing.tools.weather import (
+    reset_turn_authorized_location,
+    set_turn_authorized_location,
+)
+
+_NEGATIVE_OR_CAUTION_RE = re.compile(
+    r"(未|没|没有|没能|未能|暂未|尚未|不能|无法|失败|出错|异常|不要说|别说|切勿|严禁|停止|拦截|驳回|不是)"
+)
+_POSITIVE_CLAIM_PATTERNS = (
+    re.compile(
+        r"(?:已经|已为你|已帮您|已帮你|已成功|正式|完成|成功|刚刚|这就|已).{0,10}(?:生成|入柜|加入|写入|保存|提交|转接|安排|设好|创建|发送|取消|记住|更新)"
+    ),
+    re.compile(
+        r"(?:生成好了|生成完毕|写好了|加入护肤柜|入柜成功|提交成功|转接成功|安排好了|已记住)"
+    ),
+)
+_META_GUIDANCE_SEGMENT_RE = re.compile(
+    r"(?:不要说|别说|严禁|切勿|注意不要|请不要|请勿重复调用|直接根据上一次|工具\s*`[^`]+`\s*已使用相同参数执行过)[^。！？!\n；;]*[。！？!\n；;]?"
+)
+_TOOL_FALLBACK_COPY: dict[str, str] = {
+    "notify_skin_diary_chat": "肌肤日记这次还没有提交或生成成功，请稍后再试。",
+    "generate_skin_diary": "肌肤日记这次还没有生成或保存成功，请稍后再试。",
+    "deep_report_chat": "深度分析报告这次还没有提交成功，请稍后再试。",
+    "deep_research": "深度分析报告这次还没有提交成功，请稍后再试。",
+    "confirm_skincare_cabinet_record": "护肤柜这次还没有写入成功，请稍后再试。",
+    "research_skincare_product": "产品调研这次还没有提交成功，请稍后再试。",
+    "cron_schedule": "定时提醒这次还没有设置成功，请稍后再试。",
+    "cron_add_once": "定时提醒这次还没有设置成功，请稍后再试。",
+    "cron_add_interval": "定时提醒这次还没有设置成功，请稍后再试。",
+    "cron_add_cron": "定时提醒这次还没有设置成功，请稍后再试。",
+    "cron_remove": "定时提醒这次还没有取消成功，请确认任务编号后再试。",
+    "remember": "这条记忆这次还没有写入成功，请稍后再试。",
+}
+_STATUS_QUERY_TOOLS = frozenset({"check_runtime_status"})
+
+
+def parse_tool_outcome(tool_name: str, raw_content: Any) -> dict[str, Any]:
+    """从工具原始返回文本或字典解析结构化执行状态，供终态事实性兜底校验使用。"""
+    name = str(tool_name or "").strip()
+    if isinstance(raw_content, Mapping):
+        parsed = dict(raw_content)
+    else:
+        text = str(raw_content or "").strip()
+        parsed = None
+        if text.startswith("{"):
+            try:
+                obj, _ = json.JSONDecoder().raw_decode(text)
+                if isinstance(obj, Mapping):
+                    parsed = dict(obj)
+            except (TypeError, json.JSONDecodeError):
+                parsed = None
+        if parsed is None:
+            try:
+                obj = json.loads(text) if text else {}
+                parsed = dict(obj) if isinstance(obj, Mapping) else {"raw": text}
+            except (TypeError, json.JSONDecodeError):
+                ok_val = not text.startswith("Error:")
+                parsed = {"ok": ok_val, "raw": text}
+                if not ok_val:
+                    parsed["error"] = text
+    if name and not parsed.get("tool_name"):
+        parsed["tool_name"] = name
+    return parsed
+
+
+def _is_unsuccessful_outcome(outcome: Mapping[str, Any]) -> bool:
+    """判定单次工具结果是否属于失败/未生效。"""
+    if outcome.get("ok") is False:
+        return True
+    tool_name = str(outcome.get("tool_name") or outcome.get("name") or "").strip()
+    if outcome.get("ok") is True and tool_name in _STATUS_QUERY_TOOLS:
+        return False
+    action = str(outcome.get("action") or "").strip().lower()
+    if action in {"blocked", "deferred", "failed", "error", "no_change"}:
+        return True
+    status = str(outcome.get("status") or "").strip().lower()
+    if status in {"failed", "error"}:
+        return True
+    reason = str(outcome.get("reason") or outcome.get("error_code") or "").strip().lower()
+    return reason.endswith(("_failed", "_error"))
+
+
+def _collect_unresolved_failures(
+    tool_outcomes: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """按工具名归并本轮最终未解决的工具失败记录。"""
+    unresolved: list[dict[str, Any]] = []
+    by_tool: dict[str, dict[str, Any] | None] = {}
+    unnamed: list[dict[str, Any]] = []
+    for raw in tool_outcomes:
+        item = dict(raw)
+        name = str(item.get("tool_name") or item.get("name") or "").strip()
+        failed = _is_unsuccessful_outcome(item)
+        if name:
+            by_tool[name] = item if failed else None
+        elif failed:
+            unnamed.append(item)
+    for item in by_tool.values():
+        if item is not None:
+            unresolved.append(item)
+    unresolved.extend(unnamed)
+    return unresolved
+
+
+def _has_positive_completion_claim(text: str) -> bool:
+    """检测回复分句是否包含未经工具支撑的正向完成断言。"""
+    for clause in re.split(r"[。！？!\n；;，,（）()]+", str(text or "")):
+        part = clause.strip()
+        if not part:
+            continue
+        if any(
+            pat.search(part) for pat in _POSITIVE_CLAIM_PATTERNS
+        ) and not _NEGATIVE_OR_CAUTION_RE.search(part):
+            return True
+    return False
+
+
+def _build_safe_failure_copy(outcome: Mapping[str, Any]) -> str:
+    """为工具失败场景构造真实保守的替代说明文案。"""
+    tool_name = str(outcome.get("tool_name") or outcome.get("name") or "").strip()
+    reason = str(outcome.get("reason") or "").strip()
+    if reason in {
+        "duplicate_tool_invocation_in_turn",
+        "turn_max_tool_calls_exceeded",
+        "ping_pong_tool_oscillation",
+    }:
+        return _TOOL_FALLBACK_COPY.get(tool_name, "这次操作还没有执行成功，请稍后再试。")
+    raw_focus = str(outcome.get("message_focus") or "").strip()
+    cleaned = _META_GUIDANCE_SEGMENT_RE.sub("", raw_focus).strip(" ，,；;。")
+    if cleaned and not _has_positive_completion_claim(cleaned):
+        return cleaned if cleaned.endswith(("。", "！", "？")) else f"{cleaned}。"
+    return _TOOL_FALLBACK_COPY.get(tool_name, "这次操作还没有执行成功，请稍后再试。")
+
+
+_DEVICE_CONTROL_CLAIM_RE = re.compile(
+    r"(?:已经|已为你|已帮您|已帮你|已成功|马上帮你|这就帮你).{0,10}(?:调整|调亮|调暗|打开|关闭|切换).{0,10}(?:魔镜|镜子|灯光|光亮|亮度|色温|护肤光)"
+)
+
+
+def verify_turn_factuality(
+    reply_text: str,
+    tool_outcomes: Sequence[Mapping[str, Any]],
+) -> tuple[bool, str | None, dict[str, Any] | None]:
+    """对照本轮工具结构化执行状态校验终态回复，拦截工具失败或未执行设备控制却口头宣称成功的幻觉。"""
+    failures = _collect_unresolved_failures(tool_outcomes)
+    if failures and _has_positive_completion_claim(reply_text):
+        primary = failures[-1]
+        return False, _build_safe_failure_copy(primary), primary
+    has_device_claim = any(
+        _DEVICE_CONTROL_CLAIM_RE.search(part) and not _NEGATIVE_OR_CAUTION_RE.search(part)
+        for part in (p.strip() for p in re.split(r"[。！？!\n；;，,]+", str(reply_text or "")))
+        if part
+    )
+    if has_device_claim:
+        has_device_ok = any(
+            str(o.get("tool_name") or o.get("name") or "") == "device_command"
+            and not _is_unsuccessful_outcome(o)
+            for o in tool_outcomes
+        )
+        if not has_device_ok:
+            return (
+                False,
+                "当前还没有成功向魔镜下发调灯指令，请确认魔镜已绑定并在线后再试。",
+                {"tool_name": "device_command", "reason": "unverified_device_control_claim"},
+            )
+    return True, None, None
+
+
+def _resolve_mini_chat_model(
+    container: Any,
+    *,
+    fallback_chat_model: Any | None = None,
+    max_tokens: int = 96,
+    temperature: float = 0.5,
+) -> Any | None:
+    """按参数规格获取并缓存 Mini 档对话模型实例。"""
+    pool_map = (
+        getattr(container, "_langgraph_mini_chat_models", None)
+        if container is not None
+        else None
+    )
+    key = (max_tokens, temperature)
+    if isinstance(pool_map, dict) and key in pool_map:
+        return pool_map[key]
+    api_key = (
+        os.getenv("VOLCENGINE_FIRST_TOKEN_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_API_KEY", "").strip()
+    )
+    if not api_key:
+        if fallback_chat_model is not None and container is not None:
+            container._langgraph_mini_chat_model = fallback_chat_model
+        return fallback_chat_model
+    mini_model = os.getenv(
+        "VOLCENGINE_MINI_MODEL",
+        os.getenv("VOLCENGINE_FIRST_TOKEN_MODEL", "doubao-seed-2-0-mini-260428"),
+    ).strip()
+    model = VolcengineChatModel(
+        config=VolcengineConfig(
+            model=mini_model,
+            api_key=api_key,
+            api_base=os.getenv(
+                "VOLCENGINE_API_BASE", "https://ark.cn-beijing.volces.com/api/v3"
+            ),
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking=False,
+            prefix_cache=False,
+        )
+    )
+    if container is not None:
+        if not isinstance(pool_map, dict):
+            pool_map = {}
+            container._langgraph_mini_chat_models = pool_map
+        pool_map[key] = model
+        container._langgraph_mini_chat_model = model
+    return model
+
+
+@dataclass(frozen=True, slots=True)
+class PreRouteDecision:
+    """三档路由决策载体。"""
+
+    lane: str
+    source: str = "router"
+    route_detail: RouteDecision | None = None
+
+
+async def route_main_turn(
+    *,
+    message: str,
+    loop: Any,
+    container: Any,
+    tenant_key: str,
+    session_key: str,
+    media: list[str] | None = None,
+    card_id: str | None = None,
+    option_id: str | None = None,
+    forced_lane: RouteLane | str | None = None,
+) -> PreRouteDecision:
+    """三档一次性分流：L0 协议信号 -> L1 本地 ONNX MiniLM -> Mini/Lite/Pro。"""
+    if card_id or option_id:
+        logger.info(
+            "🧭 turn.router session={} tenant={} lane=hard source=l0_card_action",
+            session_key,
+            tenant_key,
+        )
+        return PreRouteDecision(lane=RouteLane.HARD.value, source="l0_card_action")
+
+    if forced_lane is not None:
+        lane_str = (
+            forced_lane.value
+            if isinstance(forced_lane, RouteLane)
+            else str(forced_lane).strip().lower()
+        )
+        if lane_str not in {item.value for item in RouteLane}:
+            lane_str = RouteLane.HARD.value
+        return PreRouteDecision(lane=lane_str, source="forced")
+
+    last_assistant_reply = ""
+    for msg in reversed(getattr(loop, "messages", [])[-6:]):
+        if isinstance(msg, AssistantMessage) and msg.content:
+            last_assistant_reply = str(msg.content)
+            break
+
+    decision = await aclassify_turn_intent_detailed(
+        message,
+        media=media,
+        card_id=card_id,
+        option_id=option_id,
+        last_assistant_reply=last_assistant_reply,
+    )
+    lane_str = decision.lane.value
+    if (
+        lane_str == RouteLane.STANDARD.value
+        and getattr(container, "lite_llm", None) is None
+    ):
+        lane_str = RouteLane.HARD.value
+
+    logger.info(
+        "🧭 turn.router session={} tenant={} lane={} source={} top1={}({:.2f}) margin={:.2f} latency_ms={:.2f}",
+        session_key,
+        tenant_key,
+        lane_str,
+        decision.source,
+        decision.top1_lane,
+        decision.top1_prob,
+        decision.margin,
+        decision.latency_ms,
+    )
+    return PreRouteDecision(
+        lane=lane_str,
+        source=decision.source,
+        route_detail=decision,
+    )
+
+
+async def _run_chat_lane(
+    *,
+    message: str,
+    turn_ctx: dict[str, Any],
+) -> None:
+    """Mini 档：0 工具极速寒暄回复。"""
+    c = turn_ctx["container"]
+    loop = turn_ctx["loop"]
+    media = turn_ctx.get("media")
+    on_lane_token = turn_ctx["on_lane_token"]
+    flush_safety_gate = turn_ctx["flush_safety_gate"]
+    reply_parts: list[str] = turn_ctx["reply_parts"]
+    interrupt_event = turn_ctx.get("interrupt_event")
+
+    mini_llm = _resolve_mini_chat_model(
+        c,
+        fallback_chat_model=getattr(c, "lite_llm", None) or getattr(c, "llm", None),
+        max_tokens=96,
+        temperature=0.5,
+    )
+    if mini_llm is None:
+        raise RuntimeError("Mini chat model is unavailable for chat lane")
+
+    recent = [
+        m
+        for m in getattr(loop, "messages", [])[-4:]
+        if isinstance(m, (UserMessage, AssistantMessage))
+    ]
+    lc_msgs = [
+        SystemMessage(
+            content="你是`魔镜`，一个温暖贴心、真诚自然的AI朋友（面向所有用户，不要使用姐妹/宝子/闺蜜等带性别偏向的称呼）。用1句自然简短的话回应用户的问候或闲聊。"
+        ),
+        *recent,
+        UserMessage(content=message),
+    ]
+    async for chunk in mini_llm.astream(lc_msgs):
+        if interrupt_event is not None and interrupt_event.is_set():
+            raise asyncio.CancelledError
+        if isinstance(chunk, AssistantMessageChunk) and chunk.content:
+            await on_lane_token(str(chunk.content))
+    await flush_safety_gate()
+    final_text = "".join(reply_parts) or "我在呀，有什么想聊的或需要我帮忙的吗？"
+    if not reply_parts:
+        await on_lane_token(final_text)
+        await flush_safety_gate()
+    loop.messages.append(UserMessage(content=build_user_content(message, media)))
+    loop.messages.append(AssistantMessage(content=final_text))
+    turn_ctx["mark_simple_done"](final_text)
+
+
+async def _run_agent_loop(
+    *,
+    message: str,
+    tenant_key: str,
+    session_key: str,
+    turn_ctx: dict[str, Any],
+    llm_override: Any | None = None,
+) -> None:
+    """Lite (`standard`) 与 Pro (`hard`) 共享的 MojingSessionLoop 统一执行通道。"""
+    c = turn_ctx["container"]
+    loop = turn_ctx["loop"]
+    media = turn_ctx.get("media")
+    on_lane_token = turn_ctx["on_lane_token"]
+    flush_safety_gate = turn_ctx["flush_safety_gate"]
+    reply_parts: list[str] = turn_ctx["reply_parts"]
+    tool_result_events: list[dict[str, Any]] = turn_ctx["tool_result_events"]
+    queue = turn_ctx.get("queue")
+    on_card = turn_ctx.get("on_card")
+    extract_card = turn_ctx.get("extract_card")
+    interrupt_event = turn_ctx.get("interrupt_event")
+
+    if getattr(loop, "llm", None) is None:
+        chat_model = (
+            turn_ctx.get("chat_model")
+            or getattr(c, "llm", None)
+            or getattr(c, "chat_model", None)
+        )
+        if chat_model is not None:
+            loop.llm = chat_model
+
+    context_metadata = {
+        "tenant_key": tenant_key,
+        "session_key": session_key,
+        "origin_session_key": turn_ctx.get("origin_session_key") or session_key,
+        "message_id": turn_ctx.get("message_id"),
+        "prompt_surface": turn_ctx.get("prompt_surface") or "app",
+        "device_id": turn_ctx.get("device_id"),
+        "device_code": turn_ctx.get("device_code"),
+        "media": list(media or []),
+        "authorized_location": turn_ctx.get("authorized_location"),
+        "card_id": turn_ctx.get("card_id"),
+        "option_id": turn_ctx.get("option_id"),
+        "side_effect_buffer": turn_ctx.get("side_effect_buffer"),
+        "turn_obs_meta": turn_ctx.get("obs_meta"),
+    }
+
+    turn_outcomes: list[dict[str, Any]] = []
+    buffered_after_failure: list[str] = []
+    has_unresolved_failure = False
+    t_prev_event_ns = time.time_ns()
+    dyn_sections = list(turn_ctx.get("dynamic_context_sections") or ())
+
+    async for ev in loop.run(
+        message,
+        persist_user_input=True,
+        dynamic_context_sections=dyn_sections,
+        media=media,
+        attention_packets=turn_ctx.get("attention_packets"),
+        context_metadata=context_metadata,
+        interrupt_event=interrupt_event,
+        llm=llm_override,
+    ):
+        if isinstance(ev, TextEvent) and ev.token:
+            t_prev_event_ns = time.time_ns()
+            if has_unresolved_failure:
+                buffered_after_failure.append(ev.token)
+            else:
+                await on_lane_token(ev.token)
+        elif isinstance(ev, ToolResultEvent):
+            t_tool_end_ns = time.time_ns()
+            tool_result_events.append(
+                {
+                    "tool_name": ev.tool_name,
+                    "arguments": ev.arguments,
+                    "result": ev.result,
+                    "source": "session_loop",
+                }
+            )
+            outcome = parse_tool_outcome(ev.tool_name, ev.result)
+            from Mojing.infra.pii_redactor import (
+                sanitize_outbound_json_str,
+                sanitize_outbound_text,
+            )
+
+            safe_tool_input: Any = {}
+            if ev.arguments is not None:
+                try:
+                    safe_tool_input = json.loads(
+                        sanitize_outbound_json_str(
+                            json.dumps(ev.arguments, ensure_ascii=False)
+                        )
+                    )
+                except Exception:
+                    safe_tool_input = sanitize_outbound_text(str(ev.arguments))[:500]
+            observe_tool(
+                ev.tool_name,
+                start_time_ns=t_prev_event_ns,
+                end_time_ns=t_tool_end_ns,
+                input_data=safe_tool_input,
+                output_data=sanitize_outbound_text(str(ev.result))[:1000],
+                metadata={
+                    "source": "session_loop",
+                    "status": outcome.get("status"),
+                },
+                failure=(outcome.get("ok") is False or outcome.get("status") == "error"),
+            )
+            t_prev_event_ns = t_tool_end_ns
+            if ev.tool_name in {"search_personal_docs", "search_skincare_knowledge"}:
+                obs_meta = turn_ctx.get("obs_meta")
+                if isinstance(obs_meta, dict) and outcome.get("status") != "error":
+                    obs_meta["rag_tool_hits"] = int(obs_meta.get("rag_tool_hits") or 0) + 1
+            turn_outcomes.append(outcome)
+            has_unresolved_failure = bool(_collect_unresolved_failures(turn_outcomes))
+            buffered_after_failure.clear()
+            if callable(extract_card) and on_card is not None and queue is not None:
+                card_payload = extract_card(ev.result)
+                if card_payload is not None:
+                    await queue.put(on_card(card_payload))
+        elif isinstance(ev, ErrorEvent):
+            obs_meta = turn_ctx.get("obs_meta")
+            if isinstance(obs_meta, dict):
+                obs_meta["factuality_guardrail_passed"] = False
+            err_msg = str(ev.message or "Unknown error")
+            set_err = turn_ctx.get("set_terminal_error_sent")
+            if callable(set_err):
+                set_err(True)
+            log_failed = turn_ctx.get("log_turn_failed")
+            if callable(log_failed):
+                log_failed("TURN_ERROR")
+            on_error = turn_ctx.get("on_error")
+            fmt_err = turn_ctx.get("format_error")
+            if queue is not None and callable(on_error):
+                await queue.put(
+                    on_error(fmt_err(err_msg) if callable(fmt_err) else err_msg)
+                )
+            return
+        elif isinstance(ev, DoneEvent):
+            candidate_text = (
+                "".join(buffered_after_failure)
+                if has_unresolved_failure
+                else ("".join(reply_parts) or str(ev.result or ""))
+            )
+            fact_ok, safe_replacement, failed_outcome = verify_turn_factuality(
+                candidate_text, turn_outcomes
+            )
+            obs_meta = turn_ctx.get("obs_meta")
+            if isinstance(obs_meta, dict):
+                obs_meta["factuality_guardrail_passed"] = bool(fact_ok)
+            if not fact_ok and safe_replacement is not None:
+                logger.warning(
+                    "verify_turn_factuality replaced unverified claim tool={} reason={}",
+                    (failed_outcome or {}).get("tool_name"),
+                    (failed_outcome or {}).get("reason")
+                    or (failed_outcome or {}).get("error_code"),
+                )
+                await on_lane_token(safe_replacement)
+                if loop.messages and isinstance(loop.messages[-1], AssistantMessage):
+                    loop.messages[-1] = AssistantMessage(content=safe_replacement)
+            elif has_unresolved_failure and buffered_after_failure:
+                for piece in buffered_after_failure:
+                    await on_lane_token(piece)
+            await flush_safety_gate()
+            final_text = "".join(reply_parts)
+            turn_ctx["mark_simple_done"](final_text)
+            return
+
+
+def _select_standard_lane_llm(
+    *,
+    message: str,
+    loop: Any,
+    container: Any,
+) -> Any:
+    """在 `standard` 档内按当前会话是否已激活多轮场景 skill 选择执行模型：
+    - 常规 `standard` 回合默认使用预热好 Prefix Cache 的 `mini_llm`；
+    - 若当前会话已通过 `load_skill` 激活多轮场景剧本，则使用 `lite_llm`。
+    """
+    del message
+    lite_llm = getattr(container, "lite_llm", None)
+    mini_llm = getattr(container, "mini_llm", None)
+    pro_llm = getattr(container, "llm", None)
+    if mini_llm is None:
+        return lite_llm or pro_llm
+
+    cb = getattr(loop, "context_builder", None)
+    active_skills = (
+        getattr(cb, "active_skill_names", None)
+        or getattr(cb, "loaded_skill_names", None)
+        or getattr(cb, "_loaded_skills", None)
+    )
+    if active_skills:
+        return lite_llm or mini_llm or pro_llm
+
+    return mini_llm
+
+
+async def run_self_hosted_main_turn(
+    *,
+    message: str,
+    tenant_key: str,
+    session_key: str,
+    turn_ctx: dict[str, Any],
+) -> None:
+    """绑定本轮实时授权位置上下文并执行三档主对话回合。"""
+    loc_token = set_turn_authorized_location(turn_ctx.get("authorized_location"))
+    try:
+        await _execute_self_hosted_main_turn(
+            message=message,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            turn_ctx=turn_ctx,
+        )
+    finally:
+        reset_turn_authorized_location(loc_token)
+
+
+async def _execute_self_hosted_main_turn(
+    *,
+    message: str,
+    tenant_key: str,
+    session_key: str,
+    turn_ctx: dict[str, Any],
+) -> None:
+    """单次三档分流后直接派发至 Mini (`chat`) / Lite (`standard`) / Pro (`hard`)。"""
+    c = turn_ctx["container"]
+    loop = turn_ctx["loop"]
+    media = turn_ctx.get("media")
+
+    t_route_start_ns = time.time_ns()
+    decision = await route_main_turn(
+        message=message,
+        loop=loop,
+        container=c,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        media=media,
+        card_id=turn_ctx.get("card_id"),
+        option_id=turn_ctx.get("option_id"),
+        forced_lane=turn_ctx.get("forced_lane"),
+    )
+    t_route_end_ns = time.time_ns()
+
+    obs_meta = turn_ctx.get("obs_meta")
+    if isinstance(obs_meta, dict):
+        obs_meta["selected_lane"] = decision.lane
+        obs_meta["router_source"] = decision.source
+    record_turn_span(
+        name="intent_router",
+        as_type="chain",
+        start_time_ns=t_route_start_ns,
+        end_time_ns=t_route_end_ns,
+        input_data=message[:300],
+        output_data={"lane": decision.lane, "source": decision.source},
+        metadata={"lane": decision.lane, "source": decision.source},
+    )
+
+    if decision.lane == RouteLane.CHAT.value:
+        await _run_chat_lane(message=message, turn_ctx=turn_ctx)
+        return
+
+    if decision.lane == RouteLane.STANDARD.value:
+        selected_standard_llm = _select_standard_lane_llm(
+            message=message,
+            loop=loop,
+            container=c,
+        )
+        await _run_agent_loop(
+            message=message,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            turn_ctx=turn_ctx,
+            llm_override=selected_standard_llm,
+        )
+        return
+
+    await _run_agent_loop(
+        message=message,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        turn_ctx=turn_ctx,
+        llm_override=getattr(c, "llm", None),
+    )
+
+
+__all__ = [
+    "PreRouteDecision",
+    "parse_tool_outcome",
+    "route_main_turn",
+    "run_self_hosted_main_turn",
+    "verify_turn_factuality",
+]

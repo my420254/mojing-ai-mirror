@@ -1,26 +1,27 @@
-"""Skin profile sync executor and follow-up orchestration."""
+"""皮肤档案异步同步任务执行器与测肤完成后的联动后续编排(如触发日记/档案更新)。"""
 
 from __future__ import annotations
 
-from datetime import datetime
 import uuid
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
-from Mojing.services.skin_profile_context import skin_profile_context_from_profile
 from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, is_valid_journey_stage
 from Mojing.runtime.activations import (
     RuntimeActivationService,
     build_image_analysis_completion_activation,
 )
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.services.skin_profile_context import skin_profile_context_from_profile
 from Mojing.utils.skin_diary_time import SkinDiaryGenerationWindow, to_beijing_time
 
 if TYPE_CHECKING:
-    from simpleclaw.runtime.services import RuntimeServices
+    from Mojing.runtime.services import RuntimeServices
     from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
@@ -29,13 +30,13 @@ if TYPE_CHECKING:
 
 def make_skin_profile_sync_executor(
     *,
-    skin_repo: "SkinProcessorProfileService",
-    document_repo: "DocumentRepository",
-    image_repo: "ImageRepository | None" = None,
-    tenant_state_repo: "TenantStateRepository | None" = None,
+    skin_repo: SkinProcessorProfileService,
+    document_repo: DocumentRepository,
+    image_repo: ImageRepository | None = None,
+    tenant_state_repo: TenantStateRepository | None = None,
     action_usage_repo: Any | None = None,
     runtime_task_repo: Any | None = None,
-    runtime: "RuntimeServices | None" = None,
+    runtime: RuntimeServices | None = None,
     activation_service: RuntimeActivationService | None = None,
     obligation_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
@@ -91,12 +92,18 @@ def make_skin_profile_sync_executor(
             )
         if result.outcome == SyncOutcome.NO_CHANGE:
             details["skin_diary_dispatch"] = await _maybe_enqueue_skin_diary_generation(
-                tenant_key=tenant_key, profile_id=result.profile_id,
+                tenant_key=tenant_key,
+                profile_id=result.profile_id,
                 skin_profile=result.profile,
                 source_task_id=str(task.payload.get("source_task_id") or "").strip(),
-                source_session_key=str(task.payload.get("session_key") or task.session_key or "").strip(),
-                tenant_state_repo=tenant_state_repo, action_usage_repo=action_usage_repo,
-                runtime=runtime, document_repo=document_repo, runtime_task_repo=runtime_task_repo,
+                source_session_key=str(
+                    task.payload.get("session_key") or task.session_key or ""
+                ).strip(),
+                tenant_state_repo=tenant_state_repo,
+                action_usage_repo=action_usage_repo,
+                runtime=runtime,
+                document_repo=document_repo,
+                runtime_task_repo=runtime_task_repo,
             )
             await _finalize_source_image_analysis(
                 runtime_task_repo=runtime_task_repo,
@@ -136,7 +143,9 @@ def make_skin_profile_sync_executor(
                 profile_id=result.profile_id,
                 skin_profile=result.profile,
                 source_task_id=str(task.payload.get("source_task_id") or "").strip(),
-                source_session_key=str(task.payload.get("session_key") or task.session_key or "").strip(),
+                source_session_key=str(
+                    task.payload.get("session_key") or task.session_key or ""
+                ).strip(),
                 tenant_state_repo=tenant_state_repo,
                 action_usage_repo=action_usage_repo,
                 runtime=runtime,
@@ -176,8 +185,8 @@ async def _finalize_source_image_analysis(
     profile_id: int | None = None,
     outcome: str = "",
     obligation_repo: Any | None = None,
-    runtime: "RuntimeServices | None" = None,
-    document_repo: "DocumentRepository | None" = None,
+    runtime: RuntimeServices | None = None,
+    document_repo: DocumentRepository | None = None,
     skin_profile: dict[str, Any] | None = None,
 ) -> None:
     if runtime_task_repo is None:
@@ -220,8 +229,8 @@ async def _notify_image_analysis_succeeded(
     source_task_id: str,
     profile_id: int | None = None,
     obligation_repo: Any | None = None,
-    runtime: "RuntimeServices | None" = None,
-    document_repo: "DocumentRepository | None" = None,
+    runtime: RuntimeServices | None = None,
+    document_repo: DocumentRepository | None = None,
     skin_profile: dict[str, Any] | None = None,
 ) -> None:
     tenant_key = str(task.payload.get("tenant_key") or task.tenant_key or "").strip()
@@ -237,7 +246,9 @@ async def _notify_image_analysis_succeeded(
                 runtime=runtime,
                 tenant_key=tenant_key,
                 dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
-                source_session_key=str(task.payload.get("session_key") or task.session_key or ""),
+                source_session_key=str(
+                    task.payload.get("session_key") or task.session_key or ""
+                ),
                 profile_id=profile_id,
                 source_task_id=source_task_id,
                 document_repo=document_repo,
@@ -256,7 +267,9 @@ async def _notify_image_analysis_succeeded(
         return
     request = build_image_analysis_completion_activation(
         tenant_key=tenant_key,
-        source_session_key=str(task.payload.get("session_key") or task.session_key or ""),
+        source_session_key=str(
+            task.payload.get("session_key") or task.session_key or ""
+        ),
         task_id=source_task_id,
         profile_id=str(profile_id or ""),
     )
@@ -277,28 +290,26 @@ async def _maybe_enqueue_skin_diary_generation(
     *,
     tenant_key: str,
     profile_id: int | None,
-    tenant_state_repo: "TenantStateRepository | None",
+    tenant_state_repo: TenantStateRepository | None,
     action_usage_repo: Any | None = None,
-    runtime: "RuntimeServices | None",
-    document_repo: "DocumentRepository | None" = None,
+    runtime: RuntimeServices | None,
+    document_repo: DocumentRepository | None = None,
     skin_profile: dict[str, Any] | None = None,
     source_task_id: str = "",
     source_session_key: str = "",
     now: datetime | None = None,
     runtime_task_repo: Any | None = None,
 ) -> str:
-    """Generate once per successful skin-analysis source, including repeat photos."""
-    if (
-        tenant_state_repo is None
-        or runtime is None
-        or document_repo is None
-    ):
+    """确保每次成功的图像测肤来源(包括同一天重复补拍)最多触发一次后续生成，并保证幂等。"""
+    if tenant_state_repo is None or runtime is None or document_repo is None:
         return "skipped:dependency_missing"
 
     source_key = str(source_task_id or "").strip()
     if not source_key:
         return "skipped:missing_source_task"
-    diary_task_id = uuid.uuid5(uuid.NAMESPACE_URL, f"mojing:auto-photo-diary:{tenant_key}:{source_key}").hex
+    diary_task_id = uuid.uuid5(
+        uuid.NAMESPACE_URL, f"mojing:auto-photo-diary:{tenant_key}:{source_key}"
+    ).hex
     if runtime_task_repo is not None:
         existing = await runtime_task_repo.get(diary_task_id)
         if existing is not None:
@@ -309,8 +320,8 @@ async def _maybe_enqueue_skin_diary_generation(
     if not is_valid_journey_stage(stage):
         return "skipped:not_supported_stage"
 
-    # Explicitly submitted photos generate on their calendar day, at any hour.
-    # Keep the separate scheduled-diary window policy unchanged.
+    # 用户显式提交自拍测肤后，无论处于全天哪一时段均立即按所属日历日生成日记；
+    # 定时巡检类自动日记的时段过滤策略(03:00-03:59 静默等)保持独立不受影响。
     local = to_beijing_time(now)
     slot = "morning" if local.hour < 11 else "midday" if local.hour < 18 else "evening"
     window = SkinDiaryGenerationWindow(True, local.date(), slot, "auto_photo", local)
@@ -362,6 +373,10 @@ async def _maybe_enqueue_skin_diary_generation(
     queue_id = await runtime.submit_task(task)
     logger.info(
         "skin_profile_sync dispatched skin diary generation: tenant={} profile_id={} date={} slot={} queue_id={}",
-        tenant_key, profile_id, business_date_text, window.diary_slot, queue_id,
+        tenant_key,
+        profile_id,
+        business_date_text,
+        window.diary_slot,
+        queue_id,
     )
     return f"queued:{business_date_text}:{window.diary_slot}"

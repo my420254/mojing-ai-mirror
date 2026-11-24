@@ -1,4 +1,4 @@
-"""Agent-owned document block sync metadata storage."""
+"""Agent 专属文档分段区块同步元信息(如测肤同步游标等)存储仓储。"""
 
 from __future__ import annotations
 
@@ -6,11 +6,12 @@ import hashlib
 import json
 from typing import Any
 
+from Mojing.infra.json_utils import parse_json_safe as _parse_json
 from Mojing.storage.database import Database
 
 
 class DocumentBlockMetaRepository:
-    """Persist sync cursors for generated sections inside Agent documents."""
+    """持久化维护 Agent 文档内部自动生成区块的增量同步游标。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -120,17 +121,12 @@ class DocumentBlockMetaRepository:
 
 
 def _document_id(tenant_key: str, document_name: str) -> str:
-    return hashlib.sha256(f"{tenant_key}:user:{document_name}".encode("utf-8")).hexdigest()[:32]
+    return hashlib.sha256(f"{tenant_key}:user:{document_name}".encode()).hexdigest()[
+        :32
+    ]
 
 
 def _block_id(tenant_key: str, document_name: str, block_name: str) -> str:
-    return hashlib.sha256(f"{tenant_key}:{document_name}:{block_name}".encode("utf-8")).hexdigest()[:32]
-
-
-def _parse_json(raw: Any) -> Any:
-    if raw is None or isinstance(raw, (dict, list)):
-        return raw
-    try:
-        return json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
-        return None
+    return hashlib.sha256(
+        f"{tenant_key}:{document_name}:{block_name}".encode()
+    ).hexdigest()[:32]

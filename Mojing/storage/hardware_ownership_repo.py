@@ -1,4 +1,4 @@
-"""Resolve immutable ownership for hardware-originated conversation turns."""
+"""针对硬件端发起对话轮次解析不可变租户身份归属权的服务端绑定仓储。"""
 
 from __future__ import annotations
 
@@ -16,11 +16,10 @@ class HardwareOwnership:
 
 
 class HardwareOwnershipRepository:
-    """Read the active server-side binding for a device.
+    """查询指定魔镜硬件设备在服务端绑定的当前有效归属账户。
 
-    Hardware callers are deliberately not trusted to provide an owner.  The
-    returned binding is captured once at ingress and remains immutable for the
-    whole turn, including media, assistant replies, and Kafka notifications.
+    刻意不信任硬件调用方请求体自报的归属身份；该绑定关系在请求入口一次性捕获，
+    并在整轮执行期(包含上传媒体资产、助手回复落盘与 Kafka 异步通知)保持严格不可变。
     """
 
     def __init__(self, db: Database | PostgresDatabase) -> None:

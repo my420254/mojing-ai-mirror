@@ -1,5 +1,3 @@
-"""Readiness checks for skin diary generation."""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -11,31 +9,32 @@ from Mojing.harness.readiness.base import (
     status_of,
 )
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.services.skin_diary import DiaryQueryError
 from Mojing.utils.skin_diary_time import (
     DIARY_SLOT_MIDDAY,
     resolve_skin_diary_generation_window,
 )
 
 if TYPE_CHECKING:
+    from Mojing.services.skin_diary import SkinDiaryServiceClient
+    from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.services.skin_processor import SkinProcessorProfileService
-    from Mojing.services.skin_diary import SkinDiaryServiceClient
 
 
 class SkinDiaryGenerationReadiness:
-    """Computes objective readiness for skin diary handoff/generation."""
+    """计算肌肤日记任务移交或触发生成所需的客观前提条件。"""
 
     def __init__(
         self,
         *,
-        document_repo: "DocumentRepository | None" = None,
-        skin_profile_repo: "SkinProcessorProfileService | None" = None,
-        skin_diary_service: "SkinDiaryServiceClient | None" = None,
-        runtime_task_repo: "RuntimeTaskRepository | None" = None,
+        document_repo: DocumentRepository | None = None,
+        skin_profile_repo: SkinProcessorProfileService | None = None,
+        skin_diary_service: SkinDiaryServiceClient | None = None,
+        runtime_task_repo: RuntimeTaskRepository | None = None,
         now_fn: Any | None = None,
     ) -> None:
-        # Profile readiness is owned by the image-analysis/sync pipeline.
+        # 皮肤档案的就绪检查由测肤图像分析与档案同步流水线负责。
         del document_repo, skin_profile_repo
         self._skin_diary_service = skin_diary_service
         self._runtime_task_repo = runtime_task_repo
@@ -69,7 +68,9 @@ class SkinDiaryGenerationReadiness:
     ) -> CapabilityDecision:
         tenant_key = str(tenant_key or "").strip()
         generation_input = dict(generation_input or {})
-        generation_reason = str(generation_input.get("regeneration_reason") or "").strip()
+        generation_reason = str(
+            generation_input.get("regeneration_reason") or ""
+        ).strip()
         facts: dict[str, Any] = {
             "tenant_key": tenant_key,
             "generation_reason": generation_reason,
@@ -112,27 +113,48 @@ class SkinDiaryGenerationReadiness:
 
         now = self._now()
         window = resolve_skin_diary_generation_window(now)
-        facts["business_date"] = window.business_date.isoformat() if window.business_date else ""
+        facts["business_date"] = (
+            window.business_date.isoformat() if window.business_date else ""
+        )
         facts["diary_slot"] = window.diary_slot or ""
         facts["auto_window"] = window.should_consider
         facts["local_time"] = window.local_time.strftime("%Y-%m-%d %H:%M:%S")
 
         has_business_date_result = False
         has_slot_result = False
-        latest_result = await self._latest_skin_diary_result(tenant_key)
+        try:
+            latest_result = await self._latest_skin_diary_result(tenant_key)
+        except DiaryQueryError:
+            return CapabilityDecision(
+                allowed=False,
+                capability="skin_diary_generation",
+                reason="diary_query_failed",
+                phase="blocked",
+                message_focus=(
+                    "肌肤日记查询失败。不要说今天没有日记，也不要开始生成，请让用户稍后再试。"
+                ),
+                facts=facts,
+            )
         if window.business_date is not None and latest_result is not None:
             result_date = str(latest_result.get("diary_date") or "").strip()
             result_slot = str(latest_result.get("diary_slot") or "").strip()
             has_business_date_result = result_date == window.business_date.isoformat()
-            has_slot_result = has_business_date_result and bool(window.diary_slot) and result_slot == window.diary_slot
+            has_slot_result = (
+                has_business_date_result
+                and bool(window.diary_slot)
+                and result_slot == window.diary_slot
+            )
         facts["has_business_date_result"] = has_business_date_result
         facts["has_slot_result"] = has_slot_result
 
-        if _already_has_relevant_result(
-            diary_slot=window.diary_slot,
-            has_business_date_result=has_business_date_result,
-            has_slot_result=has_slot_result,
-        ) and not generation_reason:
+        if (
+            _already_has_relevant_result(
+                diary_slot=window.diary_slot,
+                has_business_date_result=has_business_date_result,
+                has_slot_result=has_slot_result,
+            )
+            and not generation_reason
+        ):
             return CapabilityDecision(
                 allowed=False,
                 capability="skin_diary_generation",
@@ -166,7 +188,9 @@ class SkinDiaryGenerationReadiness:
     async def _latest_succeeded_task(self, tenant_key: str) -> dict[str, Any] | None:
         if self._runtime_task_repo is None:
             return None
-        finder = getattr(self._runtime_task_repo, "find_latest_succeeded_task_for", None)
+        finder = getattr(
+            self._runtime_task_repo, "find_latest_succeeded_task_for", None
+        )
         if not callable(finder):
             return None
         return await finder(
@@ -180,7 +204,9 @@ class SkinDiaryGenerationReadiness:
         task = await self._latest_succeeded_task(tenant_key)
         if task is None:
             return None
-        return await self._skin_diary_service.get_latest_result_for_task(task, tenant_key=tenant_key)
+        return await self._skin_diary_service.get_latest_result_for_task(
+            task, tenant_key=tenant_key
+        )
 
     async def _check_image_analysis_history(
         self,
@@ -189,7 +215,9 @@ class SkinDiaryGenerationReadiness:
         capability: str,
         facts: dict[str, Any],
     ) -> CapabilityDecision:
-        has_succeeded_image_analysis = await self._has_succeeded_image_analysis(tenant_key)
+        has_succeeded_image_analysis = await self._has_succeeded_image_analysis(
+            tenant_key
+        )
         facts["has_succeeded_image_analysis"] = has_succeeded_image_analysis
         if not has_succeeded_image_analysis:
             return CapabilityDecision(
@@ -198,9 +226,8 @@ class SkinDiaryGenerationReadiness:
                 reason="missing_image_analysis",
                 phase="blocked",
                 message_focus=(
-                    "当前还没有成功的图片分析结果，不能直接生成或刷新今日肌肤日记。"
-                    "请自然引导用户先上传一张清晰正脸照；不要说已经开始生成，"
-                    "不要改成护肤柜流程，也不要主动触发其他后台任务。"
+                    "今天还没有可用的清晰正脸测肤照，还不能生成今日肌肤日记。"
+                    "先拍一张光线充足的清晰正脸照发给我，测完肤况后我再帮你生成今天的肌肤日记。"
                 ),
                 facts=facts,
             )
@@ -216,13 +243,64 @@ class SkinDiaryGenerationReadiness:
     async def _has_succeeded_image_analysis(self, tenant_key: str) -> bool:
         if self._runtime_task_repo is None:
             return True
-        checker = getattr(self._runtime_task_repo, "has_succeeded_task_for", None)
-        if not callable(checker):
-            return True
-        return bool(await checker(
-            tenant_key=tenant_key,
-            task_type=MojingTaskType.IMAGE_ANALYSIS,
-        ))
+        from zoneinfo import ZoneInfo
+
+        from Mojing.harness.readiness.base import parse_time
+
+        tz = ZoneInfo("Asia/Shanghai")
+        today_local = (self._now() or datetime.now(tz)).astimezone(tz).date()
+
+        finder = getattr(
+            self._runtime_task_repo, "find_latest_succeeded_task_for", None
+        )
+        if callable(finder):
+            latest_img_task = await finder(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.IMAGE_ANALYSIS,
+            )
+            if isinstance(latest_img_task, dict):
+                ts = parse_time(
+                    latest_img_task.get("updated_at")
+                    or latest_img_task.get("created_at")
+                )
+                if ts is not None and ts.astimezone(tz).date() == today_local:
+                    return True
+        else:
+            checker = getattr(self._runtime_task_repo, "has_succeeded_task_for", None)
+            if callable(checker):
+                found = bool(
+                    await checker(
+                        tenant_key=tenant_key,
+                        task_type=MojingTaskType.IMAGE_ANALYSIS,
+                    )
+                )
+                if found:
+                    return True
+        from Mojing.services._pg_helpers import is_uuid
+
+        db = getattr(self._runtime_task_repo, "_db", None)
+        if db is None or not hasattr(db, "acquire") or not is_uuid(tenant_key):
+            return False
+        try:
+            async with db.acquire() as conn:
+                # 仅认当天（Asia/Shanghai 自然日）真实有效的面部测肤分析，
+                # 严禁拿昨天旧测肤或聊天上传的口红/商品 media_assets 触发今日肌肤日记
+                row = await conn.fetchrow(
+                    """
+                    SELECT 1
+                    FROM backend.skin_analyses
+                    WHERE user_id = $1::uuid
+                      AND deleted = FALSE
+                      AND (created_at AT TIME ZONE 'Asia/Shanghai')::date = (NOW() AT TIME ZONE 'Asia/Shanghai')::date
+                      AND COALESCE(payload_json::text, '') NOT LIKE '%未检测到面部%'
+                      AND COALESCE(payload_json::text, '') NOT LIKE '%非面部自拍%'
+                    LIMIT 1
+                    """,
+                    tenant_key,
+                )
+            return row is not None
+        except Exception:
+            return False
 
     def _now(self) -> datetime | None:
         if self._now_fn is None:

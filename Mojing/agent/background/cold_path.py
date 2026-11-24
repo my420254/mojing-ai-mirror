@@ -1,8 +1,7 @@
-"""ColdPathHook — extract durable obligations after a completed turn.
+"""ColdPathHook —— 回合结束后的冷路径待办(Obligations)异步抽取钩子。
 
-The cold path no longer produces topic reminders. It only extracts explicit
-user todos and agent commitments that may need to be dispatched after a future
-dependency becomes true.
+冷路径不再产生无意义的通用话题提醒，仅精确抽提用户显式诉求或智能体承诺的持久化履约事项
+(如测肤完成后触发深度报告/入柜确认卡)，并在前置依赖事件达成时自动唤醒派发。
 """
 
 from __future__ import annotations
@@ -14,12 +13,10 @@ from typing import Any
 
 from loguru import logger
 
-from simpleclaw.harness.hooks import PostrunHook, TurnContext
-from simpleclaw.llm.base import LLMProvider
-from simpleclaw.llm.chunks import TextChunk
-from simpleclaw.runtime.items import RuntimeMessageItem
-from simpleclaw.runtime.task_protocol import TaskExecutionResult
-
+from Mojing.harness.hooks import PostrunHook, TurnContext
+from Mojing.infra.json_utils import extract_json_object as _parse_json_safe
+from Mojing.llm.base import LLMProvider
+from Mojing.llm.messages import SystemMessage, UserMessage
 from Mojing.runtime.obligations import (
     ACTION_CONFIRM_SKINCARE_CABINET_RECORD,
     ACTION_GENERATE_DEEP_REPORT,
@@ -27,6 +24,7 @@ from Mojing.runtime.obligations import (
     DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
     DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
 )
+from Mojing.runtime.task_protocol import TaskExecutionResult
 from Mojing.storage.obligation_repo import ObligationRepository
 
 _MOJING_ROOT = Path(__file__).parents[2]
@@ -45,7 +43,7 @@ def _load_split_prompt(path: Path) -> tuple[str, str]:
 
 
 class ColdPathHook(PostrunHook):
-    """Extract obligations from the latest completed turn."""
+    """从最近完结的一轮对话中抽提待后续依赖满足后执行的履约义务。"""
 
     def __init__(
         self,
@@ -60,7 +58,9 @@ class ColdPathHook(PostrunHook):
         self._llm = llm
         self._obligation_repo = obligation_repo
         self._runtime_task_repo = runtime_task_repo
-        self._system_prompt, self._user_template = _load_split_prompt(_COLD_PATH_PROMPT_PATH)
+        self._system_prompt, self._user_template = _load_split_prompt(
+            _COLD_PATH_PROMPT_PATH
+        )
 
     async def on_turn_end(self, ctx: TurnContext) -> TaskExecutionResult:
         try:
@@ -88,7 +88,9 @@ class ColdPathHook(PostrunHook):
             first_token_reply=ctx.first_token_reply,
             main_assistant_reply=ctx.main_assistant_reply,
         )
-        raw = await self._complete_obligation_extract(ctx=ctx, user_content=user_content)
+        raw = await self._complete_obligation_extract(
+            ctx=ctx, user_content=user_content
+        )
         if not raw:
             return TaskExecutionResult.noop(summary="cold path returned empty output")
 
@@ -107,7 +109,9 @@ class ColdPathHook(PostrunHook):
             )
         return TaskExecutionResult.noop(summary="no obligations extracted")
 
-    async def _complete_obligation_extract(self, *, ctx: TurnContext, user_content: str) -> str:
+    async def _complete_obligation_extract(
+        self, *, ctx: TurnContext, user_content: str
+    ) -> str:
         del ctx
         return await _llm_complete_system_user(
             self._llm,
@@ -117,7 +121,9 @@ class ColdPathHook(PostrunHook):
             cache_tenant_key="__cold_path__",
         )
 
-    async def _apply_obligation_result(self, ctx: TurnContext, data: dict[str, Any]) -> tuple[int, int]:
+    async def _apply_obligation_result(
+        self, ctx: TurnContext, data: dict[str, Any]
+    ) -> tuple[int, int]:
         created = 0
         cancelled = 0
 
@@ -261,7 +267,11 @@ class ColdPathHook(PostrunHook):
 
         input_json = task_data.get("input_json")
         if not isinstance(input_json, dict):
-            input_json = task_data.get("payload") if isinstance(task_data.get("payload"), dict) else {}
+            input_json = (
+                task_data.get("payload")
+                if isinstance(task_data.get("payload"), dict)
+                else {}
+            )
         binding = _dependency_binding(
             task_id=task_id,
             business_ref_type=str(task_data.get("business_ref_type") or "").strip(),
@@ -288,12 +298,13 @@ def _fill_user_template(
     **_: Any,
 ) -> str:
     return (
-        template
-        .replace("<<<MEDIA_SIGNAL>>>", "")
+        template.replace("<<<MEDIA_SIGNAL>>>", "")
         .replace("<<<USER_MESSAGE>>>", user_message or "")
         .replace("<<<ASSISTANT_REPLY>>>", assistant_reply or "")
         .replace("<<<FIRST_TOKEN_REPLY>>>", first_token_reply or "")
-        .replace("<<<MAIN_ASSISTANT_REPLY>>>", main_assistant_reply or assistant_reply or "")
+        .replace(
+            "<<<MAIN_ASSISTANT_REPLY>>>", main_assistant_reply or assistant_reply or ""
+        )
         .replace("<<<TOOL_FACTS>>>", "")
     )
 
@@ -311,12 +322,14 @@ def _normalize_obligation_items(raw: Any) -> list[dict[str, Any]]:
             continue
         if dependency_type not in _SUPPORTED_DEPENDENCY_TYPES:
             continue
-        result.append({
-            "action_type": action_type,
-            "dependency_type": dependency_type,
-            "evidence": item.get("evidence"),
-            "payload": item.get("payload"),
-        })
+        result.append(
+            {
+                "action_type": action_type,
+                "dependency_type": dependency_type,
+                "evidence": item.get("evidence"),
+                "payload": item.get("payload"),
+            }
+        )
     return result
 
 
@@ -336,7 +349,7 @@ def _normalize_cancel_items(raw: Any) -> list[str]:
 
 
 def _action_already_submitted(ctx: TurnContext, action_type: str) -> bool:
-    """Return True when this turn already submitted the same executable action."""
+    """判断本轮对话中是否已经同步提交过同类型动作，防止冷路径重复建单。"""
     if action_type not in _SUPPORTED_OBLIGATION_ACTIONS:
         return False
 
@@ -369,8 +382,14 @@ def _action_already_submitted(ctx: TurnContext, action_type: str) -> bool:
         }:
             return True
         if task_type == "subagent_dispatch":
-            input_json = task.get("input_json") if isinstance(task.get("input_json"), dict) else {}
-            action_key = str(task.get("action_key") or input_json.get("action_key") or "").strip()
+            input_json = (
+                task.get("input_json")
+                if isinstance(task.get("input_json"), dict)
+                else {}
+            )
+            action_key = str(
+                task.get("action_key") or input_json.get("action_key") or ""
+            ).strip()
             if action_key == "skin_diary.handoff" and status in {
                 "queued",
                 "running",
@@ -388,7 +407,11 @@ def _cabinet_record_already_submitted(ctx: TurnContext) -> bool:
             continue
         tool_name = str(invocation.get("tool_name") or "").strip()
         status = str(invocation.get("status") or "").strip().lower()
-        if tool_name == "confirm_skincare_cabinet_record" and status in {"submitted", "succeeded", "deduped"}:
+        if tool_name == "confirm_skincare_cabinet_record" and status in {
+            "submitted",
+            "succeeded",
+            "deduped",
+        }:
             return True
 
     for task in ctx.runtime_tasks or []:
@@ -432,7 +455,9 @@ def _deep_report_already_submitted(ctx: TurnContext) -> bool:
         if task_type == "subagent_dispatch":
             input_json = task.get("input_json")
             if not isinstance(input_json, dict):
-                input_json = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+                input_json = (
+                    task.get("payload") if isinstance(task.get("payload"), dict) else {}
+                )
             session_key = str(
                 task.get("target_session_key")
                 or input_json.get("session_key")
@@ -440,7 +465,9 @@ def _deep_report_already_submitted(ctx: TurnContext) -> bool:
                 or ""
             ).strip()
             source = str(task.get("source") or input_json.get("source") or "").strip()
-            action_key = str(task.get("action_key") or input_json.get("action_key") or "").strip()
+            action_key = str(
+                task.get("action_key") or input_json.get("action_key") or ""
+            ).strip()
             is_deep_report = (
                 session_key.startswith("deep_report:")
                 or source == "deep_report_chat"
@@ -488,22 +515,36 @@ def _build_payload(ctx: TurnContext, item: dict[str, Any]) -> dict[str, Any]:
         _apply_current_cabinet_research_dependency(payload, ctx)
     action_type = str(item.get("action_type") or "").strip()
     if action_type == ACTION_GENERATE_DEEP_REPORT:
-        payload.setdefault("user_query", _short_text(ctx.user_message, ctx.assistant_reply))
+        payload.setdefault(
+            "user_query", _short_text(ctx.user_message, ctx.assistant_reply)
+        )
         return payload
     if action_type == ACTION_CONFIRM_SKINCARE_CABINET_RECORD:
-        payload.setdefault("usage_status", _infer_usage_status(ctx.user_message, ctx.assistant_reply))
+        payload.setdefault(
+            "usage_status", _infer_usage_status(ctx.user_message, ctx.assistant_reply)
+        )
         return payload
     payload.setdefault("generation_input", {})
-    generation_input = payload["generation_input"] if isinstance(payload["generation_input"], dict) else {}
+    generation_input = (
+        payload["generation_input"]
+        if isinstance(payload["generation_input"], dict)
+        else {}
+    )
     generation_input.setdefault("source", "mixed")
-    generation_input.setdefault("regeneration_reason", "user_requested_after_image_analysis")
+    generation_input.setdefault(
+        "regeneration_reason", "user_requested_after_image_analysis"
+    )
     if not generation_input.get("evidence"):
-        generation_input["evidence"] = _short_text(ctx.user_message, ctx.assistant_reply)
+        generation_input["evidence"] = _short_text(
+            ctx.user_message, ctx.assistant_reply
+        )
     payload["generation_input"] = generation_input
     return payload
 
 
-def _apply_current_image_analysis_dependency(payload: dict[str, Any], ctx: TurnContext) -> None:
+def _apply_current_image_analysis_dependency(
+    payload: dict[str, Any], ctx: TurnContext
+) -> None:
     binding = _current_image_analysis_dependency(ctx)
     if binding:
         for key, value in binding.items():
@@ -538,13 +579,17 @@ def _current_image_analysis_dependency(ctx: TurnContext) -> dict[str, str]:
         tool_name = str(parsed.get("tool") or result.get("tool_name") or "").strip()
         if tool_name != "analyze_image":
             continue
-        task_id = str(parsed.get("task_id") or parsed.get("runtime_task_id") or "").strip()
+        task_id = str(
+            parsed.get("task_id") or parsed.get("runtime_task_id") or ""
+        ).strip()
         if not task_id:
             continue
         return _dependency_binding(
             task_id=task_id,
             business_ref_type=str(parsed.get("business_ref_type") or "").strip(),
-            business_ref_id=str(parsed.get("business_ref_id") or parsed.get("job_id") or "").strip(),
+            business_ref_id=str(
+                parsed.get("business_ref_id") or parsed.get("job_id") or ""
+            ).strip(),
             source="tool_result",
         )
 
@@ -556,7 +601,9 @@ def _current_image_analysis_dependency(ctx: TurnContext) -> dict[str, str]:
         task_id = str(task.get("task_id") or "").strip()
         if not task_id:
             continue
-        input_json = task.get("input_json") if isinstance(task.get("input_json"), dict) else {}
+        input_json = (
+            task.get("input_json") if isinstance(task.get("input_json"), dict) else {}
+        )
         return _dependency_binding(
             task_id=task_id,
             business_ref_type=str(task.get("business_ref_type") or "").strip(),
@@ -574,7 +621,9 @@ def _current_image_analysis_dependency(ctx: TurnContext) -> dict[str, str]:
     return {}
 
 
-def _apply_current_cabinet_research_dependency(payload: dict[str, Any], ctx: TurnContext) -> None:
+def _apply_current_cabinet_research_dependency(
+    payload: dict[str, Any], ctx: TurnContext
+) -> None:
     binding = _current_cabinet_research_dependency(ctx)
     if binding:
         payload.update(binding)
@@ -582,7 +631,9 @@ def _apply_current_cabinet_research_dependency(payload: dict[str, Any], ctx: Tur
     payload.setdefault("dependency_ref_required", True)
 
 
-def _bind_current_cabinet_research_dependency(payload: dict[str, Any], ctx: TurnContext) -> None:
+def _bind_current_cabinet_research_dependency(
+    payload: dict[str, Any], ctx: TurnContext
+) -> None:
     if payload.get("dependency_ref_id"):
         return
     _apply_current_cabinet_research_dependency(payload, ctx)
@@ -592,7 +643,10 @@ def _current_cabinet_research_dependency(ctx: TurnContext) -> dict[str, str]:
     for invocation in reversed(ctx.tool_invocations or []):
         if not isinstance(invocation, dict):
             continue
-        if str(invocation.get("tool_name") or "").strip() != "research_skincare_product":
+        if (
+            str(invocation.get("tool_name") or "").strip()
+            != "research_skincare_product"
+        ):
             continue
         task_id = str(invocation.get("runtime_task_id") or "").strip()
         if not task_id:
@@ -611,7 +665,9 @@ def _current_cabinet_research_dependency(ctx: TurnContext) -> dict[str, str]:
         tool_name = str(parsed.get("tool") or result.get("tool_name") or "").strip()
         if tool_name != "research_skincare_product":
             continue
-        task_id = str(parsed.get("task_id") or parsed.get("runtime_task_id") or "").strip()
+        task_id = str(
+            parsed.get("task_id") or parsed.get("runtime_task_id") or ""
+        ).strip()
         if not task_id:
             continue
         return _dependency_binding(
@@ -699,7 +755,9 @@ def _task_record_to_dict(task: Any) -> dict[str, Any]:
     return {}
 
 
-def _copy_dependency_binding_to_evidence(evidence: dict[str, Any], payload: dict[str, Any]) -> None:
+def _copy_dependency_binding_to_evidence(
+    evidence: dict[str, Any], payload: dict[str, Any]
+) -> None:
     for key in (
         "dependency_ref_type",
         "dependency_ref_id",
@@ -742,7 +800,9 @@ def _payload_dependency_ref_required(payload: Any) -> bool:
 
 
 def _short_text(*parts: str) -> str:
-    text = "；".join(" ".join(str(part or "").split()) for part in parts if str(part or "").strip())
+    text = "；".join(
+        " ".join(str(part or "").split()) for part in parts if str(part or "").strip()
+    )
     return text[:600]
 
 
@@ -762,7 +822,9 @@ def _dedupe_key(
             "dependency_type": dependency_type,
             "dependency_ref_type": str(evidence.get("dependency_ref_type") or ""),
             "dependency_ref_id": str(evidence.get("dependency_ref_id") or ""),
-            "dependency_business_ref_id": str(evidence.get("dependency_business_ref_id") or ""),
+            "dependency_business_ref_id": str(
+                evidence.get("dependency_business_ref_id") or ""
+            ),
             "dependency_ref_required": bool(evidence.get("dependency_ref_required")),
             "dependency_media_count": int(evidence.get("dependency_media_count") or 0),
             "user": str(evidence.get("user_message") or "")[:240],
@@ -787,51 +849,42 @@ _SUPPORTED_DEPENDENCY_TYPES = {
 
 
 async def _llm_complete_system_user(
-    llm: LLMProvider,
+    llm: LLMProvider | Any,
     *,
     system: str,
     user: str,
     max_tokens: int,
     cache_tenant_key: str = "__default__",
 ) -> str:
+    msgs = [
+        SystemMessage(
+            content=system,
+            additional_kwargs={
+                "cache_scope": "stable_prefix",
+                "lane": "cold_path",
+                "tenant_key": cache_tenant_key,
+                "session_key": "__shared__",
+                "cache_lane": "cold_path",
+                "cache_tenant_key": cache_tenant_key,
+                "cache_session_key": "__shared__",
+                "cache_stable_prefix": system,
+                "cache_dynamic_tail": "",
+            },
+        ),
+        UserMessage(content=user),
+    ]
+    if hasattr(llm, "ainvoke"):
+        resp = await llm.ainvoke(msgs)
+        return str(getattr(resp, "content", "") or "").strip()
     parts: list[str] = []
     async for chunk in llm.stream_with_retry(
-        [
-            RuntimeMessageItem(
-                role="system",
-                content=system,
-                metadata={
-                    "cache_stable_prefix": system,
-                    "cache_dynamic_tail": "",
-                    "cache_tenant_key": cache_tenant_key,
-                    "cache_session_key": "__shared__",
-                    "cache_lane": "cold_path",
-                },
-            ),
-            RuntimeMessageItem(role="user", content=user),
-        ],
-        max_tokens=max_tokens,
-        temperature=0.0,
+        msgs, tools=None, max_tokens=max_tokens, temperature=0.0
     ):
-        if isinstance(chunk, TextChunk):
-            parts.append(chunk.token)
+        tok = getattr(chunk, "content", None) or getattr(chunk, "delta", None) or ""
+        if tok:
+            parts.append(str(tok))
     return "".join(parts).strip()
 
 
 def _hash(text: str) -> str:
     return hashlib.sha256(str(text or "").encode()).hexdigest()
-
-
-def _parse_json_safe(raw: str) -> dict | None:
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        pass
-    start = raw.find("{")
-    end = raw.rfind("}") + 1
-    if start >= 0 and end > start:
-        try:
-            return json.loads(raw[start:end])
-        except json.JSONDecodeError:
-            pass
-    return None

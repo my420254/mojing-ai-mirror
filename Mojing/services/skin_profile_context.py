@@ -1,9 +1,9 @@
-"""Helpers for passing image-analysis profile context to downstream tools."""
+"""向下游业务工具透传最新测肤档案上下文的结构化拼装工具。"""
 
 from __future__ import annotations
 
-from datetime import date, datetime
 import json
+from datetime import date, datetime
 from typing import Any
 
 from loguru import logger
@@ -18,7 +18,7 @@ async def resolve_latest_skin_profile_context(
     skin_profile_repo: Any | None,
     source_task_id: str = "",
 ) -> dict[str, Any]:
-    """Resolve the latest completed image-analysis profile for SkinDiary input."""
+    """解析并返回用于生成肌肤日记的最新一次已完成测肤皮肤档案。"""
     tenant_key = _text(tenant_key)
     if not tenant_key or runtime_task_repo is None or skin_profile_repo is None:
         return {}
@@ -45,7 +45,7 @@ async def resolve_latest_skin_profile_context(
 
 
 def skin_profile_context_from_profile(profile: dict[str, Any] | None) -> dict[str, Any]:
-    """Convert a SkinProcessor profile row into a stable SkinDiary context blob."""
+    """将 SkinProcessor 返回的原始肤质档案行记录转换为格式稳定的肌肤日记上下文对象。"""
     if not isinstance(profile, dict):
         return {}
     signals = _json_value(profile.get("signals_json"), default=[])
@@ -60,7 +60,9 @@ def skin_profile_context_from_profile(profile: dict[str, Any] | None) -> dict[st
         "skin_attribute": _json_value(profile.get("skin_attribute_json"), default={}),
         "overall_state": profile.get("overall_state"),
         "advantages": _json_value(profile.get("advantages_json"), default=[]),
-        "radar_dimensions": _json_value(profile.get("radar_dimensions_json"), default=[]),
+        "radar_dimensions": _json_value(
+            profile.get("radar_dimensions_json"), default=[]
+        ),
         "created_at": _format_json_value(profile.get("created_at")),
         "updated_at": _format_json_value(profile.get("updated_at")),
     }
@@ -77,7 +79,11 @@ async def _resolve_image_analysis_task(
         try:
             task = await runtime_task_repo.get(task_id)
         except Exception as exc:
-            logger.warning("resolve skin profile context get task failed: task_id={} err={}", task_id, exc)
+            logger.warning(
+                "resolve skin profile context get task failed: task_id={} err={}",
+                task_id,
+                exc,
+            )
             task = None
         if task is not None:
             return task
@@ -85,9 +91,15 @@ async def _resolve_image_analysis_task(
     finder = getattr(runtime_task_repo, "find_latest_succeeded_task_for", None)
     if callable(finder):
         try:
-            return await finder(tenant_key=tenant_key, task_type=MojingTaskType.IMAGE_ANALYSIS)
+            return await finder(
+                tenant_key=tenant_key, task_type=MojingTaskType.IMAGE_ANALYSIS
+            )
         except Exception as exc:
-            logger.warning("resolve latest succeeded image analysis task failed: tenant={} err={}", tenant_key, exc)
+            logger.warning(
+                "resolve latest succeeded image analysis task failed: tenant={} err={}",
+                tenant_key,
+                exc,
+            )
     return None
 
 
@@ -142,7 +154,11 @@ def _payload(task: Any) -> dict[str, Any]:
 
 
 def _created_since(task: Any) -> Any:
-    return _field(task, "created_at") or _field(task, "updated_at") or "1970-01-01 00:00:00"
+    return (
+        _field(task, "created_at")
+        or _field(task, "updated_at")
+        or "1970-01-01 00:00:00"
+    )
 
 
 def _field(value: Any, key: str) -> Any:

@@ -1,4 +1,4 @@
-"""Coordinate skin_analysis Kafka completion events with Mojing runtime tasks."""
+"""协调 ''skin_analysis'' Kafka 完成/失败回调事件与 Mojing 运行时任务状态的同步。"""
 
 from __future__ import annotations
 
@@ -7,14 +7,13 @@ from typing import Any
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope
-
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.task_protocol import TaskEnvelope
 from Mojing.runtime.task_types import MojingTaskType
 
 
 class ImageAnalysisCompletionCoordinator:
-    """Turn external skin_analysis lifecycle events into Mojing runtime work."""
+    """将外部图像测肤分析生命周期事件转换为 Mojing 运行时异步任务状态与后续档案同步调度。"""
 
     def __init__(
         self,
@@ -72,6 +71,52 @@ class ImageAnalysisCompletionCoordinator:
             payload=payload,
             task_payload=task_payload,
         )
+        db = getattr(self.runtime_task_repo, "_db", None)
+        if db is not None and hasattr(db, "acquire"):
+            try:
+                from Mojing.rag.external_report_ingestor import (
+                    format_skin_analysis_markdown,
+                    ingest_external_report_to_personal_rag,
+                )
+                from Mojing.rag.personal_rag_store import PersonalRagStore
+
+                detected_at = str(
+                    profile.get("created_at") or payload.get("completed_at") or ""
+                )
+                image_url = str(
+                    profile.get("image_url")
+                    or task_payload.get("image_ref")
+                    or task_payload.get("image")
+                    or ""
+                )
+                raw_sc = (
+                    profile.get("raw_service_content")
+                    if isinstance(profile.get("raw_service_content"), dict)
+                    else profile
+                )
+                md_text, md_meta = format_skin_analysis_markdown(
+                    task_id=task_id,
+                    user_id=tenant_key,
+                    detected_at=detected_at,
+                    image_url=image_url,
+                    service_content=raw_sc,
+                    summary_payload=profile,
+                )
+                await ingest_external_report_to_personal_rag(
+                    PersonalRagStore(db),
+                    tenant_key=tenant_key,
+                    report_kind="skin_analysis",
+                    report_id=task_id,
+                    doc_name=f"面部皮肤检测报告_{detected_at[:10] or 'latest'}_{task_id}.md",
+                    markdown=md_text,
+                    metadata=md_meta,
+                    recorded_at=detected_at or None,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "skin_analysis completion auto-ingest to PersonalRagStore failed: {}",
+                    exc,
+                )
         queued = await self._enqueue_skin_profile_sync(
             tenant_key=tenant_key,
             profile_id=profile_id,
@@ -81,7 +126,9 @@ class ImageAnalysisCompletionCoordinator:
         )
         return {
             "ok": bool(queued),
-            "action": "skin_profile_sync_queued" if queued else "skin_profile_sync_not_queued",
+            "action": "skin_profile_sync_queued"
+            if queued
+            else "skin_profile_sync_not_queued",
             "task_id": task_id,
             "profile_id": profile_id,
         }
@@ -100,7 +147,9 @@ class ImageAnalysisCompletionCoordinator:
             task_id,
             error,
             summary=_text(payload.get("message")) or "skin analysis failed",
-            output_patch={"skinAnalysis": _skin_analysis_status_output(payload, "failed")},
+            output_patch={
+                "skinAnalysis": _skin_analysis_status_output(payload, "failed")
+            },
         )
 
     async def handle_cancelled(
@@ -116,7 +165,9 @@ class ImageAnalysisCompletionCoordinator:
         return await self.runtime_task_repo.mark_cancelled(
             task_id,
             summary=reason,
-            output_patch={"skinAnalysis": _skin_analysis_status_output(payload, "cancelled")},
+            output_patch={
+                "skinAnalysis": _skin_analysis_status_output(payload, "cancelled")
+            },
         )
 
     async def _find_profile(
@@ -132,7 +183,12 @@ class ImageAnalysisCompletionCoordinator:
         return await self.skin_profile_repo.find_profile_since(
             tenant_key=tenant_key,
             since=created_at,
-            task_id=_text(payload.get("task_id") or task_payload.get("task_id") or _field(task, "task_id")) or None,
+            task_id=_text(
+                payload.get("task_id")
+                or task_payload.get("task_id")
+                or _field(task, "task_id")
+            )
+            or None,
             session_id=_text(
                 payload.get("session_id")
                 or payload.get("source_session_id")
@@ -140,15 +196,21 @@ class ImageAnalysisCompletionCoordinator:
                 or task_payload.get("origin_session_key")
                 or task_payload.get("session_key")
                 or _field(task, "session_key")
-            ) or None,
-            image_id=_text(payload.get("image_id") or task_payload.get("image_id")) or None,
+            )
+            or None,
+            image_id=_text(payload.get("image_id") or task_payload.get("image_id"))
+            or None,
             image_ref=_text(
                 payload.get("image")
                 or payload.get("image_ref")
                 or task_payload.get("image")
                 or task_payload.get("image_ref")
-            ) or None,
-            message_id=_text(payload.get("message_id") or task_payload.get("message_id")) or None,
+            )
+            or None,
+            message_id=_text(
+                payload.get("message_id") or task_payload.get("message_id")
+            )
+            or None,
             business_ref_id=business_ref_id or None,
         )
 
@@ -165,11 +227,15 @@ class ImageAnalysisCompletionCoordinator:
         job_id = _text(payload.get("job_id") or task_payload.get("job_id"))
         try:
             if job_id:
-                await self.image_repo.mark_succeeded(job_id, profile_id=profile.get("profile_id"))
+                await self.image_repo.mark_succeeded(
+                    job_id, profile_id=profile.get("profile_id")
+                )
             else:
                 await self.image_repo.mark_succeeded_for_profile(tenant_key, profile)
         except Exception as exc:
-            logger.warning("skin_analysis.completed image job mark_succeeded failed: {}", exc)
+            logger.warning(
+                "skin_analysis.completed image job mark_succeeded failed: {}", exc
+            )
 
     async def _mark_image_failed(self, payload: dict[str, Any], *, error: str) -> None:
         if self.image_repo is None:
@@ -187,7 +253,9 @@ class ImageAnalysisCompletionCoordinator:
         try:
             await self.image_repo.mark_failed(job_id, error=error)
         except Exception as exc:
-            logger.warning("skin_analysis failure image job mark_failed failed: {}", exc)
+            logger.warning(
+                "skin_analysis failure image job mark_failed failed: {}", exc
+            )
 
     async def _enqueue_skin_profile_sync(
         self,
@@ -224,7 +292,9 @@ class ImageAnalysisCompletionCoordinator:
                         or task_payload.get("session_key")
                         or session_key
                     ),
-                    "message_id": _text(task_payload.get("message_id") or source_task_id),
+                    "message_id": _text(
+                        task_payload.get("message_id") or source_task_id
+                    ),
                 },
             },
             "stream": MojingTaskStream.POSTPROCESS,
@@ -265,7 +335,11 @@ def _field(row: Any, key: str) -> Any:
 
 
 def _payload(row: Any) -> dict[str, Any]:
-    value = _field(row, "payload") or _field(row, "payload_json") or _field(row, "input_json")
+    value = (
+        _field(row, "payload")
+        or _field(row, "payload_json")
+        or _field(row, "input_json")
+    )
     return value if isinstance(value, dict) else {}
 
 
@@ -277,8 +351,12 @@ def _created_since(row: Any) -> Any:
     if created_at_ms:
         try:
             return datetime.fromtimestamp(int(created_at_ms) / 1000)
-        except (TypeError, ValueError, OSError):
-            pass
+        except (TypeError, ValueError, OSError) as exc:
+            logger.debug(
+                "image analysis created_at_ms parse skipped ({}): {}",
+                created_at_ms,
+                exc,
+            )
     return "1970-01-01 00:00:00"
 
 
@@ -286,7 +364,9 @@ def _text(value: Any) -> str:
     return str(value or "").strip()
 
 
-def _skin_analysis_status_output(payload: dict[str, Any], status: str) -> dict[str, Any]:
+def _skin_analysis_status_output(
+    payload: dict[str, Any], status: str
+) -> dict[str, Any]:
     output = {"status": status, "taskId": _text(payload.get("task_id"))}
     for key in (
         "external_task_id",

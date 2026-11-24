@@ -1,14 +1,14 @@
-"""Obligation-dispatched runtime task facts for the main agent."""
+"""面向主 Agent 的义务派发类运行时任务状态事实提取。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
-from simpleclaw.context.providers import AttentionPacket, ContextBuildContext
+from loguru import logger
 
+from Mojing.context.types import AttentionPacket, ContextBuildContext
 from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
-
 
 _ACTION_FACTS = {
     "deep_report.handoff": {
@@ -24,7 +24,7 @@ _ACTION_FACTS = {
 
 @dataclass(slots=True)
 class ObligationRuntimeTaskAttentionProvider:
-    """Inject active background obligations so the main agent does not duplicate them."""
+    """注入当前处于活跃状态的后台义务任务列表，防止主 Agent 重复创建同一任务。"""
 
     runtime_task_repo: Any
     source: str = "obligation_runtime_task"
@@ -49,7 +49,10 @@ class ObligationRuntimeTaskAttentionProvider:
                 continue
             if str(payload.get("source") or "").strip() != "obligation":
                 continue
-            if str(task.get("service_role") or "").strip() != "mojing:obligation-dispatch":
+            if (
+                str(task.get("service_role") or "").strip()
+                != "mojing:obligation-dispatch"
+            ):
                 continue
             status = normalize_status(task.get("status"))
             if status not in ACTIVE_STATUSES:
@@ -69,20 +72,24 @@ class ObligationRuntimeTaskAttentionProvider:
                 f"用户之前要求或你之前承诺的{fact['label']}已经在后台触发，当前状态={status}。"
                 f"{fact['avoid']}；如果用户问进度，说明已经在处理中，完成或失败后会提醒。"
             )
-            metadata["tasks"].append({
-                "action_key": action_key,
-                "task_id": task_id,
-                "status": status,
-            })
+            metadata["tasks"].append(
+                {
+                    "action_key": action_key,
+                    "task_id": task_id,
+                    "status": status,
+                }
+            )
 
-        return [AttentionPacket(
-            content="".join(lines),
-            source=self.source,
-            priority=self.priority,
-            lifetime="one_turn",
-            placement=self.placement,
-            metadata=metadata,
-        )]
+        return [
+            AttentionPacket(
+                content="".join(lines),
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata=metadata,
+            )
+        ]
 
     async def _recent_tasks(self, tenant_key: str) -> list[dict[str, Any]]:
         try:
@@ -96,5 +103,6 @@ class ObligationRuntimeTaskAttentionProvider:
                 tenant_key=tenant_key,
                 limit=self.recent_limit,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("obligation runtime task lookup failed tenant={}: {}", tenant_key, exc)
             return []

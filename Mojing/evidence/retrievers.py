@@ -1,8 +1,7 @@
-"""Internal evidence retrievers.
+"""内部多路证据检索器实现。
 
-These classes are not model-visible tools. They are implementation details
-behind RetrieveEvidenceTool, keeping the public tool surface small while still
-allowing text memory and historical image evidence to evolve independently.
+此类封装类不直接作为大模型可见工具暴露，而是统一收口在 ''RetrieveEvidenceTool'' 背后；
+借此保持对大模型暴露的工具面极简稳定，同时允许文本长期记忆检索与历史测肤图像检索各自独立演进。
 """
 
 from __future__ import annotations
@@ -14,17 +13,17 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from Mojing.llm.base import LLMProvider
+from Mojing.llm.messages import UserMessage
 from Mojing.product_resolver.bm25 import BM25
 from Mojing.services.image_download import (
     ImageDownloadError,
     fresh_download_url,
     needs_fresh_download_url,
 )
-from simpleclaw.llm.chunks import TextChunk
-from simpleclaw.runtime.items import RuntimeMessageItem
 
 if TYPE_CHECKING:
-    from simpleclaw.llm.base import LLMProvider
+    from Mojing.llm.base import LLMProvider
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.memory_repo import AgentMemory
 
@@ -50,13 +49,13 @@ _LITE_SELECT_PROMPT = """\
 
 
 class TextMemoryRetriever:
-    """Prefetch and retrieve text memory evidence for a turn."""
+    """负责单回合内的文本记忆预取(Prefetch)与按需检索执行。"""
 
     def __init__(
         self,
         *,
-        llm: "LLMProvider",
-        memory: "AgentMemory",
+        llm: LLMProvider,
+        memory: AgentMemory,
         fast_hybrid_only: bool = False,
     ) -> None:
         self._llm = llm
@@ -65,19 +64,31 @@ class TextMemoryRetriever:
         self._query = ""
         self._prefetch_task: asyncio.Task | None = None
 
-    def set_context(self, *, query: str = "", should_prefetch: bool = False, **_) -> None:
+    def set_context(
+        self, *, query: str = "", should_prefetch: bool = False, **_
+    ) -> None:
         self._query = str(query or "")
         self._prefetch_task = None
         if self._query and should_prefetch:
             logger.info("text evidence prefetch start: query={!r}", self._query[:60])
             self._prefetch_task = asyncio.create_task(self._prefetch(self._query))
 
-    async def retrieve(self) -> str:
+    async def retrieve(self, *, query: str | None = None) -> str:
+        eff_query = str(query or "").strip()
+        if eff_query:
+            try:
+                recalled = await self._prefetch(eff_query)
+            except Exception as exc:
+                logger.warning("text evidence retrieve failed: {}", exc)
+                return "（记忆召回失败，请直接根据已知信息回答）"
+            return recalled or "（未找到相关历史记忆）"
         if self._prefetch_task is None:
             logger.info("text evidence retrieve: no prefetch task")
             return ""
         prefetch_done = self._prefetch_task.done()
-        logger.info("text evidence retrieve: awaiting prefetch (already_done={})", prefetch_done)
+        logger.info(
+            "text evidence retrieve: awaiting prefetch (already_done={})", prefetch_done
+        )
         try:
             recalled = await self._prefetch_task
         except Exception as exc:
@@ -101,18 +112,32 @@ class TextMemoryRetriever:
 
         if self._fast_hybrid_only:
             chosen_ids = _keyword_match(query, all_items)
-            logger.info("text evidence prefetch (fast_hybrid_only): kw_ids={}", chosen_ids)
-        else:
-            kw_task = asyncio.create_task(_keyword_match_async(query, all_items))
-            lm_task = asyncio.create_task(self._lite_model_select(query, all_items))
-            kw_ids, lm_ids = await asyncio.gather(kw_task, lm_task)
             logger.info(
-                "text evidence prefetch: kw_ids={} lm_ids={} using={}",
-                kw_ids,
-                lm_ids,
-                "lm" if lm_ids else "kw",
+                "text evidence prefetch (fast_hybrid_only): kw_ids={}", chosen_ids
             )
-            chosen_ids = lm_ids if lm_ids else kw_ids
+        else:
+            kw_ids = await _keyword_match_async(query, all_items)
+            if kw_ids and len(all_items) <= 6:
+                chosen_ids = kw_ids
+                logger.info(
+                    "text evidence prefetch (fast kw hit): kw_ids={}", chosen_ids
+                )
+            else:
+                try:
+                    lm_ids = await asyncio.wait_for(
+                        self._lite_model_select(query, all_items),
+                        timeout=1.8,
+                    )
+                except Exception as exc:
+                    logger.warning("text evidence lite_select timed out/failed, using kw_ids: {}", exc)
+                    lm_ids = []
+                logger.info(
+                    "text evidence prefetch: kw_ids={} lm_ids={} using={}",
+                    kw_ids,
+                    lm_ids,
+                    "lm" if lm_ids else "kw",
+                )
+                chosen_ids = lm_ids if lm_ids else kw_ids
         if not chosen_ids:
             logger.info("text evidence prefetch: no items selected")
             return ""
@@ -121,7 +146,10 @@ class TextMemoryRetriever:
         if not chosen_items:
             return ""
 
-        logger.info("text evidence prefetch: selected_keys={}", [item.key for item in chosen_items])
+        logger.info(
+            "text evidence prefetch: selected_keys={}",
+            [item.key for item in chosen_items],
+        )
         parts = ["# 相关历史记忆"]
         for item in chosen_items:
             description = str(item.description or "").strip()
@@ -136,8 +164,7 @@ class TextMemoryRetriever:
 
     async def _lite_model_select(self, query: str, items: list) -> list[int]:
         index_lines = "\n".join(
-            _format_memory_index_item(i + 1, item)
-            for i, item in enumerate(items)
+            _format_memory_index_item(i + 1, item) for i, item in enumerate(items)
         )
         prompt = _LITE_SELECT_PROMPT.format(
             limit=_MAX_RECALL_TOPICS,
@@ -147,27 +174,40 @@ class TextMemoryRetriever:
         logger.debug("text evidence lite_select prompt index:\n{}", index_lines)
         raw = ""
         try:
-            async for chunk in self._llm.stream_with_retry(
-                [RuntimeMessageItem(role="user", content=prompt)],
-                max_tokens=64,
-                temperature=0.0,
-            ):
-                if isinstance(chunk, TextChunk):
-                    raw += chunk.token
-            raw = raw.strip()
+            if hasattr(self._llm, "ainvoke"):
+                resp = await self._llm.ainvoke([UserMessage(content=prompt)])
+                raw = str(getattr(resp, "content", "") or "").strip()
+            else:
+                parts: list[str] = []
+                async for chunk in self._llm.stream_with_retry(
+                    [UserMessage(content=prompt)],
+                    tools=None,
+                    max_tokens=64,
+                    temperature=0.0,
+                ):
+                    tok = (
+                        getattr(chunk, "content", None)
+                        or getattr(chunk, "delta", None)
+                        or ""
+                    )
+                    if tok:
+                        parts.append(str(tok))
+                raw = "".join(parts).strip()
             logger.info("text evidence lite_select raw_output={!r}", raw)
             result = json.loads(raw)
             if isinstance(result, list):
                 return [int(x) - 1 for x in result if isinstance(x, int) and x >= 1]
         except Exception as exc:
-            logger.warning("text evidence lite_select failed: {} raw={!r}", exc, raw[:80])
+            logger.warning(
+                "text evidence lite_select failed: {} raw={!r}", exc, raw[:80]
+            )
         return []
 
 
 class HistoricalImageRetriever:
-    """Retrieve the latest usable historical image for a tenant."""
+    """检索指定租户最近一条可用的历史测肤/护肤品图像资产。"""
 
-    def __init__(self, *, image_repo: "ImageRepository") -> None:
+    def __init__(self, *, image_repo: ImageRepository) -> None:
         self._image_repo = image_repo
         self._tenant_key = "__default__"
         self._media: list[str] = []
@@ -183,7 +223,9 @@ class HistoricalImageRetriever:
     ) -> None:
         if tenant_key:
             self._tenant_key = tenant_key
-        self._media = [str(ref).strip() for ref in (media or []) if str(ref or "").strip()]
+        self._media = [
+            str(ref).strip() for ref in (media or []) if str(ref or "").strip()
+        ]
         self._prefetch_task = None
         if should_prefetch:
             logger.info(
@@ -193,10 +235,20 @@ class HistoricalImageRetriever:
             )
             self._prefetch_task = asyncio.create_task(self._lookup())
 
-    async def retrieve(self) -> dict[str, Any]:
+    async def retrieve(
+        self,
+        *,
+        tenant_key: str | None = None,
+        media: list[str] | None = None,
+    ) -> dict[str, Any]:
+        if tenant_key is not None or media is not None:
+            return await self._lookup(tenant_key=tenant_key, media=media)
         if self._prefetch_task is not None:
             prefetch_done = self._prefetch_task.done()
-            logger.info("historical image evidence retrieve: awaiting prefetch (already_done={})", prefetch_done)
+            logger.info(
+                "historical image evidence retrieve: awaiting prefetch (already_done={})",
+                prefetch_done,
+            )
             try:
                 return await self._prefetch_task
             except ImageDownloadError:
@@ -214,9 +266,21 @@ class HistoricalImageRetriever:
                 }
         return await self._lookup()
 
-    async def _lookup(self) -> dict[str, Any]:
-        tenant_key = str(self._tenant_key or "").strip()
-        if not tenant_key or tenant_key == "__default__":
+    async def _lookup(
+        self,
+        *,
+        tenant_key: str | None = None,
+        media: list[str] | None = None,
+    ) -> dict[str, Any]:
+        eff_tenant = str(
+            (tenant_key if tenant_key is not None else self._tenant_key) or ""
+        ).strip()
+        eff_media = (
+            [str(ref).strip() for ref in media if str(ref or "").strip()]
+            if media is not None
+            else list(self._media)
+        )
+        if not eff_tenant or eff_tenant == "__default__":
             return {
                 "ok": True,
                 "action": "image_unavailable",
@@ -229,11 +293,15 @@ class HistoricalImageRetriever:
 
         try:
             record = await self._image_repo.get_latest_succeeded_record_excluding(
-                tenant_key,
-                exclude_refs=self._media,
+                eff_tenant,
+                exclude_refs=eff_media,
             )
         except Exception as exc:
-            logger.warning("historical image evidence lookup failed: tenant={} err={}", tenant_key, exc)
+            logger.warning(
+                "historical image evidence lookup failed: tenant={} err={}",
+                eff_tenant,
+                exc,
+            )
             return {
                 "ok": True,
                 "action": "image_unavailable",
@@ -257,8 +325,10 @@ class HistoricalImageRetriever:
             }
         image_url = await _model_visible_image_url(image_url)
 
-        excluded_current_turn = bool(self._media)
-        source = "latest_before_current_turn" if excluded_current_turn else "latest_known"
+        excluded_current_turn = bool(eff_media)
+        source = (
+            "latest_before_current_turn" if excluded_current_turn else "latest_known"
+        )
         return {
             "ok": True,
             "action": "image_fetched",
@@ -277,9 +347,9 @@ class HistoricalImageRetriever:
 
 
 class RecentAnalysisImageRetriever:
-    """Retrieve the latest image that has entered the image analysis flow."""
+    """检索最近一张已正式进入测肤图像分析流水线的历史照片。"""
 
-    def __init__(self, *, image_repo: "ImageRepository") -> None:
+    def __init__(self, *, image_repo: ImageRepository) -> None:
         self._image_repo = image_repo
         self._tenant_key = "__default__"
         self._media: list[str] = []
@@ -295,7 +365,9 @@ class RecentAnalysisImageRetriever:
     ) -> None:
         if tenant_key:
             self._tenant_key = tenant_key
-        self._media = [str(ref).strip() for ref in (media or []) if str(ref or "").strip()]
+        self._media = [
+            str(ref).strip() for ref in (media or []) if str(ref or "").strip()
+        ]
         self._prefetch_task = None
         if should_prefetch:
             logger.info(
@@ -305,7 +377,14 @@ class RecentAnalysisImageRetriever:
             )
             self._prefetch_task = asyncio.create_task(self._lookup())
 
-    async def retrieve(self) -> dict[str, Any]:
+    async def retrieve(
+        self,
+        *,
+        tenant_key: str | None = None,
+        media: list[str] | None = None,
+    ) -> dict[str, Any]:
+        if tenant_key is not None or media is not None:
+            return await self._lookup(tenant_key=tenant_key, media=media)
         if self._prefetch_task is not None:
             prefetch_done = self._prefetch_task.done()
             logger.info(
@@ -317,22 +396,40 @@ class RecentAnalysisImageRetriever:
             except ImageDownloadError:
                 raise
             except Exception as exc:
-                logger.warning("recent analysis image evidence prefetch failed: {}", exc)
+                logger.warning(
+                    "recent analysis image evidence prefetch failed: {}", exc
+                )
                 return _recent_image_unavailable("image_lookup_failed")
         return await self._lookup()
 
-    async def _lookup(self) -> dict[str, Any]:
-        tenant_key = str(self._tenant_key or "").strip()
-        if not tenant_key or tenant_key == "__default__":
+    async def _lookup(
+        self,
+        *,
+        tenant_key: str | None = None,
+        media: list[str] | None = None,
+    ) -> dict[str, Any]:
+        eff_tenant = str(
+            (tenant_key if tenant_key is not None else self._tenant_key) or ""
+        ).strip()
+        eff_media = (
+            [str(ref).strip() for ref in media if str(ref or "").strip()]
+            if media is not None
+            else list(self._media)
+        )
+        if not eff_tenant or eff_tenant == "__default__":
             return _recent_image_unavailable("missing_tenant")
 
         try:
             record = await self._image_repo.get_latest_analysis_record_excluding(
-                tenant_key,
-                exclude_refs=self._media,
+                eff_tenant,
+                exclude_refs=eff_media,
             )
         except Exception as exc:
-            logger.warning("recent analysis image evidence lookup failed: tenant={} err={}", tenant_key, exc)
+            logger.warning(
+                "recent analysis image evidence lookup failed: tenant={} err={}",
+                eff_tenant,
+                exc,
+            )
             return _recent_image_unavailable("image_lookup_failed")
 
         image_url = str((record or {}).get("image_ref") or "").strip()
@@ -356,8 +453,8 @@ class RecentAnalysisImageRetriever:
             "excluded_current_turn": bool(self._media),
             "message_focus": (
                 "已取到用户最近一张进入图片分析流程的自拍候选图。"
-                if result_ready else
-                "已取到用户最近一张进入图片分析流程的自拍候选图；完整图片分析仍在处理中。"
+                if result_ready
+                else "已取到用户最近一张进入图片分析流程的自拍候选图；完整图片分析仍在处理中。"
                 "你可以基于图片本身判断清晰度和做简短视觉反馈，"
                 "但不要声称图片分析结果、长期肌肤画像或 USER.md 已经完成更新。"
             ),
@@ -365,11 +462,10 @@ class RecentAnalysisImageRetriever:
 
 
 async def _model_visible_image_url(image_url: str) -> str:
-    """Return a URL the vision model can download right now.
+    """返回视觉大模型当前可直接下载读取的有效图片 URL。
 
-    Ordinary links pass through. Stored HotGo or TOS photo addresses are
-    exchanged for a newly signed direct link. A failed refresh is raised so
-    the turn records the error instead of inventing a user-facing excuse.
+    常规公开链接直接透传；存储在 Go Backend 或对象存储(TOS)的受保护图片地址
+    会实时置换为带时效签名的直链。若签名刷新失败则显式抛出异常记录错误，绝不静默降级或编造借口。
     """
 
     if not needs_fresh_download_url(image_url):
@@ -424,11 +520,13 @@ def _keyword_match(query: str, items: list) -> list[int]:
     if not items or not (query or "").strip():
         return []
     docs = [
-        " ".join([
-            str(getattr(item, "key", "") or ""),
-            str(getattr(item, "description", "") or ""),
-            _content_preview(str(getattr(item, "content", "") or "")),
-        ])
+        " ".join(
+            [
+                str(getattr(item, "key", "") or ""),
+                str(getattr(item, "description", "") or ""),
+                _content_preview(str(getattr(item, "content", "") or "")),
+            ]
+        )
         for item in items
     ]
     bm25_scores = BM25(docs).scores(query)
@@ -446,7 +544,7 @@ def _keyword_match(query: str, items: list) -> list[int]:
 
 def _tokenize(text: str) -> list[str]:
     tokens = text.split()
-    tokens += [text[j: j + 2] for j in range(len(text) - 1)]
+    tokens += [text[j : j + 2] for j in range(len(text) - 1)]
     return tokens
 
 

@@ -1,11 +1,15 @@
-"""Application wiring for Mojing internal task workers."""
+"""Mojing 内部后台异步任务 Worker 池的应用级依赖装配与启动入口。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
-from Mojing.runtime.hosting.task_worker import FinalFailureHandler, TaskExecutor, TaskWorker
+from Mojing.runtime.hosting.task_worker import (
+    FinalFailureHandler,
+    TaskExecutor,
+    TaskWorker,
+)
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,4 +1,4 @@
-"""PostgreSQL persistence for memory ledger governance records."""
+"""记忆账本与记忆演进治理记录的 PostgreSQL 持久化仓储。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from simpleclaw.memory.ledger import (
+from Mojing.infra.json_utils import json_or_none as _json_or_none, parse_json_safe
+from Mojing.memory.ledger import (
     MemoryLedgerDreamStatus,
     MemoryLedgerRecord,
     MemoryLedgerStatus,
@@ -14,7 +15,6 @@ from simpleclaw.memory.ledger import (
     now_ms,
 )
 from Mojing.storage.database import Database
-
 
 _PG_SELECT_COLUMNS = """
     ledger_id, COALESCE(tenant_key, user_id) AS tenant_key, session_id AS session_key,
@@ -28,7 +28,7 @@ _PG_SELECT_COLUMNS = """
 
 
 class MemoryLedgerRepository:
-    """Persist memory ledger records in agent.agent_memory_ledgers."""
+    """将长期记忆账本变更与巩固轨迹写入 ''agent.agent_memory_ledgers'' 表。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -51,9 +51,9 @@ class MemoryLedgerRepository:
                     ($1, $2, $2, $3, $4, $5, $6,
                      $7, $8, $9, $10,
                      $11, $12, $13,
-                     $14, $15, $16, $17::jsonb,
-                     $18::jsonb, $19::jsonb, $20::jsonb,
-                     $21::jsonb, $22, $23, COALESCE($24::jsonb, '{}'::jsonb),
+                     $14, $15, $16, COALESCE($17::jsonb, '[]'::jsonb),
+                     COALESCE($18::jsonb, '{}'::jsonb), COALESCE($19::jsonb, '[]'::jsonb), COALESCE($20::jsonb, '{}'::jsonb),
+                     COALESCE($21::jsonb, '{}'::jsonb), $22, $23, COALESCE($24::jsonb, '{}'::jsonb),
                      $25, $25, $26, false)
                 ON CONFLICT (ledger_id) DO UPDATE SET
                     updated_at = EXCLUDED.updated_at,
@@ -87,6 +87,7 @@ class MemoryLedgerRepository:
                 _pg_dt(record.completed_at_ms),
             )
         return record
+
     async def get_ledger(self, ledger_id: str) -> MemoryLedgerRecord | None:
         ledger_id = str(ledger_id or "").strip()
         if not ledger_id:
@@ -103,6 +104,7 @@ class MemoryLedgerRepository:
                 ledger_id,
             )
         return _record_from_row(dict(row)) if row else None
+
     async def update_ledger(
         self,
         ledger_id: str,
@@ -134,10 +136,18 @@ class MemoryLedgerRepository:
             "status": status,
             "runtime_task_id": runtime_task_id,
             "trace_id": trace_id,
-            "memory_before_json": _snapshot_json(memory_before) if memory_before is not None else None,
-            "memory_actions_json": _json_or_none(memory_actions) if memory_actions is not None else None,
-            "memory_after_json": _snapshot_json(memory_after) if memory_after is not None else None,
-            "business_snapshot_json": _json_or_none(business_snapshot) if business_snapshot is not None else None,
+            "memory_before_json": _snapshot_json(memory_before)
+            if memory_before is not None
+            else None,
+            "memory_actions_json": _json_or_none(memory_actions)
+            if memory_actions is not None
+            else None,
+            "memory_after_json": _snapshot_json(memory_after)
+            if memory_after is not None
+            else None,
+            "business_snapshot_json": _json_or_none(business_snapshot)
+            if business_snapshot is not None
+            else None,
             "dream_status": dream_status,
             "last_error": last_error,
             "metadata_json": _json_or_none(metadata) if metadata is not None else None,
@@ -163,13 +173,14 @@ class MemoryLedgerRepository:
             await conn.execute(
                 f"""
                 UPDATE agent.agent_memory_ledgers
-                SET {', '.join(assignments)}
+                SET {", ".join(assignments)}
                 WHERE ledger_id = ${len(params)}
                   AND deleted = false
                 """,
                 *params,
             )
         return await self.get_ledger(ledger_id)
+
     async def list_dream_pending(
         self,
         *,
@@ -191,7 +202,7 @@ class MemoryLedgerRepository:
                 f"""
                 SELECT {_PG_SELECT_COLUMNS}
                 FROM agent.agent_memory_ledgers
-                WHERE {' AND '.join(where)}
+                WHERE {" AND ".join(where)}
                 ORDER BY created_at ASC
                 LIMIT ${len(params)}
                 """,
@@ -266,7 +277,9 @@ class MemoryLedgerRepository:
         candidate_id: str,
         metadata: dict[str, Any] | None = None,
     ) -> list[MemoryLedgerRecord]:
-        ids = [str(item or "").strip() for item in ledger_ids if str(item or "").strip()]
+        ids = [
+            str(item or "").strip() for item in ledger_ids if str(item or "").strip()
+        ]
         if not ids:
             return []
         merged_metadata = dict(metadata or {})
@@ -289,6 +302,8 @@ class MemoryLedgerRepository:
                 _json_or_none(merged_metadata) or "{}",
             )
         return [_record_from_row(dict(row)) for row in rows]
+
+
 def _record_from_row(row: dict[str, Any]) -> MemoryLedgerRecord:
     return MemoryLedgerRecord(
         ledger_id=str(row.get("ledger_id") or ""),
@@ -332,20 +347,9 @@ def _snapshot_from_json(value: Any) -> MemorySnapshot | None:
     )
 
 
-def _json_or_none(value: Any) -> str | None:
-    if value is None:
-        return None
-    return json.dumps(value, ensure_ascii=False, default=str)
-
-
 def _decode_json(value: Any) -> Any:
-    if isinstance(value, (bytes, bytearray)):
-        value = value.decode("utf-8", errors="replace")
-    if isinstance(value, str):
-        try:
-            return json.loads(value)
-        except Exception:
-            return None
+    if isinstance(value, (bytes, bytearray, str)):
+        return parse_json_safe(value, default=None)
     return value
 
 

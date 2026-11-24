@@ -1,11 +1,11 @@
-"""Kafka contract for notifying HotGo about persisted hardware dialogue changes."""
+"""向 Go Backend 通知持久化硬件语音对话流及实时分片变更的 Kafka 消息契约。"""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
+from Mojing.runtime.timing import utc_now
 
 HARDWARE_DIALOGUE_TOPIC = "hardware_dialogue"
 HARDWARE_DIALOGUE_CHANGED = "hardware_dialogue.changed"
@@ -27,17 +27,19 @@ def build_hardware_dialogue_changed_envelope(
     user_id = _required_text(user_id, "user_id")
     session_id = _required_text(session_id, "session_id")
     source_id = str(ingress_id or message_id or "").strip()
-    idempotency_key = f"{HARDWARE_DIALOGUE_CHANGED}:{user_id}:{session_id}:{source_id or 'turn'}"
+    idempotency_key = (
+        f"{HARDWARE_DIALOGUE_CHANGED}:{user_id}:{session_id}:{source_id or 'turn'}"
+    )
     event_id = str(uuid5(NAMESPACE_URL, idempotency_key))
-    occurred_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    occurred_at = utc_now()
     trace_id = str(trace_id or source_id or event_id).strip()
     owner_user_id = str(owner_user_id or user_id).strip()
     binding_id = str(binding_id or "").strip()
     envelope = {
         "schema_version": "1.0",
         "msg_id": event_id,
-        # The common Kafka adapter requires task_id in message headers. For
-        # this resource event the session is the stable partitioning key.
+        # 通用 Kafka 信封适配器要求消息头携带 task_id;对于硬件资源变更类事件，
+        # 统一以 session_id 作为稳定分区键以保证单设备对话保序到达。
         "task_id": session_id,
         "idempotency_key": idempotency_key,
         "trace_id": trace_id,
@@ -71,7 +73,9 @@ class HardwareDialogueChangedPublisher:
 
     def publish_changed(self, **fields: Any) -> dict[str, Any]:
         envelope = build_hardware_dialogue_changed_envelope(**fields)
-        return self.publisher.publish(envelope, topic=self.topic, key=envelope["session_id"])
+        return self.publisher.publish(
+            envelope, topic=self.topic, key=envelope["session_id"]
+        )
 
     def publish_chunk(self, **fields: Any) -> dict[str, Any]:
         envelope = build_hardware_dialogue_chunk_envelope(**fields)
@@ -79,9 +83,16 @@ class HardwareDialogueChangedPublisher:
         publish_fn = getattr(self.publisher, "publish", None)
         if publish_fn is not None:
             try:
-                return self.publisher.publish(envelope, topic=self.topic, key=envelope["session_id"], flush=should_flush)
+                return self.publisher.publish(
+                    envelope,
+                    topic=self.topic,
+                    key=envelope["session_id"],
+                    flush=should_flush,
+                )
             except TypeError:
-                return self.publisher.publish(envelope, topic=self.topic, key=envelope["session_id"])
+                return self.publisher.publish(
+                    envelope, topic=self.topic, key=envelope["session_id"]
+                )
         return {}
 
 
@@ -101,15 +112,13 @@ def build_hardware_dialogue_chunk_envelope(
     owner_user_id: str = "",
     binding_id: str = "",
 ) -> dict[str, Any]:
-    """Build an incremental hardware dialogue text chunk for realtime streaming."""
+    """构造用于硬件端实时流式下发的增量语音对话文本分片载荷。"""
     user_id = _required_text(user_id, "user_id")
     session_id = _required_text(session_id, "session_id")
     source_id = str(ingress_id or message_id or "").strip()
-    idempotency_key = (
-        f"{HARDWARE_DIALOGUE_CHUNK}:{user_id}:{session_id}:{source_id or 'turn'}:{int(seq)}:{bool(final)}"
-    )
+    idempotency_key = f"{HARDWARE_DIALOGUE_CHUNK}:{user_id}:{session_id}:{source_id or 'turn'}:{int(seq)}:{bool(final)}"
     event_id = str(uuid5(NAMESPACE_URL, idempotency_key))
-    occurred_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    occurred_at = utc_now()
     trace_id = str(trace_id or source_id or event_id).strip()
     owner_user_id = str(owner_user_id or user_id).strip()
     binding_id = str(binding_id or "").strip()

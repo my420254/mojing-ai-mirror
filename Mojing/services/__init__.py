@@ -1,1 +1,1 @@
-"""Shared service helpers for Mojing."""
+"""Mojing 外部微服务网关客户端与领域共享数据访问服务子包。"""

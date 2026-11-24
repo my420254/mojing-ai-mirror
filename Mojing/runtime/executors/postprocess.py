@@ -1,22 +1,23 @@
-"""Post-turn document postprocess executors."""
+"""对话回合结束后的用户档案与长期记忆异步后处理执行器。"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 
 if TYPE_CHECKING:
-    from simpleclaw.harness.hooks import PostrunHook
+    from Mojing.harness.hooks import PostrunHook
 
 
 def make_postprocess_executor(
-    hook: "PostrunHook",
+    hook: PostrunHook,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """PostprocessHook：用 LLM 重写 USER.md。"""
-    from simpleclaw.harness.hooks import TurnContext
+    from Mojing.harness.hooks import TurnContext
     from Mojing.storage.document_repo import document_write_context
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:

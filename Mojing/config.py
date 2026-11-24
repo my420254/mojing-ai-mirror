@@ -1,5 +1,3 @@
-"""Mojing 应用配置。"""
-
 from __future__ import annotations
 
 import os
@@ -8,7 +6,7 @@ from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
-from simpleclaw.llm.config import VolcengineConfig
+from Mojing.llm.volcengine_chat_model import VolcengineConfig
 from Mojing.runtime.kafka.kafka_adapter import AgentKafkaMqSettings
 
 load_dotenv()
@@ -19,11 +17,9 @@ _WORKSPACE = Path(__file__).parent / "workspace"
 # compliance.md 是跨主 Agent + 子 Agent 共用的合规约束；同样通过 load_compliance() 注入到子 Agent。
 _APP_PROMPT_FILES = ("Agent.md", "SOUL.md", "TOOL.md")
 _DEVICE_PROMPT_FILES = ("Agent.md", "SOUL.md", "TOOL.md")
-_STABLE_FILES = (*_APP_PROMPT_FILES, "compliance.md")  # backwards-compatible alias for tooling
-_JOURNEY_DIR = (_WORKSPACE / "journey") if (_WORKSPACE / "journey").is_dir() else (_WORKSPACE / " journey")
+_STABLE_FILES = (*_APP_PROMPT_FILES, "compliance.md")  # 兼容外部测试与工具链的历史文件名别名
 _COMPLIANCE_FILE = "compliance.md"
 _DEVICE_PROMPT_DIR = _WORKSPACE / "device"
-_DEVICE_JOURNEY_DIR = _DEVICE_PROMPT_DIR / "journey"
 
 
 def make_agent_skin_analysis_mq_settings() -> AgentKafkaMqSettings:
@@ -172,26 +168,6 @@ def _env_bool(key: str, default: bool) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
-def make_tos_config() -> dict[str, str]:
-    """火山 TOS 直传配置（/admin/lab 历史照片回填用）。
-
-    AK/SK 缺失时返回空串，由调用方（lab 路由）给出友好报错，不在启动期 fail fast——
-    该配置仅测试工具使用，不应阻塞主服务启动。
-    """
-    return {
-        "access_key": os.getenv("TOS_ACCESS_KEY", "").strip(),
-        "secret_key": os.getenv("TOS_SECRET_KEY", "").strip(),
-        "bucket": os.getenv("TOS_BUCKET", "mojing-photo-cat").strip(),
-        "region": os.getenv("TOS_REGION", "tos-cn-guangzhou").strip(),
-        "endpoint": os.getenv("TOS_ENDPOINT", "tos-cn-guangzhou.volces.com").strip(),
-    }
-
-
-def make_lab_backfill_profile_timeout_s() -> int:
-    """/admin/lab 回填时单张照片等待外部分析画像落库的超时秒数。"""
-    return max(10, int(os.getenv("LAB_BACKFILL_PROFILE_TIMEOUT_S", "120")))
-
-
 def make_cabinet_import_url() -> str:
     explicit_url = os.getenv("MOJING_CABINET_IMPORT_URL", "").strip()
     if explicit_url:
@@ -252,36 +228,36 @@ def make_deep_research_service_timeout_s() -> float:
     return max(1.0, float(os.getenv("DEEP_RESEARCH_SERVICE_TIMEOUT_S", "5")))
 
 
-def make_hotgo_agent_message_enabled() -> bool:
-    return _env_bool("HOTGO_AGENT_MESSAGE_ENABLED", False)
+def make_backend_agent_message_enabled() -> bool:
+    return _env_bool("BACKEND_AGENT_MESSAGE_ENABLED", False)
 
 
-def make_hotgo_service_base_url() -> str:
-    return os.getenv("HOTGO_SERVICE_BASE_URL", "").strip().rstrip("/")
+def make_backend_service_base_url() -> str:
+    return os.getenv("BACKEND_SERVICE_BASE_URL", "").strip().rstrip("/")
 
 
-def make_hotgo_agent_message_base_url() -> str:
-    return make_hotgo_service_base_url()
+def make_backend_agent_message_base_url() -> str:
+    return make_backend_service_base_url()
 
 
-def make_hotgo_agent_projection_token() -> str:
+def make_backend_agent_projection_token() -> str:
     return (
         os.getenv("MOJING_AGENT_PROJECTION_TOKEN")
-        or os.getenv("HOTGO_AGENT_PROJECTION_TOKEN")
+        or os.getenv("AGENT_PROJECTION_TOKEN")
         or ""
     ).strip()
 
 
-def make_hotgo_agent_message_timeout_s() -> float:
-    return max(1.0, float(os.getenv("HOTGO_AGENT_MESSAGE_TIMEOUT_S", "5")))
+def make_backend_agent_message_timeout_s() -> float:
+    return max(1.0, float(os.getenv("BACKEND_AGENT_MESSAGE_TIMEOUT_S", "5")))
 
 
-def make_hotgo_agent_message_max_attempts() -> int:
-    return max(1, int(os.getenv("HOTGO_AGENT_MESSAGE_MAX_ATTEMPTS", "3")))
+def make_backend_agent_message_max_attempts() -> int:
+    return max(1, int(os.getenv("BACKEND_AGENT_MESSAGE_MAX_ATTEMPTS", "3")))
 
 
 def make_device_command_url() -> str:
-    return _make_hotgo_api_url("DEVICE_COMMAND_API_URL", "/internal/agent/device-commands")
+    return _make_backend_api_url("DEVICE_COMMAND_API_URL", "/internal/agent/device-commands")
 
 
 def make_device_command_timeout_s() -> float:
@@ -289,34 +265,33 @@ def make_device_command_timeout_s() -> float:
 
 
 def make_device_status_url() -> str:
-    return _make_hotgo_api_url("DEVICE_STATUS_API_URL", "/internal/agent/device-status")
+    return _make_backend_api_url("DEVICE_STATUS_API_URL", "/internal/agent/device-status")
 
 
 def make_device_status_timeout_s() -> float:
     return float(os.getenv("DEVICE_STATUS_TIMEOUT_S", "10"))
 
 
-def _make_hotgo_api_url(override_key: str, path: str) -> str:
+def _make_backend_api_url(override_key: str, path: str) -> str:
     explicit_url = os.getenv(override_key, "").strip()
     if explicit_url:
         return explicit_url
-    base_url = make_hotgo_service_base_url()
+    base_url = make_backend_service_base_url()
     if not base_url:
         return ""
     return f"{base_url}{path}"
 
 
 def make_volcengine_search_url() -> str:
-    """Return the Doubao Search Custom API endpoint used for weather cards."""
+    """返回天气卡片与外网检索专用的豆包定制搜索接口地址。"""
 
     return os.getenv("VOLCENGINE_SEARCH_URL", "https://open.feedcoopapi.com/search_api/web_search").strip()
 
 
 def make_volcengine_search_api_key() -> str:
-    """Return the dedicated Doubao Search Custom API key.
+    """返回专用于豆包搜索服务的独立 API Key。
 
-    This key has a distinct billing and permission scope from the keys used for
-    the LLM lanes, so it must not silently fall back to any model API key.
+    安全边界：该密钥具有独立的计费配额与访问权限域，严禁静默回退读取主对话模型 Key。
     """
 
     return os.getenv("VOLCENGINE_SEARCH_API_KEY", "").strip()
@@ -339,7 +314,7 @@ def make_llm_config() -> VolcengineConfig:
 
 
 def make_hook_llm_config() -> VolcengineConfig:
-    """后台异步任务（postprocess / cold path）用的 lite 模型，独立实例。
+    """后台异步任务(postprocess / cold path)用的 lite 模型，独立实例。
 
     """
     api_key = os.getenv("VOLCENGINE_HOOK_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
@@ -367,74 +342,59 @@ def make_llm_fallback_config() -> VolcengineConfig:
     )
 
 
-def make_simple_knowledge_llm_config() -> VolcengineConfig:
-    """简单·知识路用的无工具 lite 模型，走独立前缀缓存。"""
+def make_lite_llm_config() -> VolcengineConfig:
+    """主力轻量档(standard)用的 lite 模型，启用全量工具静态 prefix cache。"""
     api_key = (
         os.getenv("VOLCENGINE_LITE_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_HOOK_API_KEY", "").strip()
         or os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip()
         or os.environ["VOLCENGINE_API_KEY"]
     )
     return VolcengineConfig(
         api_key=api_key,
         api_base=os.getenv("VOLCENGINE_API_BASE"),
-        model=os.getenv("VOLCENGINE_LITE_MODEL", "doubao-seed-2-0-lite-260428"),
-        temperature=0.2,
-        max_tokens=512,
+        model=os.getenv(
+            "VOLCENGINE_LITE_MODEL",
+            os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260428"),
+        ),
+        temperature=0.35,
+        max_tokens=1024,
         thinking=False,
         prefix_cache=True,
     )
 
 
-def make_simple_action_llm_config() -> VolcengineConfig:
-    """简单·动作路用的控灯/音量 lite 模型，仅挂载 device_command 和 device_status。"""
+def make_mini_agent_llm_config() -> VolcengineConfig:
+    """快问快答与常规单跳工具档用的 mini 模型，启用全量工具静态 prefix cache。"""
     api_key = (
-        os.getenv("VOLCENGINE_LITE_API_KEY", "").strip()
+        os.getenv("VOLCENGINE_MINI_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_LITE_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_HOOK_API_KEY", "").strip()
         or os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip()
         or os.environ["VOLCENGINE_API_KEY"]
     )
     return VolcengineConfig(
         api_key=api_key,
         api_base=os.getenv("VOLCENGINE_API_BASE"),
-        model=os.getenv("VOLCENGINE_LITE_MODEL", "doubao-seed-2-0-lite-260428"),
-        temperature=0.1,
-        max_tokens=256,
+        model=os.getenv(
+            "VOLCENGINE_MINI_MODEL",
+            os.getenv("VOLCENGINE_FIRST_TOKEN_MODEL", "doubao-seed-2-0-mini-260428"),
+        ),
+        temperature=0.3,
+        max_tokens=1024,
         thinking=False,
         prefix_cache=True,
     )
-
-
-def make_first_token_llm_config() -> VolcengineConfig:
-    """first_token_llm 用的无工具 mini 模型，走 Responses prefix cache。"""
-    api_key = os.getenv("VOLCENGINE_FIRST_TOKEN_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
-    return VolcengineConfig(
-        api_key=api_key,
-        api_base=os.getenv("VOLCENGINE_API_BASE"),
-        model=os.getenv("VOLCENGINE_FIRST_TOKEN_MODEL", "doubao-seed-2-0-mini-260428"),
-        temperature=float(os.getenv("FIRST_TOKEN_TEMPERATURE", "0.6")),
-        max_tokens=int(os.getenv("FIRST_TOKEN_MAX_TOKENS", "48")),
-        thinking=False,
-        prefix_cache=True,
-    )
-
-
-def make_first_token_enabled() -> bool:
-    value = os.getenv("FIRST_TOKEN_LLM_ENABLED", "true").strip().lower()
-    return value not in {"0", "false", "no", "off"}
-
-
-def make_first_token_timeout_s() -> float:
-    return max(float(os.getenv("FIRST_TOKEN_TIMEOUT_MS", "2500")) / 1000.0, 0.05)
 
 
 def make_task_queue():
-    """Return the internal RuntimeTask queue backend.
+    """构建 Agent 内部轻量异步任务队列后端(默认优先使用 Redis Streams，未配时退化为内存队列)。
 
-    External async tool lifecycle events are handled by AGENT_MQ_DRIVER
-    (Kafka in production). This queue is only the Agent-internal RuntimeTask
-    dispatch queue. Prefer RUNTIME_TASK_REDIS_URL; REDIS_URL remains as a
-    compatibility fallback for older deployments.
+    架构区分：
+    - 外部 4 类高耗时任务生命周期事件由 AGENT_MQ_DRIVER(生产环境为 Kafka + PG Outbox)承载；
+    - 本队列专责后处理/记忆抽取等可重做短任务；优先读 RUNTIME_TASK_REDIS_URL，保留 REDIS_URL 兼容旧配置。
     """
-    from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
+    from Mojing.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
 
     redis_url = (
         os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()
@@ -460,10 +420,9 @@ def make_task_consumer_group() -> str:
 
 
 def make_dream_mutation_enabled(tenant_key: str = "") -> bool:
-    """Whether DreamSubagent may apply memory/document changes directly.
+    """控制 DreamSubagent 空闲整理阶段是否允许直接覆写用户长期记忆或文档。
 
-    Default is test-only: tenants created by scenario tests (`test_*`) can
-    exercise mutation tools, while production tenants remain artifact-only.
+    默认值 'test' 仅对 scenario 自动化测试租户(test_*)开放直写；线上生产租户保守产出提案产物而不直接修改记忆。
     """
 
     value = os.getenv("MOJING_DREAM_MUTATION_ENABLED", "test").strip().lower()
@@ -475,16 +434,18 @@ def make_dream_mutation_enabled(tenant_key: str = "") -> bool:
 
 
 def make_agent_postgres_kwargs() -> dict:
+    readonly_dsn = os.getenv("AGENT_POSTGRES_READONLY_DSN", "").strip() or None
     return dict(
         dsn=os.environ["AGENT_POSTGRES_DSN"],
+        readonly_dsn=readonly_dsn,
         min_size=int(os.getenv("AGENT_POSTGRES_POOL_MIN", "1")),
-        max_size=int(os.getenv("AGENT_POSTGRES_POOL_MAX", "10")),
+        max_size=int(os.getenv("AGENT_POSTGRES_POOL_MAX", "25")),
         command_timeout=float(os.getenv("AGENT_POSTGRES_COMMAND_TIMEOUT", "30")),
     )
 
 
 def load_compliance() -> str:
-    """读取共享合规约束文本（主 Agent + 子 Agent 共用）。
+    """读取共享合规约束文本(主 Agent + 子 Agent 共用)。
 
     主 Agent 通过 load_stable_sections() 自动包含；子 Agent 在 make_context_builder()
     里显式调用此函数追加到 stable_sections。
@@ -507,17 +468,7 @@ def load_workspace_section(name: str) -> str:
 
 
 def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> list[str]:
-    """从 workspace 目录读取稳定段落，按顺序返回字符串列表。
-
-    App surface:
-        workspace/Agent.md → SOUL.md → TOOL.md → compliance.md → workspace/ journey/{stage}.md
-
-    Device surface:
-        workspace/device/Agent.md → SOUL.md → TOOL.md → compliance.md
-        → workspace/device/journey/{stage}.md（缺失时只回退到 device/journey/novice.md）
-
-    Device 是独立 prompt bundle，不再继承 App 的 Agent/SOUL/TOOL/journey。
-    """
+    """从 workspace 目录读取稳定前缀段落（Agent -> SOUL -> TOOL -> compliance）。"""
     surface_key = _normalize_prompt_surface(prompt_surface)
     if surface_key == "device":
         return _load_device_stable_sections(stage)
@@ -525,26 +476,22 @@ def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> 
 
 
 def _load_app_stable_sections(stage: str = "novice") -> list[str]:
+    """加载 App 端统一稳定前缀段落（Agent -> SOUL -> TOOL -> compliance）。"""
+    del stage
     sections = _load_existing_files(_WORKSPACE / name for name in _APP_PROMPT_FILES)
     compliance = load_compliance()
     if compliance:
         sections.append(compliance)
-    journey_content = _read_prompt_file(_JOURNEY_DIR / f"{_safe_stage_name(stage)}.md")
-    if journey_content:
-        sections.append(journey_content)
     return sections
 
 
 def _load_device_stable_sections(stage: str = "novice") -> list[str]:
+    """加载硬件魔镜端统一稳定前缀段落（device/Agent -> SOUL -> TOOL -> compliance）。"""
+    del stage
     sections = _load_existing_files(_DEVICE_PROMPT_DIR / name for name in _DEVICE_PROMPT_FILES)
     compliance = load_compliance()
     if compliance:
         sections.append(compliance)
-    journey_path = _resolve_device_journey_path(stage)
-    if journey_path is not None:
-        journey_content = _read_prompt_file(journey_path)
-        if journey_content:
-            sections.append(journey_content)
     return sections
 
 
@@ -563,34 +510,6 @@ def _read_prompt_file(path: Path) -> str:
     return path.read_text(encoding="utf-8").strip()
 
 
-def _resolve_device_journey_path(stage: str = "novice") -> Path | None:
-    stage_name = _safe_stage_name(stage)
-    requested = _DEVICE_JOURNEY_DIR / f"{stage_name}.md"
-    if requested.exists():
-        return requested
-    fallback = _DEVICE_JOURNEY_DIR / "novice.md"
-    if fallback.exists():
-        return fallback
-    return None
-
-
-def _safe_stage_name(stage: str = "novice") -> str:
-    name = str(stage or "novice").strip() or "novice"
-    if "/" in name or "\\" in name:
-        return "novice"
-    return name
-
-
 def _normalize_prompt_surface(prompt_surface: str = "app") -> str:
     surface = str(prompt_surface or "app").strip().lower()
     return surface if surface in {"app", "device"} else "app"
-
-
-# ---------------------------------------------------------------------------
-# 历史兼容辅助函数（保留以兼容旧接口）
-# ---------------------------------------------------------------------------
-
-def load_system_prompt(tenant_key: str = "__default__") -> str:
-    """返回单一字符串格式的系统提示词（旧版接口，不含记忆/动态尾部）。"""
-    sections = load_stable_sections()
-    return "\n\n---\n\n".join(sections)

@@ -10,7 +10,9 @@ from __future__ import annotations
 from typing import Any
 
 
-def param_mismatches(expected: dict[str, Any], actual: Any, prefix: str = "") -> list[str]:
+def param_mismatches(
+    expected: dict[str, Any], actual: Any, prefix: str = ""
+) -> list[str]:
     if not isinstance(actual, dict):
         where = prefix or "参数"
         return [f"{where}: 期望对象, 实际为 {actual!r}"]
@@ -57,6 +59,23 @@ def judge_reply(
     return True, ""
 
 
+_LEGACY_CRON_MODE: dict[str, str] = {
+    "cron_add_once": "once",
+    "cron_add_interval": "interval",
+    "cron_add_cron": "cron",
+}
+
+
+def _call_matches_expected(expected_name: str, call: Any) -> bool:
+    if call.name == expected_name:
+        return True
+    expected_mode = _LEGACY_CRON_MODE.get(expected_name)
+    if expected_mode and call.name == "cron_schedule":
+        args = call.arguments or {}
+        return isinstance(args, dict) and args.get("mode") == expected_mode
+    return False
+
+
 def judge_tool_turn(
     *,
     expected_tool: str | tuple[Any, ...] | None,
@@ -72,7 +91,9 @@ def judge_tool_turn(
             return False, f"意外调用工具: {[c.name for c in calls]}"
         return True, ""
 
-    expected = (expected_tool,) if isinstance(expected_tool, str) else tuple(expected_tool)
+    expected = (
+        (expected_tool,) if isinstance(expected_tool, str) else tuple(expected_tool)
+    )
     if None in expected and not calls:
         return True, ""
 
@@ -80,27 +101,48 @@ def judge_tool_turn(
     params = expected_params or {}
     by_tool = expected_params_by_tool or {}
     if exact_tools:
-        actual = [call.name for call in calls]
-        if sorted(actual) != sorted(required) or len(actual) != len(set(actual)):
-            return False, f"工具应恰好是 {required}，实际调用: {actual}"
+        if len(calls) != len(required) or not all(
+            any(_call_matches_expected(exp_name, c) for c in calls)
+            for exp_name in required
+        ):
+            return (
+                False,
+                f"工具应恰好是 {required}，实际调用: {[c.name for c in calls]}",
+            )
     if require_all_tools:
-        names = {c.name for c in calls}
-        missing = [name for name in required if name not in names]
+        missing = [
+            name
+            for name in required
+            if not any(_call_matches_expected(name, c) for c in calls)
+        ]
         if missing:
             return False, f"缺少工具 {missing}，实际调用: {[c.name for c in calls]}"
         mismatches: list[str] = []
-        for call in calls:
-            if call.name not in required:
+        for exp_name in required:
+            matched_call = next(
+                (c for c in calls if _call_matches_expected(exp_name, c)), None
+            )
+            if matched_call is None:
                 continue
-            spec = by_tool.get(call.name, params if not by_tool else {})
-            mismatches.extend(param_mismatches(spec, call.arguments or {}))
+            spec = by_tool.get(exp_name, params if not by_tool else {})
+            mismatches.extend(param_mismatches(spec, matched_call.arguments or {}))
         if mismatches:
             return False, "工具参数不符合预期: " + ", ".join(mismatches)
         return True, ""
 
-    matched = next((call for call in calls if call.name in required), None)
+    matched = next(
+        (
+            call
+            for call in calls
+            if any(_call_matches_expected(exp_name, call) for exp_name in required)
+        ),
+        None,
+    )
     if matched is None:
-        return False, f"未匹配到预期工具 {required}，实际调用: {[c.name for c in calls]}"
+        return (
+            False,
+            f"未匹配到预期工具 {required}，实际调用: {[c.name for c in calls]}",
+        )
     mismatches = param_mismatches(params, matched.arguments or {})
     if mismatches:
         return False, "工具参数不符合预期: " + ", ".join(mismatches)

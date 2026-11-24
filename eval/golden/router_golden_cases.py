@@ -105,30 +105,30 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
     ),
 
     # =========================================================================
-    # 2. KNOWLEDGE (简单·知识路 - Lite 短前缀，无工具) 8 条
+    # 2. STANDARD (主力·Lite 全工具，含科普/控灯/单跳查柜与天气) 22 条
     # =========================================================================
     RouterGoldenCase(
         case_id="route_know_01",
         category="knowledge",
         name="防晒时机咨询",
         user_input="早上要涂防晒吗？",
-        expected_lane=RouteLane.KNOWLEDGE,
-        boundary_trap="防晒科普，无柜子字样，绝不走困难路",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="防晒科普，进入 Lite 主力档",
     ),
     RouterGoldenCase(
         case_id="route_know_02",
         category="knowledge",
         name="成分禁忌搭配",
         user_input="敏感肌能不能用烟酰胺？",
-        expected_lane=RouteLane.KNOWLEDGE,
-        boundary_trap="敏感肌成分问答，无需调用产品专论工具",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="敏感肌成分问答，进入 Lite 主力档",
     ),
     RouterGoldenCase(
         case_id="route_know_03",
         category="knowledge",
         name="洁面类型选择",
         user_input="我是干皮，用氨基酸洁面还是皂基洁面好？",
-        expected_lane=RouteLane.KNOWLEDGE,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="干皮洁面常识科普",
     ),
     RouterGoldenCase(
@@ -136,7 +136,7 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="knowledge",
         name="多步骤顺序安排",
         user_input="水乳精华面霜的正确涂抹顺序是什么？",
-        expected_lane=RouteLane.KNOWLEDGE,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="顺序常识，直出回答",
     ),
     RouterGoldenCase(
@@ -144,23 +144,23 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="knowledge",
         name="夏天油皮乳液推荐维度",
         user_input="大油皮夏天怎么控油保湿？",
-        expected_lane=RouteLane.KNOWLEDGE,
-        boundary_trap="泛指护肤指导，不涉及用户已录入柜子",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="日常护肤指导，进入 Lite 主力档",
     ),
     RouterGoldenCase(
         case_id="route_know_06",
         category="knowledge",
         name="复合礼貌问句",
         user_input="你好，我脸上最近总泛红是怎么回事？",
-        expected_lane=RouteLane.KNOWLEDGE,
-        boundary_trap="含'你好'但带护肤名词与问句，严禁漏入纯 CHAT，必须判定为知识路！",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="含'你好'但带护肤名词与问句，严禁漏入纯 CHAT！",
     ),
     RouterGoldenCase(
         case_id="route_know_07",
         category="knowledge",
         name="眼霜使用方法",
         user_input="眼霜早晚都要涂吗？",
-        expected_lane=RouteLane.KNOWLEDGE,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="常规护肤使用规范",
     ),
     RouterGoldenCase(
@@ -168,27 +168,24 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="knowledge",
         name="防晒卸妆常识",
         user_input="只涂了防晒需要用卸妆油卸吗？",
-        expected_lane=RouteLane.KNOWLEDGE,
-        boundary_trap="含'卸妆'但指常识，非控灯卸妆光，严禁误判为 ACTION！",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="含'卸妆'但指常识，进入 Lite 主力档",
     ),
 
-    # =========================================================================
-    # 3. ACTION (简单·动作路 - Lite 2工具，禁止拍照) 8 条
-    # =========================================================================
     RouterGoldenCase(
         case_id="route_act_01",
         category="action",
         name="场景光·护肤光模式",
         user_input="把灯调成护肤光",
-        expected_lane=RouteLane.ACTION,
-        boundary_trap="含'护肤光'整体词，必须判定为动作路！严禁因含'护肤'两字漏入知识路！",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="硬件场景光控制，进入带完整工具的 Lite 档",
     ),
     RouterGoldenCase(
         case_id="route_act_02",
         category="action",
         name="场景光·元气光模式",
         user_input="切换到元气光",
-        expected_lane=RouteLane.ACTION,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="8大场景光预设之一",
     ),
     RouterGoldenCase(
@@ -196,7 +193,7 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="action",
         name="亮度步进调暗",
         user_input="灯光太刺眼了，调暗一点",
-        expected_lane=RouteLane.ACTION,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="亮度调节指令",
     ),
     RouterGoldenCase(
@@ -204,7 +201,7 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="action",
         name="开关灯·关灯动作",
         user_input="帮我把灯关掉",
-        expected_lane=RouteLane.ACTION,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="关灯指令",
     ),
     RouterGoldenCase(
@@ -212,7 +209,7 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="action",
         name="开关灯·开灯动作",
         user_input="开一下灯",
-        expected_lane=RouteLane.ACTION,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="开灯指令",
     ),
     RouterGoldenCase(
@@ -220,7 +217,7 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="action",
         name="色温调节暖光",
         user_input="色温调成暖光",
-        expected_lane=RouteLane.ACTION,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="色温控制指令",
     ),
     RouterGoldenCase(
@@ -228,7 +225,7 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="action",
         name="音量步进调小",
         user_input="声音太大了，小声一点",
-        expected_lane=RouteLane.ACTION,
+        expected_lane=RouteLane.STANDARD,
         boundary_trap="设备音量调节指令",
     ),
     RouterGoldenCase(
@@ -236,61 +233,62 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
         category="action",
         name="离开房间动作",
         user_input="我先离开啦",
-        expected_lane=RouteLane.ACTION,
-        boundary_trap="触发 leaveRoom 硬件指令",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="触发 leaveRoom 硬件指令（或安全承接）",
     ),
 
-    # =========================================================================
-    # 4. HARD (复杂·困难路 - Pro / 2.1-lite 全量工具) 8 条
-    # =========================================================================
     RouterGoldenCase(
         case_id="route_hard_01",
-        category="hard",
+        category="standard_tool",
         name="柜内产品清点",
         user_input="我柜子里有什么",
-        expected_lane=RouteLane.HARD,
-        boundary_trap="触发 list_skincare_cabinet_products 工具",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="Lite 档直接查柜/读取 WARM 摘要",
     ),
     RouterGoldenCase(
         case_id="route_hard_02",
-        category="hard",
+        category="standard_tool",
         name="柜内指定产品查询",
         user_input="我柜子里的防晒霜过期了吗？",
-        expected_lane=RouteLane.HARD,
-        boundary_trap="虽含'防晒'，但明确指定'柜子里'，必须走困难路查柜！",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="日常护肤柜单跳查询，Lite 主力档承接",
     ),
     RouterGoldenCase(
         case_id="route_hard_03",
-        category="hard",
+        category="standard_tool",
         name="特定品牌成分深研",
         user_input="帮我查查雅诗兰黛小棕瓶的具体成分",
-        expected_lane=RouteLane.HARD,
-        boundary_trap="含特定品牌及成分查询，必须调用 research_skincare_product",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="单款产品成分查询，Lite 主力档承接",
     ),
     RouterGoldenCase(
         case_id="route_hard_04",
-        category="hard",
+        category="standard_tool",
         name="真实天气紫外线查询",
         user_input="我在广州天河，今天紫外线怎么样？查一下天气",
-        expected_lane=RouteLane.HARD,
-        boundary_trap="明确调用 query_weather 天气工具",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="明确调用 query_weather 天气工具，Lite 主力档承接",
     ),
     RouterGoldenCase(
         case_id="route_hard_05",
-        category="hard",
+        category="standard_tool",
         name="多轮入柜动作承接",
         user_input="刚才那款帮我入柜",
-        expected_lane=RouteLane.HARD,
-        boundary_trap="涉及代词指代与 confirm_skincare_cabinet_record 写操作",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="单步入柜写操作，Lite 主力档承接",
     ),
     RouterGoldenCase(
         case_id="route_hard_06",
-        category="hard",
+        category="standard_tool",
         name="异步长任务进度轮询",
         user_input="我的深度肤质报告生成好了没？",
-        expected_lane=RouteLane.HARD,
-        boundary_trap="长任务状态查询，触发 check_runtime_status",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="长任务状态查询，Lite 主力档触发 check_runtime_status",
     ),
+
+    # =========================================================================
+    # 3. HARD (复杂重推理 · Pro 全量工具) 2 条
+    # =========================================================================
     RouterGoldenCase(
         case_id="route_hard_07",
         category="hard",
@@ -303,10 +301,10 @@ ROUTER_GOLDEN_CASES: list[RouterGoldenCase] = [
     RouterGoldenCase(
         case_id="route_hard_08",
         category="hard",
-        name="多轮邀拍积极承接",
+        name="多轮问句短肯定回复（绝不落入 CHAT）",
         user_input="好啊，拍吧",
         last_assistant_reply="要不要拍张照片，我帮你仔细看看额头的闭口？",
-        expected_lane=RouteLane.HARD,
-        boundary_trap="上一轮助手在邀拍，虽然单句字面像闲聊，但结合上下文必须强制定向进入 HARD 路！",
+        expected_lane=RouteLane.STANDARD,
+        boundary_trap="上一轮助手在追问，严禁落入 0 工具 CHAT 路",
     ),
 ]

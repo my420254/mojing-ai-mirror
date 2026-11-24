@@ -1,23 +1,26 @@
-"""Refresh a stored photo address into a direct download URL.
+"""将持久化照片存储地址刷新为可直连下载的临时签名 URL。
 
-Historical turns keep whatever address was saved at upload time. That address
-may be HotGo's stable media path or an expired TOS signature. The vision model
-needs a direct object-storage URL signed for this request.
+历史对话回合中保存的是上传时的原始媒体引用，它可能是 Go Backend 的稳定媒体路径，
+也可能是已过期的对象存储(TOS)预签名链接；多模态视觉模型在当前请求必须拿到有效期内
+的可直连对象存储签名下载链接。
 """
 
 from __future__ import annotations
 
 from urllib.parse import urlparse
 
-from Mojing.config import make_hotgo_agent_projection_token, make_hotgo_service_base_url
+from Mojing.config import (
+    make_backend_agent_projection_token,
+    make_backend_service_base_url,
+)
 
 
 class ImageDownloadError(RuntimeError):
-    """A stored photo address could not be turned into a downloadable URL."""
+    """当存储的旧照片引用无法置换为有效的可下载直链时抛出的显式异常。"""
 
 
 def needs_fresh_download_url(image_url: str) -> bool:
-    """Return whether this stored address must be re-signed before model use."""
+    """判断当前存储的照片引用在提交给大模型前是否需要向后端重新申请直链签名。"""
 
     parsed = urlparse(str(image_url or "").strip())
     if not parsed.scheme or not parsed.netloc:
@@ -30,17 +33,19 @@ def needs_fresh_download_url(image_url: str) -> bool:
 
 
 async def fresh_download_url(image_url: str) -> str:
-    """Ask HotGo to sign a direct download URL for a stored photo address."""
+    """调用 Go Backend 媒体签名接口，为已存储的照片引用签发有时效限制的直连下载 URL。"""
 
-    base_url = make_hotgo_service_base_url()
-    token = make_hotgo_agent_projection_token()
+    base_url = make_backend_service_base_url()
+    token = make_backend_agent_projection_token()
     if not base_url or not token:
-        raise ImageDownloadError("HotGo image refresh is not configured")
+        raise ImageDownloadError("Backend image refresh is not configured")
 
     try:
         import httpx
     except ImportError as exc:
-        raise ImageDownloadError("httpx is required to refresh photo download URLs") from exc
+        raise ImageDownloadError(
+            "httpx is required to refresh photo download URLs"
+        ) from exc
 
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
@@ -55,12 +60,12 @@ async def fresh_download_url(image_url: str) -> str:
             response.raise_for_status()
             payload = response.json()
     except Exception as exc:
-        raise ImageDownloadError(f"HotGo image refresh failed: {exc}") from exc
+        raise ImageDownloadError(f"Backend image refresh failed: {exc}") from exc
 
     data = payload.get("data") if isinstance(payload, dict) else None
     download_url = ""
     if isinstance(data, dict):
         download_url = str(data.get("download_url") or "").strip()
     if not download_url:
-        raise ImageDownloadError("HotGo image refresh returned no download URL")
+        raise ImageDownloadError("Backend image refresh returned no download URL")
     return download_url

@@ -1,14 +1,9 @@
-"""Mojing application container and composition root."""
+"""Mojing 应用容器与核心组合根：集中管理基础设施、会话、Agent 与后台服务的装配。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from simpleclaw.llm.volcengine import VolcengineLLM
-from simpleclaw.runtime.scope_lock import ScopeLockRegistry
-from simpleclaw.runtime.services import RuntimeServices
-
-from Mojing.agent.main.first_token import FirstTokenAgent
 from Mojing.agent.main.main_agent import MainAgent
 from Mojing.api.composition.agents import build_agents
 from Mojing.api.composition.background import build_background
@@ -16,22 +11,32 @@ from Mojing.api.composition.bindings import BindingHandle
 from Mojing.api.composition.delivery import DeliveryBundle
 from Mojing.api.composition.infrastructure import build_infrastructure
 from Mojing.api.composition.sessions import build_sessions
-from Mojing.api.session_ingress import MainSessionIngressCoordinator, UserTurnExecutionContext
+from Mojing.api.session_ingress import (
+    MainSessionIngressCoordinator,
+    UserTurnExecutionContext,
+)
+from Mojing.llm.volcengine_chat_model import VolcengineChatModel
 from Mojing.runtime.hosting import ApplicationLifecycle
+from Mojing.runtime.scope_lock import ScopeLockRegistry
+from Mojing.runtime.services import RuntimeServices
 from Mojing.services.skin_processor import SkinProcessorProfileService
 from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
 from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.dream_repo import DreamRepository
-from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.hardware_ownership_repo import HardwareOwnershipRepository
+from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
 from Mojing.storage.obligation_repo import ObligationRepository
-from Mojing.storage.postgres_completion_event_repo import PostgresCompletionEventRepository
+from Mojing.storage.postgres_completion_event_repo import (
+    PostgresCompletionEventRepository,
+)
 from Mojing.storage.postgres_database import PostgresDatabase
 from Mojing.storage.postgres_runtime_task_repo import PostgresRuntimeTaskRepository
-from Mojing.storage.postgres_tool_invocation_repo import PostgresToolInvocationRepository
+from Mojing.storage.postgres_tool_invocation_repo import (
+    PostgresToolInvocationRepository,
+)
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.session_store import SessionStore
 from Mojing.storage.subagent_runtime_repo import SubagentRuntimeRepository
@@ -43,15 +48,13 @@ from Mojing.storage.tenant_state_repo import TenantStateRepository
 class AppContainer:
     db: PostgresDatabase
     agent_pg_db: PostgresDatabase
-    llm: VolcengineLLM
+    llm: VolcengineChatModel
+    lite_llm: VolcengineChatModel | None
     runtime: RuntimeServices
     task_scope_locks: ScopeLockRegistry
 
     main_agent: MainAgent
     main_session_ingress: MainSessionIngressCoordinator | None
-    first_token_agent: FirstTokenAgent | None
-    simple_knowledge_runner: object | None
-    simple_action_runner: object | None
     sessions: SessionStore
     subagent_store: SubagentStore
     cron_scheduler: object
@@ -78,8 +81,13 @@ class AppContainer:
     dream_wakeup: object
     memory_ledger_repo: MemoryLedgerRepository
     delivery: DeliveryBundle
+    weather_service: object | None = None
     session_guard: object | None = None
     tool_cache: object | None = None
+    token_ledger: object | None = None
+    redis_client: object | None = None
+    mcp_hub: object | None = None
+    device_mcp_hub: object | None = None
 
     skin_analysis_mq_submitter: object | None = None
     skin_diary_mq_submitter: object | None = None
@@ -89,6 +97,7 @@ class AppContainer:
     mq_consumers: list[object] = field(default_factory=list)
 
     lifecycle: ApplicationLifecycle | None = None
+    mini_llm: VolcengineChatModel | None = None
 
     async def start(self) -> None:
         if self.lifecycle is not None:
@@ -97,11 +106,17 @@ class AppContainer:
     async def stop(self) -> None:
         if self.lifecycle is not None:
             await self.lifecycle.stop()
+        if self.mcp_hub is not None and hasattr(self.mcp_hub, "close"):
+            await self.mcp_hub.close()
+        if self.device_mcp_hub is not None and hasattr(self.device_mcp_hub, "close"):
+            await self.device_mcp_hub.close()
 
 
 async def build_container() -> AppContainer:
-    """Build the complete object graph without starting hosted resources."""
-    ingress_handle: BindingHandle[MainSessionIngressCoordinator] = BindingHandle("main_session_ingress")
+    """构建完整的应用对象依赖图，但不立即启动需要外部托管的后台资源(如监听循环/连接池)。"""
+    ingress_handle: BindingHandle[MainSessionIngressCoordinator] = BindingHandle(
+        "main_session_ingress"
+    )
     container_handle: BindingHandle[AppContainer] = BindingHandle("app_container")
 
     infra = await build_infrastructure()
@@ -123,13 +138,11 @@ async def build_container() -> AppContainer:
         db=infra.db,
         agent_pg_db=infra.db,
         llm=infra.llm,
+        lite_llm=infra.lite_llm,
         runtime=infra.runtime,
         task_scope_locks=infra.task_scope_locks,
         main_agent=agents.main_agent,
         main_session_ingress=None,
-        first_token_agent=agents.first_token_agent,
-        simple_knowledge_runner=agents.simple_knowledge_runner,
-        simple_action_runner=agents.simple_action_runner,
         sessions=session_bundle.sessions,
         subagent_store=session_bundle.subagent_store,
         cron_scheduler=background.cron_scheduler,
@@ -154,8 +167,13 @@ async def build_container() -> AppContainer:
         dream_wakeup=session_bundle.dream_wakeup,
         memory_ledger_repo=infra.memory_ledger_repo,
         delivery=infra.delivery,
+        weather_service=infra.weather_service,
         session_guard=infra.session_guard,
         tool_cache=infra.tool_cache,
+        token_ledger=infra.token_ledger,
+        redis_client=infra.redis_client,
+        mcp_hub=infra.mcp_hub,
+        device_mcp_hub=infra.device_mcp_hub,
         skin_analysis_mq_submitter=submitters.skin_analysis,
         skin_diary_mq_submitter=submitters.skin_diary,
         deep_research_mq_submitter=submitters.deep_research,
@@ -163,6 +181,7 @@ async def build_container() -> AppContainer:
         mq_publishers=infra.messaging.publishers,
         mq_consumers=infra.messaging.consumers,
         lifecycle=background.lifecycle,
+        mini_llm=infra.mini_llm,
     )
     container_handle.bind(container)
 

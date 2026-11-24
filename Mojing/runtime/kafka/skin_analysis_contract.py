@@ -1,38 +1,43 @@
-"""Helpers for producing and consuming skin_analysis.* Kafka lifecycle messages.
+"""''skin_analysis.*'' Kafka 生命周期消息的生产构造与消费解析辅助函数。
 
-Business code stays broker-free here. Kafka adapters pass decoded envelopes into
-these public helpers, or publish envelopes produced by them.
+本模块严格与消息中间件客户端解耦(Broker-free)：Kafka 适配器将解码后的信封传入此处
+公共函数处理，或直接发布由本模块构造的标准化请求信封。
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import inspect
 import json
-from typing import Any
 import uuid
+from typing import Any
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
-
+from Mojing.runtime.kafka._consumer_utils import BoundedDedupeCache
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.runtime.timing import utc_now
 
 SKIN_ANALYSIS_STATUSES = {"accepted", "progress", "completed", "failed", "cancelled"}
 TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
 SKIN_ANALYSIS_TOPIC = "skin_analysis"
 
 
-def utc_now() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
-
-
-def build_skin_analysis_requested_envelope(task: TaskEnvelope, *, timestamp: str | None = None) -> dict[str, Any]:
-    """Build the Agent -> SkinProcessor requested envelope from a RuntimeTask."""
+def build_skin_analysis_requested_envelope(
+    task: TaskEnvelope, *, timestamp: str | None = None
+) -> dict[str, Any]:
+    """根据 ''RuntimeTask'' 构造 Agent 发往 SkinProcessor 的测肤请求 Kafka 信封。"""
     payload = dict(task.payload or {})
-    tenant_key = _required_text(task.tenant_key or payload.get("tenant_key"), "tenant_key")
+    tenant_key = _required_text(
+        task.tenant_key or payload.get("tenant_key"), "tenant_key"
+    )
     session_id = _required_text(
-        payload.get("session_id") or payload.get("origin_session_key") or task.session_key or payload.get("session_key"),
+        payload.get("session_id")
+        or payload.get("origin_session_key")
+        or task.session_key
+        or payload.get("session_key"),
         "session_id",
     )
-    message_id = _required_text(payload.get("message_id") or payload.get("job_id"), "message_id")
+    message_id = _required_text(
+        payload.get("message_id") or payload.get("job_id"), "message_id"
+    )
     image = _required_text(payload.get("image"), "image")
     requested_at = timestamp or utc_now()
     task_id = _required_text(task.task_id, "task_id")
@@ -57,9 +62,17 @@ def build_skin_analysis_requested_envelope(task: TaskEnvelope, *, timestamp: str
         "source": str(payload.get("source") or "current_turn"),
         "requested_by": "mojing_agent",
         "requested_at": requested_at,
-        "extra": {key: value for key, value in extra.items() if value not in ("", None)},
+        "extra": {
+            key: value for key, value in extra.items() if value not in ("", None)
+        },
     }
-    for optional_key in ("image_id", "job_id", "tenant_key", "origin_session_key", "agent_state"):
+    for optional_key in (
+        "image_id",
+        "job_id",
+        "tenant_key",
+        "origin_session_key",
+        "agent_state",
+    ):
         value = payload.get(optional_key)
         if value not in (None, ""):
             requested_payload[optional_key] = value
@@ -146,7 +159,9 @@ def normalize_skin_analysis_status_payload(payload: dict[str, Any]) -> dict[str,
 def build_runtime_task_progress_update(payload: dict[str, Any]) -> dict[str, Any]:
     normalized = normalize_skin_analysis_status_payload(payload)
     if normalized["status"] != "progress":
-        raise ValueError("only progress payloads can build RuntimeTask progress updates")
+        raise ValueError(
+            "only progress payloads can build RuntimeTask progress updates"
+        )
 
     percent = int(normalized["progress_percent"])
     skin_analysis = {
@@ -180,20 +195,26 @@ def build_runtime_task_progress_update(payload: dict[str, Any]) -> dict[str, Any
     }
 
 
-async def apply_skin_analysis_status_to_runtime_task(runtime_task_repo: Any, payload: dict[str, Any]) -> Any:
+async def apply_skin_analysis_status_to_runtime_task(
+    runtime_task_repo: Any, payload: dict[str, Any]
+) -> Any:
     normalized = normalize_skin_analysis_status_payload(payload)
     if normalized["status"] != "progress":
-        raise ValueError("only progress RuntimeTask updates are supported in this issue")
+        raise ValueError(
+            "only progress RuntimeTask updates are supported in this issue"
+        )
 
     update = build_runtime_task_progress_update(normalized)
     return await runtime_task_repo.mark_progress(update["task"], **update["kwargs"])
 
 
 class SkinAnalysisStatusConsumer:
-    def __init__(self, runtime_task_repo: Any, *, status_handler: Any | None = None) -> None:
+    def __init__(
+        self, runtime_task_repo: Any, *, status_handler: Any | None = None
+    ) -> None:
         self.runtime_task_repo = runtime_task_repo
         self.status_handler = status_handler
-        self._processed_keys: set[str] = set()
+        self._processed_keys = BoundedDedupeCache(4096)
 
     async def handle_envelope(self, envelope: dict[str, Any]) -> Any:
         if str(envelope.get("event_type") or "") == "skin_analysis.requested":
@@ -203,7 +224,6 @@ class SkinAnalysisStatusConsumer:
         dedupe_key = str(envelope.get("idempotency_key") or envelope["msg_id"])
         if dedupe_key in self._processed_keys:
             return {"ignored": True, "reason": "duplicate", "status": status}
-        self._processed_keys.add(dedupe_key)
 
         payload = normalize_skin_analysis_status_payload(
             {
@@ -216,58 +236,86 @@ class SkinAnalysisStatusConsumer:
         task_id = str(payload["task_id"]).strip()
         current = await self.runtime_task_repo.get(task_id)
         if _is_terminal(current):
+            self._processed_keys.add(dedupe_key)
             return {"ignored": True, "reason": "terminal_task", "status": status}
         if _skin_analysis_status(current) == "completed" and status != "completed":
-            return {"ignored": True, "reason": "skin_analysis_completed", "status": status}
+            self._processed_keys.add(dedupe_key)
+            return {
+                "ignored": True,
+                "reason": "skin_analysis_completed",
+                "status": status,
+            }
+
+        result: Any
         if status == "accepted":
-            return await self.runtime_task_repo.mark_wait_external(
+            result = await self.runtime_task_repo.mark_wait_external(
                 task_id,
-                external_job_id=str(payload.get("external_task_id") or "").strip() or None,
+                external_job_id=str(payload.get("external_task_id") or "").strip()
+                or None,
                 summary="skin analysis accepted",
                 output_patch=_skin_analysis_output(payload),
             )
-        if status == "progress":
-            return await apply_skin_analysis_status_to_runtime_task(self.runtime_task_repo, payload)
-        if status == "completed":
+        elif status == "progress":
+            result = await apply_skin_analysis_status_to_runtime_task(
+                self.runtime_task_repo, payload
+            )
+        elif status == "completed":
             updated = await self.runtime_task_repo.mark_wait_external(
                 task_id,
-                external_job_id=str(payload.get("external_task_id") or "").strip() or None,
-                summary=str(payload.get("result_summary") or "").strip() or "skin analysis completed; waiting for profile sync",
+                external_job_id=str(payload.get("external_task_id") or "").strip()
+                or None,
+                summary=str(payload.get("result_summary") or "").strip()
+                or "skin analysis completed; waiting for profile sync",
                 output_patch=_skin_analysis_output(payload),
             )
-            if self.status_handler is not None and hasattr(self.status_handler, "handle_completed"):
-                return await self.status_handler.handle_completed(
+            if self.status_handler is not None and hasattr(
+                self.status_handler, "handle_completed"
+            ):
+                result = await self.status_handler.handle_completed(
                     envelope=envelope,
                     payload=payload,
                     runtime_task=updated,
                 )
-            return updated
-        if status == "failed":
+            else:
+                result = updated
+        elif status == "failed":
             error = f"{payload.get('error_code')}: {payload.get('message')}"
-            if self.status_handler is not None and hasattr(self.status_handler, "handle_failed"):
-                return await self.status_handler.handle_failed(
+            if self.status_handler is not None and hasattr(
+                self.status_handler, "handle_failed"
+            ):
+                result = await self.status_handler.handle_failed(
                     envelope=envelope,
                     payload=payload,
                     error=error,
                 )
-            return await self.runtime_task_repo.mark_failed(
-                task_id,
-                error,
-                summary=str(payload.get("message") or "").strip() or None,
-                output_patch=_skin_analysis_output(payload),
-            )
-        if status == "cancelled":
-            if self.status_handler is not None and hasattr(self.status_handler, "handle_cancelled"):
-                return await self.status_handler.handle_cancelled(
+            else:
+                result = await self.runtime_task_repo.mark_failed(
+                    task_id,
+                    error,
+                    summary=str(payload.get("message") or "").strip() or None,
+                    output_patch=_skin_analysis_output(payload),
+                )
+        elif status == "cancelled":
+            if self.status_handler is not None and hasattr(
+                self.status_handler, "handle_cancelled"
+            ):
+                result = await self.status_handler.handle_cancelled(
                     envelope=envelope,
                     payload=payload,
                 )
-            return await self.runtime_task_repo.mark_cancelled(
-                task_id,
-                summary=str(payload.get("cancel_reason") or "").strip() or None,
-                output_patch=_skin_analysis_output(payload),
+            else:
+                result = await self.runtime_task_repo.mark_cancelled(
+                    task_id,
+                    summary=str(payload.get("cancel_reason") or "").strip() or None,
+                    output_patch=_skin_analysis_output(payload),
+                )
+        else:
+            raise ValueError(
+                f"unsupported RuntimeTask status update in this issue: {status}"
             )
-        raise ValueError(f"unsupported RuntimeTask status update in this issue: {status}")
+
+        self._processed_keys.add(dedupe_key)
+        return result
 
 
 def _validate_progress(payload: dict[str, Any]) -> None:
@@ -283,7 +331,18 @@ def _validate_progress(payload: dict[str, Any]) -> None:
 
 
 def _validate_status_envelope(envelope: dict[str, Any]) -> str:
-    required = {"schema_version", "msg_id", "task_id", "idempotency_key", "trace_id", "timestamp", "producer", "event_type", "user_id", "payload"}
+    required = {
+        "schema_version",
+        "msg_id",
+        "task_id",
+        "idempotency_key",
+        "trace_id",
+        "timestamp",
+        "producer",
+        "event_type",
+        "user_id",
+        "payload",
+    }
     missing = sorted(key for key in required if not envelope.get(key))
     if missing:
         raise ValueError(f"missing envelope fields: {', '.join(missing)}")
@@ -311,7 +370,11 @@ def _is_terminal(row: Any) -> bool:
 def _skin_analysis_status(row: Any) -> str:
     if row is None:
         return ""
-    output = row.get("output_json") if isinstance(row, dict) else getattr(row, "output_json", None)
+    output = (
+        row.get("output_json")
+        if isinstance(row, dict)
+        else getattr(row, "output_json", None)
+    )
     if isinstance(output, str):
         try:
             output = json.loads(output)
@@ -356,7 +419,11 @@ def _skin_analysis_output(payload: dict[str, Any]) -> dict[str, Any]:
     for source_key, output_key in field_map.items():
         if source_key in payload:
             value = payload[source_key]
-            output[output_key] = dict(value) if source_key == "extra" and isinstance(value, dict) else value
+            output[output_key] = (
+                dict(value)
+                if source_key == "extra" and isinstance(value, dict)
+                else value
+            )
     return {"skinAnalysis": output}
 
 

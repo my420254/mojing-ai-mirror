@@ -1,1 +1,1 @@
-"""Kafka adapters and contracts for Mojing runtime."""
+"""面向 Mojing 运行时的 Kafka 异步消息适配器与生产/消费契约子包。"""

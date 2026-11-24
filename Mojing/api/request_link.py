@@ -1,4 +1,4 @@
-"""Access-log identity for one Agent user turn: TraceId + UserId."""
+"""单次 Agent 用户回合的访问日志链路标识：TraceId + UserId。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from simpleclaw.core.timing import elapsed_ms as turn_elapsed_ms
+from Mojing.runtime.timing import elapsed_ms as turn_elapsed_ms
 
 _MISSING = "-"
 _DEFAULT_TENANT = "__default__"
@@ -36,7 +36,9 @@ class RequestLink:
         )
 
 
-_current: ContextVar[RequestLink | None] = ContextVar("mojing_request_link", default=None)
+_current: ContextVar[RequestLink | None] = ContextVar(
+    "mojing_request_link", default=None
+)
 
 
 def _dash(value: str | None) -> str:
@@ -82,7 +84,9 @@ def format_started_note(ctx: dict) -> str:
     has_media = any(str(item or "").strip() for item in media)
     note = channel + ("带图" if has_media else "")
     if channel != "按键拍照":
-        message = fold_text(ctx.get("message"))
+        from Mojing.infra.pii_redactor import redact_pii
+
+        message = fold_text(redact_pii(ctx.get("message")))
         if message != _BUTTON_PHOTO_MESSAGE:
             note += quoted_preview(message)
     return note
@@ -94,7 +98,9 @@ def format_started_message(note: str | None = None) -> str:
 
 
 def format_turn_done_message(reply: str | None = None) -> str:
-    folded = fold_text(reply)
+    from Mojing.infra.pii_redactor import redact_pii
+
+    folded = fold_text(redact_pii(reply))
     preview = quoted_preview(folded)
     if preview:
         return f"Agent本轮结束{preview}共{len(folded)}字"
@@ -102,12 +108,14 @@ def format_turn_done_message(reply: str | None = None) -> str:
 
 
 def format_turn_interrupted_message(reply: str | None = None) -> str:
-    preview = quoted_preview(reply)
+    from Mojing.infra.pii_redactor import redact_pii
+
+    preview = quoted_preview(redact_pii(reply))
     return f"Agent本轮被打断{preview}" if preview else "Agent本轮被打断"
 
 
 def normalize_trace_id(trace_id: str | None) -> str:
-    """Return a 32-hex W3C trace-id, or empty if nothing usable was given."""
+    """返回规范化的 32 位十六进制 W3C trace-id；若输入均无效则返回空字符串。"""
     text = str(trace_id or "").strip().lower().replace("-", "")
     if len(text) == 32 and all(c in "0123456789abcdef" for c in text):
         return text
@@ -117,7 +125,7 @@ def normalize_trace_id(trace_id: str | None) -> str:
 
 
 def format_traceparent(trace_id: str | None, *, span_id: str | None = None) -> str:
-    """Build `00-{trace-id}-{span-id}-01` for outbound model HTTP calls."""
+    """为发往大模型的出站 HTTP 请求构造 W3C ''00-{trace-id}-{span-id}-01'' 格式的 traceparent 值。"""
     tid = normalize_trace_id(trace_id)
     if not tid:
         return ""
@@ -128,7 +136,7 @@ def format_traceparent(trace_id: str | None, *, span_id: str | None = None) -> s
 
 
 def llm_call_headers() -> dict[str, str]:
-    """Headers to attach to this turn's model HTTP calls. Empty if no RequestLink."""
+    """构造需附加到本回合大模型出站 HTTP 请求的追踪头；若存在有效 OTel Span 则优先复用之。"""
     link = current()
     trace_id = str(link.trace_id or "").strip() if link is not None else ""
     if not trace_id:
@@ -137,14 +145,23 @@ def llm_call_headers() -> dict[str, str]:
         "X-Trace-Id": trace_id,
         "X-Client-Request-Id": trace_id,
     }
-    traceparent = format_traceparent(trace_id)
+    span_id: str | None = None
+    try:
+        from opentelemetry import trace as otel_trace
+
+        span_ctx = otel_trace.get_current_span().get_span_context()
+        if span_ctx.is_valid:
+            span_id = format(span_ctx.span_id, "016x")
+    except Exception:
+        span_id = None
+    traceparent = format_traceparent(trace_id, span_id=span_id)
     if traceparent:
         headers["traceparent"] = traceparent
     return headers
 
 
 def parse_w3c_traceparent(val: str | None) -> str:
-    """Parse 32-hex trace_id from standard W3C traceparent header: 00-{trace_id}-{span_id}-{flags}."""
+    """从标准 W3C traceparent 请求头(00-{trace_id}-{span_id}-{flags})中提取 32 位 trace_id。"""
     if not val:
         return ""
     parts = str(val).strip().split("-")
@@ -170,12 +187,11 @@ def resolve_user_id(ctx: dict) -> str:
 
 
 def attach_http_request_link(ctx: dict, request) -> None:
-    """Copy TraceId, UserId, method, and path from this HTTP request.
+    """从当前 HTTP 请求提取 TraceId、UserId、请求方法与路径，用于全链路访问日志关联。
 
-    Method and path are whatever arrived on ``request``. They are never
-    filled in as POST /agent/ingress. Empty values render as ``-``.
-    Agent has no client IP here, so IP stays empty and also renders as ``-``.
-    Supports X-Trace-Id and standard W3C traceparent headers.
+    method 与 path 严格保留 ''request'' 上的原始到达值，绝不伪造回填为
+    POST /agent/ingress；缺失值渲染为 ''-''。由于 Agent 侧不直接持有客户端真实 IP，
+    IP 字段保持为空并同样渲染为 ''-''。同时兼容 X-Trace-Id 与标准 W3C traceparent 请求头。
     """
     raw_header = _header(request, "X-Trace-Id")
     if not raw_header:
@@ -187,7 +203,9 @@ def attach_http_request_link(ctx: dict, request) -> None:
     ctx["request_user_id"] = resolve_user_id(ctx)
     ctx["request_method"] = str(getattr(request, "method", "") or "").strip()
     url = getattr(request, "url", None)
-    ctx["request_path"] = str(getattr(url, "path", "") or "").strip() if url is not None else ""
+    ctx["request_path"] = (
+        str(getattr(url, "path", "") or "").strip() if url is not None else ""
+    )
     state = getattr(request, "state", None)
     if state is not None and ctx.get("request_trace_id"):
         state.trace_id = ctx["request_trace_id"]
@@ -240,8 +258,7 @@ def log(message: str, *, elapsed_ms: int | None = None) -> None:
         return
     if elapsed_ms is None:
         ms = turn_elapsed_ms()
-        if ms < 0:
-            ms = 0
+        ms = max(ms, 0)
     else:
         ms = max(int(elapsed_ms), 0)
     logger.info(link.line(ms, message))
@@ -251,10 +268,6 @@ def log_started() -> None:
     link = _current.get()
     note = link.started_note if link is not None else ""
     log(format_started_message(note), elapsed_ms=0)
-
-
-def log_opener_first_token() -> None:
-    log("Agent小模型打出第一个字")
 
 
 def log_main_first_token() -> None:
@@ -309,7 +322,7 @@ def install_health_access_filter() -> None:
 
 
 def _register_runtime_telemetry() -> None:
-    from simpleclaw.runtime.telemetry import register_llm_observers, register_tool_observers
+    from Mojing.runtime.telemetry import register_llm_observers, register_tool_observers
 
     register_tool_observers(inline_hook=log_inline_tool, durable_hook=log_durable_tool)
     register_llm_observers(headers_provider=llm_call_headers)

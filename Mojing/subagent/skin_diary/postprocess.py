@@ -1,7 +1,7 @@
-"""Skin diary specific postprocess hook.
+"""肌肤日记子智能体专属的对话后置文档整理钩子。
 
-This hook is intentionally narrower than the global PostprocessHook:
-it only updates USER.md skin section, SOUL.md, and SKIN_DIARY_TODO.md.
+该钩子的更新范围刻意收窄于全局后置钩子：
+仅维护 ''USER.md'' 肤况分节、''SOUL.md'' 与 ''SKIN_DIARY_TODO.md''，避免越界改写其他档案。
 """
 
 from __future__ import annotations
@@ -11,21 +11,26 @@ from pathlib import Path
 
 from loguru import logger
 
-from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.core.events import ErrorEvent
-from simpleclaw.core.loop import ReactLoop
-from simpleclaw.harness.hooks import PostrunHook, TurnContext
-from simpleclaw.llm.base import LLMProvider
-from simpleclaw.runtime.task_protocol import TaskExecutionResult
-from simpleclaw.tools.base import Tool, ToolResult
-from simpleclaw.tools.registry import ToolRegistry
-
-from Mojing.agent.background.postprocess import append_markdown_item, remove_markdown_item, update_user_section
+from Mojing.agent.background.postprocess import (
+    append_markdown_item,
+    remove_markdown_item,
+    update_user_section,
+)
 from Mojing.agent.shared import (
     MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
     MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
 )
+from Mojing.context.assembler import ContextBuilder
+from Mojing.harness.hooks import PostrunHook, TurnContext
+from Mojing.llm.base import LLMProvider
+from Mojing.runtime.session_loop import (
+    ErrorEvent,
+)
+from Mojing.runtime.session_loop import MojingSessionLoop as ReactLoop
+from Mojing.runtime.task_protocol import TaskExecutionResult
 from Mojing.storage.document_repo import DocumentRepository
+from Mojing.tools.base import Tool, ToolResult
+from Mojing.tools.registry import ToolRegistry
 
 SKIN_DIARY_TODO_DOC = "SKIN_DIARY_TODO.md"
 
@@ -41,7 +46,9 @@ _LEARNED_PROFILE_LABELS = (
     "护理关注点",
     "最近图片建档时间",
 )
-_DEFAULT_TODO = "## active\n\n（无内容）\n\n## done\n\n（无内容）\n\n## dismissed\n\n（无内容）"
+_DEFAULT_TODO = (
+    "## active\n\n（无内容）\n\n## done\n\n（无内容）\n\n## dismissed\n\n（无内容）"
+)
 
 
 def _load_prompt() -> str:
@@ -75,8 +82,12 @@ def _render_input(
 
     parts = [turn_text]
     parts.append(f"## 当前 USER.md\n\n{user_md or '（暂无，首次写入）'}")
-    parts.append(f"## 当前 SOUL.md（沟通偏好 / 红线）\n\n{soul_md or '（暂无，首次写入）'}")
-    parts.append(f"## 当前 SKIN_DIARY_TODO.md\n\n{skin_diary_todo_md or '（暂无，首次写入）'}")
+    parts.append(
+        f"## 当前 SOUL.md（沟通偏好 / 红线）\n\n{soul_md or '（暂无，首次写入）'}"
+    )
+    parts.append(
+        f"## 当前 SKIN_DIARY_TODO.md\n\n{skin_diary_todo_md or '（暂无，首次写入）'}"
+    )
     return _SEP.join(parts)
 
 
@@ -119,9 +130,14 @@ class _UpdateUserSkinSectionTool(_TrackedDocumentTool):
     async def execute(self, *, content: str) -> ToolResult:
         body = str(content or "").strip()
         if _contains_top_level_heading(body):
-            return ToolResult(content="Error: content must not include #/## headings.", ok=False)
+            return ToolResult(
+                content="Error: content must not include #/## headings.", ok=False
+            )
         if _contains_managed_profile_content(body):
-            return ToolResult(content="Error: skin section must not include Learned Skin Profile fields.", ok=False)
+            return ToolResult(
+                content="Error: skin section must not include Learned Skin Profile fields.",
+                ok=False,
+            )
 
         existing = await self._doc_repo.get(self._tenant_key, "USER.md")
         updated = update_user_section(existing or "", "skin", body)
@@ -152,7 +168,10 @@ class _UpdateSkinDiaryTodoTool(_TrackedDocumentTool):
     async def execute(self, *, content: str) -> ToolResult:
         updated = str(content or "").strip() or _DEFAULT_TODO
         if _contains_h1_heading(updated):
-            return ToolResult(content="Error: SKIN_DIARY_TODO.md must not include a top-level # heading.", ok=False)
+            return ToolResult(
+                content="Error: SKIN_DIARY_TODO.md must not include a top-level # heading.",
+                ok=False,
+            )
         existing = await self._doc_repo.get(self._tenant_key, SKIN_DIARY_TODO_DOC)
         if (existing or "").strip() == updated:
             return ToolResult(content="noop: SKIN_DIARY_TODO.md unchanged")
@@ -190,7 +209,9 @@ class _AppendSoulNoteTool(_TrackedDocumentTool):
 
 class _RemoveSoulNoteTool(_TrackedDocumentTool):
     name = "remove_soul_note"
-    description = "Remove one obsolete communication preference or red-line/refusal from SOUL.md."
+    description = (
+        "Remove one obsolete communication preference or red-line/refusal from SOUL.md."
+    )
     parameters = {
         "type": "object",
         "properties": {
@@ -216,7 +237,7 @@ class _RemoveSoulNoteTool(_TrackedDocumentTool):
 
 
 class SkinDiaryPostprocessHook(PostrunHook):
-    """Post-turn document maintenance for the skin diary sub-agent."""
+    """肌肤日记子智能体对话回合结束后的异步档案文档维护处理器。"""
 
     def __init__(self, llm: LLMProvider, document_repo: DocumentRepository) -> None:
         self._llm = llm
@@ -229,7 +250,9 @@ class SkinDiaryPostprocessHook(PostrunHook):
         except Exception as exc:
             logger.warning(
                 "skin diary postprocess failed tenant={} session={}：{}",
-                ctx.tenant_key, ctx.session_key, exc,
+                ctx.tenant_key,
+                ctx.session_key,
+                exc,
             )
             return TaskExecutionResult.failed(
                 f"skin diary postprocess failed: {exc}",
@@ -288,7 +311,8 @@ class SkinDiaryPostprocessHook(PostrunHook):
 
         logger.debug(
             "skin diary postprocess completed tenant={} session={}",
-            ctx.tenant_key, ctx.session_key,
+            ctx.tenant_key,
+            ctx.session_key,
         )
         if changed_docs:
             return TaskExecutionResult.succeeded(

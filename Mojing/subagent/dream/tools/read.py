@@ -1,12 +1,12 @@
-"""Read-only tools for Mojing DreamSubagent."""
+"""''DreamSubagent'' 专用的只读证据溯源与档案核查工具集。"""
 
 from __future__ import annotations
 
 from typing import Any
 
-from simpleclaw.tools.base import Tool, ToolResult
-from Mojing.subagent.dream.tools.common import json_result, ledger_to_dict
 from Mojing.storage.memory_repo import AgentMemory
+from Mojing.subagent.dream.tools.common import json_result, ledger_to_dict
+from Mojing.tools.base import Tool, ToolResult
 
 
 class ReadMemoryLedgerTool(Tool):
@@ -15,7 +15,10 @@ class ReadMemoryLedgerTool(Tool):
     parameters = {
         "type": "object",
         "properties": {
-            "ledger_id": {"type": "string", "description": "Memory ledger id, e.g. memledger_xxx. Defaults to the current dream job source ledger."},
+            "ledger_id": {
+                "type": "string",
+                "description": "Memory ledger id, e.g. memledger_xxx. Defaults to the current dream job source ledger.",
+            },
         },
         "required": [],
     }
@@ -26,7 +29,9 @@ class ReadMemoryLedgerTool(Tool):
     risk_level = "low"
     exposure_scope = "agent"
 
-    def __init__(self, memory_ledger_repo: Any, *, default_ledger_id: str | None = None) -> None:
+    def __init__(
+        self, memory_ledger_repo: Any, *, default_ledger_id: str | None = None
+    ) -> None:
         self._memory_ledger_repo = memory_ledger_repo
         self._default_ledger_id = str(default_ledger_id or "").strip()
 
@@ -36,19 +41,34 @@ class ReadMemoryLedgerTool(Tool):
             return json_result({"ok": False, "error": "missing ledger_id"}, ok=False)
         ledger = await self._memory_ledger_repo.get_ledger(resolved_ledger_id)
         if ledger is None:
-            return json_result({"ok": False, "error": "memory ledger not found", "ledger_id": resolved_ledger_id}, ok=False)
+            return json_result(
+                {
+                    "ok": False,
+                    "error": "memory ledger not found",
+                    "ledger_id": resolved_ledger_id,
+                },
+                ok=False,
+            )
         return json_result({"ok": True, "ledger": ledger_to_dict(ledger)})
 
 
 class ReadSessionMessagesTool(Tool):
     name = "read_session_messages"
-    description = "Read a bounded range of persisted session messages for evidence review."
+    description = (
+        "Read a bounded range of persisted session messages for evidence review."
+    )
     parameters = {
         "type": "object",
         "properties": {
             "session_key": {"type": "string"},
-            "start": {"type": "integer", "description": "Inclusive message sequence start."},
-            "end": {"type": "integer", "description": "Inclusive message sequence end."},
+            "start": {
+                "type": "integer",
+                "description": "Inclusive message sequence start.",
+            },
+            "end": {
+                "type": "integer",
+                "description": "Inclusive message sequence end.",
+            },
         },
         "required": ["session_key"],
     }
@@ -63,25 +83,37 @@ class ReadSessionMessagesTool(Tool):
         self._session_repo = session_repo
         self._tenant_key = tenant_key
 
-    async def execute(self, *, session_key: str, start: int | None = None, end: int | None = None) -> ToolResult:
-        messages, last_consolidated = await self._session_repo.load_messages(self._tenant_key, session_key)
+    async def execute(
+        self, *, session_key: str, start: int | None = None, end: int | None = None
+    ) -> ToolResult:
+        messages, last_consolidated = await self._session_repo.load_messages(
+            self._tenant_key, session_key
+        )
         start_idx = max(0, int(start or 0))
-        end_idx = len(messages) - 1 if end is None else min(len(messages) - 1, max(start_idx, int(end)))
-        selected = [] if end_idx < start_idx else messages[start_idx:end_idx + 1]
-        return json_result({
-            "ok": True,
-            "session_key": session_key,
-            "last_consolidated": last_consolidated,
-            "start": start_idx,
-            "end": end_idx,
-            "messages": selected[:80],
-            "truncated": len(selected) > 80,
-        })
+        end_idx = (
+            len(messages) - 1
+            if end is None
+            else min(len(messages) - 1, max(start_idx, int(end)))
+        )
+        selected = [] if end_idx < start_idx else messages[start_idx : end_idx + 1]
+        return json_result(
+            {
+                "ok": True,
+                "session_key": session_key,
+                "last_consolidated": last_consolidated,
+                "start": start_idx,
+                "end": end_idx,
+                "messages": selected[:80],
+                "truncated": len(selected) > 80,
+            }
+        )
 
 
 class ReadMemoryEntriesTool(Tool):
     name = "read_memory_entries"
-    description = "Read current long-term memory entries for the user. Default source is main."
+    description = (
+        "Read current long-term memory entries for the user. Default source is main."
+    )
     parameters = {
         "type": "object",
         "properties": {
@@ -102,16 +134,24 @@ class ReadMemoryEntriesTool(Tool):
         self._tenant_key = tenant_key
 
     async def execute(self, *, source: str = "main", top_k: int = 20) -> ToolResult:
-        memory = AgentMemory(db=self._db, tenant_key=self._tenant_key, source=str(source or "main"))
+        memory = AgentMemory(
+            db=self._db, tenant_key=self._tenant_key, source=str(source or "main")
+        )
         items = await memory.retrieve(top_k=max(1, min(int(top_k or 20), 50)))
-        return json_result({
-            "ok": True,
-            "source": source or "main",
-            "items": [
-                {"topic": item.key, "description": item.description, "content": item.content}
-                for item in items
-            ],
-        })
+        return json_result(
+            {
+                "ok": True,
+                "source": source or "main",
+                "items": [
+                    {
+                        "topic": item.key,
+                        "description": item.description,
+                        "content": item.content,
+                    }
+                    for item in items
+                ],
+            }
+        )
 
 
 class ReadDocumentTool(Tool):
@@ -120,7 +160,10 @@ class ReadDocumentTool(Tool):
     parameters = {
         "type": "object",
         "properties": {
-            "doc_name": {"type": "string", "enum": ["USER.md", "SOUL.md", "SKIN_DIARY_TODO.md"]},
+            "doc_name": {
+                "type": "string",
+                "enum": ["USER.md", "SOUL.md", "SKIN_DIARY_TODO.md"],
+            },
         },
         "required": ["doc_name"],
     }
@@ -138,12 +181,14 @@ class ReadDocumentTool(Tool):
     async def execute(self, *, doc_name: str) -> ToolResult:
         content = await self._document_repo.get(self._tenant_key, doc_name)
         metadata = await self._document_repo.get_metadata(self._tenant_key, doc_name)
-        return json_result({
-            "ok": True,
-            "doc_name": doc_name,
-            "metadata": metadata or {},
-            "content": content or "",
-        })
+        return json_result(
+            {
+                "ok": True,
+                "doc_name": doc_name,
+                "metadata": metadata or {},
+                "content": content or "",
+            }
+        )
 
 
 class ReadDocumentVersionsTool(Tool):
@@ -174,12 +219,16 @@ class ReadDocumentVersionsTool(Tool):
             session_key=session_key,
             limit=limit,
         )
-        return json_result({"ok": True, "session_key": session_key, "versions": versions})
+        return json_result(
+            {"ok": True, "session_key": session_key, "versions": versions}
+        )
 
 
 class ReadRuntimeTasksTool(Tool):
     name = "read_runtime_tasks"
-    description = "Read recent runtime tasks for the tenant to understand business facts."
+    description = (
+        "Read recent runtime tasks for the tenant to understand business facts."
+    )
     parameters = {
         "type": "object",
         "properties": {
@@ -230,7 +279,10 @@ class ReadBusinessResultTool(Tool):
     parameters = {
         "type": "object",
         "properties": {
-            "task_id": {"type": "string", "description": "RuntimeTask id discovered from a Dream workset conversation."},
+            "task_id": {
+                "type": "string",
+                "description": "RuntimeTask id discovered from a Dream workset conversation.",
+            },
         },
         "required": ["task_id"],
     }
@@ -246,5 +298,7 @@ class ReadBusinessResultTool(Tool):
         self._tenant_key = tenant_key
 
     async def execute(self, *, task_id: str) -> ToolResult:
-        payload = await self._resolver.resolve(task_id=task_id, tenant_key=self._tenant_key)
+        payload = await self._resolver.resolve(
+            task_id=task_id, tenant_key=self._tenant_key
+        )
         return json_result(payload, ok=bool(payload.get("ok")))

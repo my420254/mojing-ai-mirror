@@ -1,4 +1,4 @@
-"""SSE delivery adapters for accepted Mojing ingress requests."""
+"""Mojing 入口请求受理后的 SSE 流式事件投递适配器。"""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import uuid
 
 from fastapi.responses import StreamingResponse
 
-from Mojing.api.session_ingress import MainSessionIngressCoordinator
 from Mojing.api.request_link import link_from_ctx
+from Mojing.api.session_ingress import MainSessionIngressCoordinator
 from Mojing.delivery.business_events import business_event
 
 
@@ -21,39 +21,60 @@ async def submit_mojing_user_ingress(
     sse_headers: dict[str, str],
 ) -> StreamingResponse:
     def on_text(token: str) -> str:
-        data = json.dumps({"type": "chunk", "node": "expert", "data": {"text": token, "source": "main_agent"}}, ensure_ascii=False)
+        data = json.dumps(
+            {
+                "type": "chunk",
+                "node": "expert",
+                "data": {"text": token, "source": "main_agent"},
+            },
+            ensure_ascii=False,
+        )
         return f"data: {data}\n\n"
 
     def on_first_token_text(token: str) -> str:
-        data = json.dumps({
-            "type": "chunk",
-            "node": "first_token_llm",
-            "data": {"text": token, "source": "first_token_llm"},
-        }, ensure_ascii=False)
+        data = json.dumps(
+            {
+                "type": "chunk",
+                "node": "first_token_llm",
+                "data": {"text": token, "source": "first_token_llm"},
+            },
+            ensure_ascii=False,
+        )
         return f"data: {data}\n\n"
 
     def on_first_token_status(status: str, **extra) -> str:
-        data = json.dumps({
-            "type": "first_token_status",
-            "node": "first_token_llm",
-            "data": {"status": status, **extra},
-        }, ensure_ascii=False)
+        data = json.dumps(
+            {
+                "type": "first_token_status",
+                "node": "first_token_llm",
+                "data": {"status": status, **extra},
+            },
+            ensure_ascii=False,
+        )
         return f"data: {data}\n\n"
 
     def on_card(card: dict) -> str:
-        data = json.dumps({
-            "type": "business_event",
-            "node": "expert",
-            "data": {"event": business_event(card)},
-        }, ensure_ascii=False)
+        data = json.dumps(
+            {
+                "type": "business_event",
+                "node": "expert",
+                "data": {"event": business_event(card)},
+            },
+            ensure_ascii=False,
+        )
         return f"data: {data}\n\n"
 
     def on_done() -> str:
-        data = json.dumps({"type": "done", "node": None, "data": {"current_state": "expert"}}, ensure_ascii=False)
+        data = json.dumps(
+            {"type": "done", "node": None, "data": {"current_state": "expert"}},
+            ensure_ascii=False,
+        )
         return f"data: {data}\n\n"
 
     def on_error(msg: str) -> str:
-        data = json.dumps({"type": "error", "node": None, "data": {"error": msg}}, ensure_ascii=False)
+        data = json.dumps(
+            {"type": "error", "node": None, "data": {"error": msg}}, ensure_ascii=False
+        )
         return f"data: {data}\n\n"
 
     queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=128)
@@ -81,8 +102,12 @@ async def submit_mojing_user_ingress(
         request_link=link_from_ctx(ctx),
         forward_seq=ctx.get("forward_seq"),
         authorized_location=ctx.get("authorized_location"),
-        card_id=(ctx.get("decision") or {}).get("card_id") if isinstance(ctx.get("decision"), dict) else None,
-        option_id=(ctx.get("decision") or {}).get("option_id") if isinstance(ctx.get("decision"), dict) else None,
+        card_id=(ctx.get("decision") or {}).get("card_id")
+        if isinstance(ctx.get("decision"), dict)
+        else None,
+        option_id=(ctx.get("decision") or {}).get("option_id")
+        if isinstance(ctx.get("decision"), dict)
+        else None,
     )
 
     async def _event_stream():
@@ -90,8 +115,8 @@ async def submit_mojing_user_ingress(
             while True:
                 try:
                     item = await asyncio.wait_for(queue.get(), timeout=15.0)
-                except asyncio.TimeoutError:
-                    # SSE 注释心跳保活行，防止反向代理/云网关（如 Nginx、ALB）因静默超时断开连接
+                except TimeoutError:
+                    # SSE 注释心跳保活行，防止反向代理/云网关(如 Nginx、ALB)因静默超时断开连接
                     yield b": ping\n\n"
                     continue
                 if item is None:
@@ -100,7 +125,9 @@ async def submit_mojing_user_ingress(
         finally:
             await ingress.cancel(ingress_id)
 
-    return StreamingResponse(_event_stream(), media_type="text/event-stream", headers=sse_headers)
+    return StreamingResponse(
+        _event_stream(), media_type="text/event-stream", headers=sse_headers
+    )
 
 
 async def submit_openai_compatible_user_ingress(
@@ -130,7 +157,10 @@ async def submit_openai_compatible_user_ingress(
         return _chunk({}, finish_reason="stop") + "data: [DONE]\n\n"
 
     def on_error(msg: str) -> str:
-        return _chunk({"content": f"[Error: {msg}]"}, finish_reason="stop") + "data: [DONE]\n\n"
+        return (
+            _chunk({"content": f"[Error: {msg}]"}, finish_reason="stop")
+            + "data: [DONE]\n\n"
+        )
 
     queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=128)
     ingress_id = await ingress.submit_user_message(
@@ -154,8 +184,12 @@ async def submit_openai_compatible_user_ingress(
         request_link=link_from_ctx(ctx),
         forward_seq=ctx.get("forward_seq"),
         authorized_location=ctx.get("authorized_location"),
-        card_id=(ctx.get("decision") or {}).get("card_id") if isinstance(ctx.get("decision"), dict) else None,
-        option_id=(ctx.get("decision") or {}).get("option_id") if isinstance(ctx.get("decision"), dict) else None,
+        card_id=(ctx.get("decision") or {}).get("card_id")
+        if isinstance(ctx.get("decision"), dict)
+        else None,
+        option_id=(ctx.get("decision") or {}).get("option_id")
+        if isinstance(ctx.get("decision"), dict)
+        else None,
     )
 
     async def _event_stream():
@@ -164,7 +198,7 @@ async def submit_openai_compatible_user_ingress(
             while True:
                 try:
                     item = await asyncio.wait_for(queue.get(), timeout=15.0)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     # SSE 注释心跳保活行，防止反向代理/云网关静默超时切断长连接
                     yield b": ping\n\n"
                     continue
@@ -174,4 +208,6 @@ async def submit_openai_compatible_user_ingress(
         finally:
             await ingress.cancel(ingress_id)
 
-    return StreamingResponse(_event_stream(), media_type="text/event-stream", headers=sse_headers)
+    return StreamingResponse(
+        _event_stream(), media_type="text/event-stream", headers=sse_headers
+    )

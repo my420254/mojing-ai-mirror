@@ -1,196 +1,1132 @@
-"""Deep report external service executor."""
+"""对接真实外部 DeepResearch 服务(支持 Kafka MQ 与 HTTP 直连)的深度护肤报告任务执行器。"""
 
 from __future__ import annotations
 
 import asyncio
-import inspect
+import json
 import os
-from typing import Any, Awaitable, Callable
-import uuid
+import re
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
-from Mojing.runtime.activations.deep_report import build_deep_report_completion_activation
+from Mojing.delivery.cards import result_card, task_card
+from Mojing.rag.external_report_ingestor import (
+    format_deep_report_markdown,
+    ingest_external_report_to_personal_rag,
+)
+from Mojing.rag.personal_rag_store import PersonalRagStore
+from Mojing.runtime.activations import build_deep_report_completion_activation
+from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+
+_POLL_INTERVAL_SECONDS = 5.0
+_MAX_POLL_ATTEMPTS = 150
+_LOCAL_ASSET_RE = re.compile(r"/media/assets/([0-9a-fA-F-]{36})")
+
+_STAGE_PROGRESS_MAP: dict[str, tuple[str, int]] = {
+    "created": ("task_created", 5),
+    "queued": ("task_created", 8),
+    "accepted": ("task_created", 10),
+    "running": ("profile_merge", 25),
+    "image_analysis": ("image_analysis", 20),
+    "profile_merge": ("profile_merge", 35),
+    "analyzing": ("deep_content", 50),
+    "researching": ("deep_content", 60),
+    "deep_content": ("deep_content", 65),
+    "care_plan": ("care_plan", 80),
+    "formatting": ("formatting", 92),
+    "completed": ("formatting", 100),
+}
+
+
+def _map_external_progress(
+    ext_status: str, ext_stage: str | None, ext_progress: Any
+) -> tuple[str, int]:
+    """将外部 DeepResearch 服务的执行阶段与子进度映射约束至小程序展示进度区间。"""
+    stage_key = str(ext_stage or ext_status or "").strip().lower()
+    mapped_stage, default_pct = _STAGE_PROGRESS_MAP.get(stage_key, ("deep_content", 45))
+    try:
+        raw_pct = int(ext_progress) if ext_progress is not None else default_pct
+    except (TypeError, ValueError):
+        raw_pct = default_pct
+    pct = max(5, min(95 if ext_status != "completed" else 100, raw_pct or default_pct))
+    return mapped_stage, pct
+
+
+async def _build_terminal_card_json(
+    *,
+    task_id: str,
+    status: str,
+    content_id: str | None,
+    failure_message: str | None,
+) -> str | None:
+    clean_status = str(status or "").strip().lower()
+    if clean_status == "completed" and content_id:
+        card_obj = result_card(
+            card_id=f"task:{task_id}",
+            source_kind="deep_report",
+            title="深度报告",
+            body="深度报告已生成，可查看完整内容。",
+            task_id=task_id,
+            result_id=content_id,
+            content_id=content_id,
+            variant="result_collapsed",
+        )
+        return json.dumps(card_obj, ensure_ascii=False)
+    if clean_status == "failed":
+        fail_body = (
+            str(failure_message or "").strip() or "深度报告生成失败，可点击重试。"
+        )[:180]
+        card_obj = task_card(
+            card_id=f"task:{task_id}",
+            source_kind="deep_report",
+            title="深度报告",
+            body=fail_body,
+            task_id=task_id,
+            status="failed",
+            progress_percent=0,
+            retryable=True,
+        )
+        return json.dumps(card_obj, ensure_ascii=False)
+    return None
+
+
+async def _update_backend_task(
+    db: Any,
+    task_id: str,
+    *,
+    status: str,
+    stage: str | None = None,
+    progress_percent: int | None = None,
+    content_id: str | None = None,
+    failure_code: str | None = None,
+    failure_message: str | None = None,
+    result_summary: str | None = None,
+) -> None:
+    """尽力同步更新 ''backend.backend_tasks'' 与对话消息中的任务进度及终态卡片快照。"""
+    if db is None or not hasattr(db, "acquire") or not task_id:
+        return
+    terminal_card_str = await _build_terminal_card_json(
+        task_id=task_id,
+        status=status,
+        content_id=content_id,
+        failure_message=failure_message,
+    )
+    pct_val = (
+        max(0, min(100, int(progress_percent)))
+        if progress_percent is not None
+        else None
+    )
+    try:
+        async with db.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE backend.backend_tasks
+                SET status = $2,
+                    stage = COALESCE($3, stage),
+                    progress_percent = COALESCE($4, progress_percent),
+                    content_id = COALESCE($5, content_id),
+                    failure_code = COALESCE($6, failure_code),
+                    failure_message = COALESCE($7, failure_message),
+                    result_summary = COALESCE($8, result_summary),
+                    card_json = CASE
+                        WHEN card_json IS NULL OR COALESCE(card_json->>'dismissed', 'false') = 'true' THEN card_json
+                        WHEN $9::jsonb IS NOT NULL THEN jsonb_set(
+                            $9::jsonb,
+                            '{revision}',
+                            to_jsonb(COALESCE((card_json->>'revision')::bigint, 0) + 1),
+                            true
+                        )
+                        WHEN card_json->>'card_kind' = 'task' AND $4::int IS NOT NULL THEN jsonb_set(
+                            jsonb_set(
+                                jsonb_set(card_json, '{task,progress_percent}', to_jsonb($4::int), true),
+                                '{task,stage}',
+                                to_jsonb(COALESCE(NULLIF($3::text, ''), COALESCE(card_json->'task'->>'stage', ''))),
+                                true
+                            ),
+                            '{revision}',
+                            to_jsonb(COALESCE((card_json->>'revision')::bigint, 0) + 1),
+                            true
+                        )
+                        ELSE card_json
+                    END,
+                    status_changed_at = NOW(),
+                    updated_at = NOW()
+                WHERE task_id = $1 AND deleted = FALSE
+                """,
+                task_id,
+                status,
+                stage,
+                progress_percent,
+                content_id,
+                failure_code,
+                failure_message,
+                result_summary,
+                terminal_card_str,
+            )
+            await _sync_chat_message_card_json(
+                conn,
+                task_id=task_id,
+                stage=str(stage or "").strip(),
+                progress_percent=pct_val,
+                terminal_card_str=terminal_card_str,
+            )
+            await conn.execute(
+                """
+                UPDATE agent.agent_runtime_tasks
+                SET updated_at = NOW()
+                WHERE task_id = $1 AND deleted = FALSE
+                """,
+                task_id,
+            )
+    except Exception as exc:
+        logger.debug("executor.deep_research backend_tasks update skipped: {}", exc)
+
+
+async def _sync_chat_message_card_json(
+    conn: Any,
+    *,
+    task_id: str,
+    stage: str,
+    progress_percent: int | None,
+    terminal_card_str: str | None,
+) -> None:
+    """使聊天窗口中活跃的任务状态卡片与 ''backend.backend_tasks'' 数据库记录保持一致。"""
+    if terminal_card_str is not None:
+        await conn.execute(
+            """
+            UPDATE backend.chat_messages
+            SET card_json = jsonb_set(
+                $2::jsonb,
+                '{revision}',
+                to_jsonb(COALESCE((card_json->>'revision')::bigint, 0) + 1),
+                true
+            )
+            WHERE deleted = FALSE
+              AND card_json IS NOT NULL
+              AND card_json->>'card_kind' = 'task'
+              AND (task_id = $1 OR card_json->'task'->>'task_id' = $1)
+            """,
+            task_id,
+            terminal_card_str,
+        )
+        return
+    if progress_percent is not None:
+        await conn.execute(
+            """
+            UPDATE backend.chat_messages
+            SET card_json = jsonb_set(
+                jsonb_set(
+                    jsonb_set(
+                        card_json,
+                        '{task,progress_percent}',
+                        to_jsonb($2::int),
+                        true
+                    ),
+                    '{task,stage}',
+                    to_jsonb(COALESCE(NULLIF($3::text, ''), COALESCE(card_json->'task'->>'stage', ''))),
+                    true
+                ),
+                '{revision}',
+                to_jsonb(COALESCE((card_json->>'revision')::bigint, 0) + 1),
+                true
+            )
+            WHERE deleted = FALSE
+              AND card_json IS NOT NULL
+              AND card_json->>'card_kind' = 'task'
+              AND (task_id = $1 OR card_json->'task'->>'task_id' = $1)
+            """,
+            task_id,
+            progress_percent,
+            stage,
+        )
+
+
+def _is_expired_presigned_url(url: str) -> bool:
+    """判断火山引擎对象存储(TOS)预签名 URL 是否已过期或距离过期不足 60 秒。"""
+    raw = str(url or "").strip()
+    if not raw.startswith("http") or "X-Tos-Date=" not in raw:
+        return False
+    try:
+        qs = parse_qs(urlparse(raw).query)
+        date_str = (qs.get("X-Tos-Date") or [""])[0]
+        expires_str = (qs.get("X-Tos-Expires") or ["0"])[0]
+        if not date_str or not expires_str:
+            return False
+        signed_at = datetime.strptime(date_str, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        expires_s = int(expires_str)
+        return datetime.now(UTC) >= signed_at + timedelta(
+            seconds=max(0, expires_s - 60)
+        )
+    except (ValueError, TypeError):
+        return False
+
+
+def _load_tos_settings() -> dict[str, str]:
+    env_map: dict[str, str] = {}
+    backend_env = Path("/home/yang/mojing/mojing-backend/.env")
+    if backend_env.is_file():
+        for line in backend_env.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            env_map[k.strip()] = v.strip()
+    return {
+        "ak": str(
+            os.getenv("MOJING_VOLC_TOS_ACCESS_KEY")
+            or env_map.get("MOJING_VOLC_TOS_ACCESS_KEY")
+            or ""
+        ).strip(),
+        "sk": str(
+            os.getenv("MOJING_VOLC_TOS_SECRET_KEY")
+            or env_map.get("MOJING_VOLC_TOS_SECRET_KEY")
+            or ""
+        ).strip(),
+        "endpoint": str(
+            os.getenv("MOJING_VOLC_TOS_ENDPOINT")
+            or env_map.get("MOJING_VOLC_TOS_ENDPOINT")
+            or "tos-cn-guangzhou.volces.com"
+        )
+        .replace("https://", "")
+        .replace("http://", "")
+        .strip(),
+        "region": str(
+            os.getenv("MOJING_VOLC_TOS_REGION")
+            or env_map.get("MOJING_VOLC_TOS_REGION")
+            or "cn-guangzhou"
+        ).strip(),
+        "bucket": str(
+            os.getenv("MOJING_VOLC_TOS_PHOTO_BUCKET")
+            or env_map.get("MOJING_VOLC_TOS_PHOTO_BUCKET")
+            or "mojing-device-photo"
+        ).strip(),
+    }
+
+
+def _presign_tos_object(object_key: str, *, expires: int = 3600) -> str:
+    """为火山引擎 TOS 对象键重新生成有效的 HTTPS 预签名链接，确保外部算法服务可稳定拉取图片。"""
+    clean_key = str(object_key or "").strip().lstrip("/")
+    if not clean_key:
+        return ""
+    cfg = _load_tos_settings()
+    if not cfg["ak"] or not cfg["sk"]:
+        return ""
+    try:
+        import tos
+
+        client = tos.TosClientV2(
+            ak=cfg["ak"],
+            sk=cfg["sk"],
+            endpoint=cfg["endpoint"],
+            region=cfg["region"],
+        )
+        signed = client.pre_signed_url(
+            tos.HttpMethodType.Http_Method_Get,
+            bucket=cfg["bucket"],
+            key=clean_key,
+            expires=expires,
+        )
+        return str(signed.signed_url or "").strip()
+    except Exception as exc:
+        logger.warning(
+            "executor.deep_research TOS presign failed for {}: {}", clean_key, exc
+        )
+        return ""
+
+
+async def _is_task_cancelled(db: Any, task_id: str) -> bool:
+    """检查当前深度报告任务是否已被用户或后台接口标记为取消。"""
+    if db is None or not hasattr(db, "acquire") or not task_id:
+        return False
+    try:
+        async with db.acquire() as conn:
+            bt_row = await conn.fetchrow(
+                "SELECT status FROM backend.backend_tasks WHERE task_id = $1 AND deleted = FALSE LIMIT 1",
+                task_id,
+            )
+            rt_row = await conn.fetchrow(
+                "SELECT status FROM agent.agent_runtime_tasks WHERE task_id = $1 AND deleted = FALSE LIMIT 1",
+                task_id,
+            )
+        for row in (bt_row, rt_row):
+            if hasattr(row, "get"):
+                st = row.get("status")
+                if isinstance(st, str) and st.strip().lower() == "cancelled":
+                    return True
+    except Exception as exc:
+        logger.debug("executor.deep_research cancellation check skipped: {}", exc)
+    return False
+
+
+async def _resolve_reachable_image_url(db: Any, tenant_key: str, raw_url: str) -> str:
+    """将本地 ''/media/assets/{uuid}'' 路径、过期签名 URL 或空链接解析替换为可达的 HTTPS TOS 直链。"""
+    url = str(raw_url or "").strip()
+    if (
+        url.startswith("https://")
+        and "127.0.0.1" not in url
+        and "localhost" not in url
+        and not _is_expired_presigned_url(url)
+    ):
+        return url
+
+    if db is not None and hasattr(db, "acquire"):
+        match = _LOCAL_ASSET_RE.search(url)
+        if match:
+            asset_id = match.group(1)
+            try:
+                async with db.acquire() as conn:
+                    row = await conn.fetchrow(
+                        "SELECT object_key, media_url FROM backend.media_assets WHERE id = $1::uuid AND deleted = FALSE",
+                        asset_id,
+                    )
+                if hasattr(row, "get"):
+                    obj_key = row.get("object_key")
+                    if isinstance(obj_key, str) and obj_key.strip():
+                        signed = _presign_tos_object(obj_key)
+                        if signed:
+                            return signed
+                    stored_url = row.get("media_url")
+                    if (
+                        isinstance(stored_url, str)
+                        and stored_url.startswith("https://")
+                        and not _is_expired_presigned_url(stored_url)
+                    ):
+                        return stored_url.strip()
+            except Exception as exc:
+                logger.debug(
+                    "executor.deep_research media_assets lookup failed: {}", exc
+                )
+
+        if tenant_key:
+            try:
+                async with db.acquire() as conn:
+                    ma_row = await conn.fetchrow(
+                        """
+                        SELECT object_key, media_url FROM backend.media_assets
+                        WHERE user_id::text = $1 AND media_type = 'image' AND deleted = FALSE
+                        ORDER BY created_at DESC LIMIT 1
+                        """,
+                        tenant_key,
+                    )
+                    if hasattr(ma_row, "get"):
+                        obj_key = ma_row.get("object_key")
+                        if isinstance(obj_key, str) and obj_key.strip():
+                            signed = _presign_tos_object(obj_key)
+                            if signed:
+                                return signed
+                        stored_url = ma_row.get("media_url")
+                        if (
+                            isinstance(stored_url, str)
+                            and stored_url.startswith("https://")
+                            and not _is_expired_presigned_url(stored_url)
+                        ):
+                            return stored_url.strip()
+                    sa_row = await conn.fetchrow(
+                        """
+                        SELECT image_url FROM backend.skin_analyses
+                        WHERE user_id::text = $1 AND deleted = FALSE AND image_url LIKE 'https://%'
+                        ORDER BY created_at DESC LIMIT 1
+                        """,
+                        tenant_key,
+                    )
+                    if hasattr(sa_row, "get"):
+                        sa_img = sa_row.get("image_url")
+                        if (
+                            isinstance(sa_img, str)
+                            and sa_img.startswith("https://")
+                            and not _is_expired_presigned_url(sa_img)
+                        ):
+                            return sa_img.strip()
+            except Exception as exc:
+                logger.debug(
+                    "executor.deep_research latest HTTPS image lookup failed: {}", exc
+                )
+    return url
+
+
+async def _ensure_external_skin_analysis(
+    client: httpx.AsyncClient,
+    *,
+    db: Any,
+    task_id: str,
+    tenant_key: str,
+    session_key: str,
+    source_image_url: str,
+    image_analysis_task_id: str,
+    topic: str,
+) -> str:
+    """校验前置 ''image_analysis_task_id'' 在外部 SkinProcessor 是否就绪；必要时先行触发一次测肤分析。"""
+    sp_base = (
+        str(
+            os.getenv("SKIN_PROCESSOR_SERVICE_BASE_URL")
+            or "https://skinprocessor-test.onrunlab.com"
+        )
+        .strip()
+        .rstrip("/")
+    )
+
+    if image_analysis_task_id and sp_base:
+        try:
+            chk = await client.get(
+                f"{sp_base}/skin-analysis/service-contents/by-task/{image_analysis_task_id}",
+                params={"user_id": tenant_key},
+            )
+            if chk.status_code == 200:
+                return image_analysis_task_id
+        except Exception as exc:
+            logger.debug(
+                "SkinProcessor check failed for {}: {}", image_analysis_task_id, exc
+            )
+
+    if not sp_base or not source_image_url.startswith("http"):
+        return image_analysis_task_id
+
+    live_sa_task_id = f"sa-live-{task_id[:12]}"
+    await _update_backend_task(
+        db, task_id, status="progress", stage="image_analysis", progress_percent=15
+    )
+    sp_req = {
+        "task_id": live_sa_task_id,
+        "message_id": live_sa_task_id,
+        "user_id": tenant_key,
+        "session_id": session_key or f"main:{tenant_key}",
+        "image": source_image_url,
+        "query": topic or "面部皮肤分析",
+        "trace_id": f"tr-{live_sa_task_id}",
+    }
+    sp_resp = await client.post(
+        f"{sp_base}/skin-analysis/tasks", json=sp_req, timeout=60.0
+    )
+    if sp_resp.status_code not in (200, 201, 202):
+        raise RuntimeError(
+            f"SkinProcessor POST /skin-analysis/tasks failed: status={sp_resp.status_code} body={sp_resp.text[:300]}"
+        )
+    sc_data: dict[str, Any] = {}
+    try:
+        sc_resp = await client.get(
+            f"{sp_base}/skin-analysis/service-contents/by-task/{live_sa_task_id}",
+            params={"user_id": tenant_key},
+        )
+        if sc_resp.status_code == 200:
+            sc_data = sc_resp.json()
+    except Exception as exc:
+        logger.debug("SkinProcessor service-contents fetch skipped: {}", exc)
+
+    if db is not None and hasattr(db, "acquire") and tenant_key:
+        sc_obj = (
+            sc_data.get("service_content")
+            if isinstance(sc_data.get("service_content"), dict)
+            else sc_data
+        )
+        raw_sc_text = json.dumps(sc_obj or {}, ensure_ascii=False)
+        if "未检测到面部" in raw_sc_text or "非面部自拍" in raw_sc_text:
+            raise RuntimeError(
+                "NON_FACE_IMAGE: SkinProcessor 未检测到清晰正脸（疑似商品/非自拍图片），已拒绝写入肤质分析与肌肤日记。"
+            )
+        try:
+            content_meta = (
+                sc_obj.get("content")
+                if isinstance(sc_obj, dict) and isinstance(sc_obj.get("content"), dict)
+                else {}
+            )
+            summary = str(
+                content_meta.get("summary") or "面部皮肤光学检测已完成"
+            ).strip()
+            # 从外部返回的 radarDimensions / skinAttribute 提取真实分数，绝不硬编码 82 / 混合性皮肤
+            parsed_scores: list[float] = []
+            parsed_skin_type = ""
+            for ref in (sc_obj.get("formatted_object_refs") or []) if isinstance(sc_obj, dict) else []:
+                if isinstance(ref, dict) and ref.get("type") == "normalized_report":
+                    t1 = (ref.get("value") or {}).get("tab1_radar") or {}
+                    for dim in t1.get("radarDimensions") or []:
+                        if isinstance(dim, dict) and isinstance(dim.get("score"), (int, float)):
+                            parsed_scores.append(float(dim["score"]))
+                    oil_name = (((t1.get("skinAttribute") or {}).get("oilType") or {}).get("name") or "").strip()
+                    if oil_name:
+                        parsed_skin_type = oil_name
+            overall_score = int(round(sum(parsed_scores) / len(parsed_scores))) if parsed_scores else None
+            sa_payload = {
+                "analysis_id": live_sa_task_id,
+                "task_id": live_sa_task_id,
+                "user_id": tenant_key,
+                "image_url": source_image_url,
+                "summary": summary,
+                "external_service_content": sc_obj or {},
+            }
+            async with db.acquire() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO backend.skin_analyses (
+                        analysis_id, user_id, task_id, session_id, message_id,
+                        overall_score, skin_type, summary, issues_json, radar_dimensions_json,
+                        image_url, is_partial_face, payload_json
+                    ) VALUES (
+                        $1, $2::uuid, $3, $4, $5,
+                        $6, $7, $8, '[]'::jsonb, '[]'::jsonb,
+                        $9, FALSE, $10::jsonb
+                    )
+                    ON CONFLICT (analysis_id) DO UPDATE SET
+                        overall_score = EXCLUDED.overall_score,
+                        skin_type = EXCLUDED.skin_type,
+                        summary = EXCLUDED.summary,
+                        payload_json = EXCLUDED.payload_json,
+                        updated_at = NOW()
+                    """,
+                    live_sa_task_id,
+                    tenant_key,
+                    live_sa_task_id,
+                    session_key or f"main:{tenant_key}",
+                    live_sa_task_id,
+                    overall_score,
+                    parsed_skin_type or "待确认",
+                    summary,
+                    source_image_url,
+                    json.dumps(sa_payload, ensure_ascii=False),
+                )
+                await conn.execute(
+                    """
+                    UPDATE agent.agent_media_assets
+                    SET latest_analysis_status = 'succeeded',
+                        completed_at = COALESCE(completed_at, NOW()),
+                        updated_at = NOW()
+                    WHERE media_id = (
+                        SELECT media_id FROM agent.agent_media_assets
+                        WHERE user_id = $1 AND media_type = 'image' AND deleted = FALSE
+                        ORDER BY created_at DESC LIMIT 1
+                    )
+                    """,
+                    tenant_key,
+                )
+        except Exception as exc:
+            logger.warning(
+                "executor.deep_research persist live skin_analysis skipped: {}", exc
+            )
+
+    return live_sa_task_id
+
+
+async def _persist_completed_deep_report(
+    db: Any,
+    *,
+    report_id: str,
+    task_id: str,
+    tenant_key: str,
+    detail_data: dict[str, Any],
+    fallback_image_url: str,
+) -> None:
+    """将外部 DeepResearch 返回的已生成深度报告持久化写入 ''backend.deep_reports'' 表。"""
+    if db is None or not hasattr(db, "acquire") or not tenant_key:
+        return
+    ov = (
+        detail_data.get("overview_json")
+        if isinstance(detail_data.get("overview_json"), dict)
+        else {}
+    )
+    dec = (
+        detail_data.get("decode_json")
+        if isinstance(detail_data.get("decode_json"), dict)
+        else {}
+    )
+    radar = (
+        ov.get("radarDimensions") if isinstance(ov.get("radarDimensions"), list) else []
+    )
+    signals = dec.get("signals") if isinstance(dec.get("signals"), list) else []
+    sig_names = (
+        detail_data.get("signal_names")
+        if isinstance(detail_data.get("signal_names"), list)
+        else []
+    )
+    title = str(detail_data.get("title") or "深度皮肤研究报告").strip()
+    summary = str(detail_data.get("summary") or "深度报告已完成生成").strip()
+    markdown = str(detail_data.get("report_markdown") or "").strip()
+    skin_img = str(
+        detail_data.get("skin_image_url") or fallback_image_url or ""
+    ).strip()
+    try:
+        overall_score = int(detail_data.get("overall_score") or 82)
+    except (TypeError, ValueError):
+        overall_score = 82
+
+    payload = dict(detail_data)
+    payload.setdefault("report_id", report_id)
+    payload.setdefault("task_id", task_id)
+    payload.setdefault("skin_image_url", skin_img)
+    payload.setdefault(
+        "created_at",
+        str(detail_data.get("created_at") or datetime.now(UTC).isoformat()),
+    )
+
+    try:
+        async with db.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO backend.deep_reports (
+                    report_id, user_id, task_id, title, summary, content_markdown,
+                    overall_score, signal_names_json, radar_dimensions_json, signals_json,
+                    skin_image_url, read_status, payload_json
+                ) VALUES (
+                    $1, $2::uuid, $3, $4, $5, $6,
+                    $7, $8::jsonb, $9::jsonb, $10::jsonb,
+                    $11, 0, $12::jsonb
+                )
+                ON CONFLICT (report_id) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    summary = EXCLUDED.summary,
+                    content_markdown = EXCLUDED.content_markdown,
+                    overall_score = EXCLUDED.overall_score,
+                    signal_names_json = EXCLUDED.signal_names_json,
+                    radar_dimensions_json = EXCLUDED.radar_dimensions_json,
+                    signals_json = EXCLUDED.signals_json,
+                    skin_image_url = EXCLUDED.skin_image_url,
+                    payload_json = EXCLUDED.payload_json,
+                    updated_at = NOW()
+                """,
+                report_id,
+                tenant_key,
+                task_id,
+                title,
+                summary,
+                markdown,
+                overall_score,
+                json.dumps(sig_names, ensure_ascii=False),
+                json.dumps(radar, ensure_ascii=False),
+                json.dumps(signals, ensure_ascii=False),
+                skin_img,
+                json.dumps(payload, ensure_ascii=False),
+            )
+    except Exception as exc:
+        logger.warning(
+            "executor.deep_research persist backend.deep_reports failed: {}", exc
+        )
 
 
 def make_deep_research_executor(
-    submitter: object | None = None,
+    *,
+    submitter: Any | None = None,
     deep_research_service: Any | None = None,
     runtime_task_repo: Any | None = None,
     activation_service: Any | None = None,
+    personal_rag_store: PersonalRagStore | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """Publish deep_research.requested to Kafka or execute local fallback."""
+    """向外部 Kafka MQ 投递 ''deep_research.requested'' 消息或直连外部 DeepResearch HTTP 接口生成报告。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        payload = task.payload
+        tenant_key = str(payload.get("tenant_key") or task.tenant_key or "__default__")
+        source_session_key = str(payload.get("session_key") or task.session_key or "")
+        topic = str(
+            payload.get("topic")
+            or payload.get("user_query")
+            or payload.get("query")
+            or ""
+        )
+
         if submitter is not None:
             try:
-                submitted = submitter.submit(task)  # type: ignore[attr-defined]
-                if inspect.isawaitable(submitted):
-                    return await submitted
-                return submitted
+                return await submitter.submit(task)
             except Exception as exc:
-                logger.warning("executor.deep_research MQ submit failed: {}, falling back to local generation", exc)
+                logger.warning(
+                    "executor.deep_research MQ submit failed (no local fallback): {}",
+                    exc,
+                )
+                return TaskExecutionResult.failed(
+                    str(exc),
+                    summary=f"deep_research MQ submit failed: {exc}",
+                    details={"error_code": "MQ_SUBMIT_FAILED", "retryable": True},
+                )
 
-        logger.info("executor.deep_research trying remote HTTP or local report generation")
-        payload = dict(task.payload or {})
-        tenant_key = str(task.tenant_key or payload.get("tenant_key") or "").strip()
-        session_key = str(task.session_key or payload.get("session_key") or f"deep_report:{tenant_key}").strip()
-        topic = str(payload.get("topic") or payload.get("focus") or "综合肤质与屏障修护").strip()
-
-        base_url = os.getenv("DEEP_RESEARCH_SERVICE_BASE_URL", "").strip().rstrip("/")
-        if base_url and tenant_key:
-            try:
-                req_body = {
-                    "task_id": task.task_id,
-                    "user_id": tenant_key,
-                    "session_id": str(payload.get("origin_session_key") or session_key),
-                    "user_query": str(payload.get("user_query") or payload.get("query") or topic),
-                    "user_md": str(payload.get("user_md") or ""),
-                    "source_image_url": str(payload.get("source_image_url") or payload.get("image") or ""),
-                    "image_analysis_task_id": str(payload.get("image_analysis_task_id") or ""),
-                    "trace_id": task.trace_id or uuid.uuid4().hex,
-                }
-                async with httpx.AsyncClient(timeout=20.0) as client:
-                    resp = await client.post(f"{base_url}/api/deep-report/generate", json=req_body)
-                    if resp.status_code < 400:
-                        report_id = str((resp.json() or {}).get("report_id") or "").strip()
-                        if report_id:
-                            deadline = asyncio.get_running_loop().time() + 180.0
-                            while asyncio.get_running_loop().time() < deadline:
-                                poll = await client.get(f"{base_url}/api/deep-report/reports/{report_id}")
-                                if poll.status_code == 200:
-                                    rdata = poll.json() or {}
-                                    st = str(rdata.get("status") or "").strip().lower()
-                                    if st in {"completed", "succeeded"}:
-                                        title = str(rdata.get("title") or f"针对【{topic}】的深度护肤研究报告")
-                                        summary = str(rdata.get("summary") or "深度报告已生成。")
-                                        output_patch = {
-                                            "deepResearch": {
-                                                "status": "completed",
-                                                "business_ref_id": report_id,
-                                                "serviceContent": {
-                                                    "report_id": report_id,
-                                                    "title": title,
-                                                    "summary": summary,
-                                                    "content_markdown_preview": str(rdata.get("content_markdown") or "")[:1500],
-                                                },
-                                            }
-                                        }
-                                        if runtime_task_repo is not None:
-                                            try:
-                                                await runtime_task_repo.mark_succeeded(
-                                                    task.task_id,
-                                                    summary=summary,
-                                                    business_ref_type="deep_report_result",
-                                                    business_ref_id=report_id,
-                                                    output_json=output_patch,
-                                                )
-                                            except Exception as exc:
-                                                logger.warning("executor.deep_research mark_succeeded failed: {}", exc)
-                                        if activation_service is not None:
-                                            try:
-                                                req = build_deep_report_completion_activation(
-                                                    tenant_key=tenant_key,
-                                                    source_session_key=session_key,
-                                                    task_id=task.task_id,
-                                                    report_id=report_id,
-                                                )
-                                                if req is not None:
-                                                    await activation_service.enqueue(req)
-                                            except Exception as exc:
-                                                logger.warning("executor.deep_research enqueue activation failed: {}", exc)
-                                        return TaskExecutionResult.succeeded(
-                                            summary=summary,
-                                            details={
-                                                "report_id": report_id,
-                                                "external_job_id": report_id,
-                                                "external_service": "deepresearch",
-                                                "status": "succeeded",
-                                            },
-                                        )
-                                    if st in {"failed", "error", "cancelled"}:
-                                        break
-                                await asyncio.sleep(3.0)
-            except Exception as exc:
-                logger.warning("executor.deep_research remote HTTP failed, falling back to local: {}", exc)
-
-        report_id = f"report_local_{uuid.uuid4().hex[:12]}"
-        title = f"针对【{topic}】的深度护肤研究报告"
-        summary = f"基于用户当前肤质特点及屏障状态，系统已完成针对【{topic}】的科学分析，提供长期分阶段调理与核心功效成分建议。"
-        markdown = f"""# {title}
-
-## 1. 核心肤质与机理剖析
-综合近期肌肤分析数据，用户属于水油失衡与局部敏感共存的肤质状态。T区皮脂分泌相对活跃，角质层水分流失较快；局部（如下巴、鼻周）毛细血管扩张度较高，耐受力偏低。
-
-## 2. 分区精准护理策略
-- **T区控油抗痘**：选用含温和水杨酸（0.5%-1%）或烟酰胺成分的爽肤水，调节水油平衡，预防角栓形成。
-- **两颊及下巴屏障维稳**：重点补充神经酰胺与泛醇（B5），修护角质层皮脂膜，强化耐受力。
-- **日常光防护**：全天候使用广谱温和防晒霜（SPF30+ PA+++），避免紫外线诱发炎症与色素沉积。
-
-## 3. 周期性护理与长期建议
-- 每日做好温和晨晚洁面，避免使用高皂基洁面产品过度脱脂。
-- 保证充足睡眠，规律作息，减少高GI饮食对皮脂腺的刺激。
-"""
-
-        report_content = {
-            "report_id": report_id,
-            "task_id": task.task_id,
-            "title": title,
-            "summary": summary,
-            "content_markdown": markdown,
-            "status": "completed",
-        }
-
-        if deep_research_service is not None and hasattr(deep_research_service, "register_local_report"):
-            deep_research_service.register_local_report(report_id, report_content)
-
-        output_patch = {
-            "deepResearch": {
-                "status": "completed",
-                "business_ref_id": report_id,
-                "serviceContent": {
-                    "report_id": report_id,
-                    "title": title,
-                    "summary": summary,
-                    "content_markdown_preview": markdown[:1500],
+        base_url = (
+            str(
+                getattr(deep_research_service, "_base_url", None)
+                or os.getenv("DEEP_RESEARCH_SERVICE_BASE_URL")
+                or "https://deepresearch-test.onrunlab.com"
+            )
+            .strip()
+            .rstrip("/")
+        )
+        if not base_url:
+            err = "DEEP_RESEARCH_SERVICE_BASE_URL is not configured and MQ submitter is unavailable"
+            logger.warning("executor.deep_research failed: {}", err)
+            return TaskExecutionResult.failed(
+                err,
+                summary=f"深度研究报告生成失败（{err}），不要说报告已经生成。",
+                details={
+                    "error_code": "EXTERNAL_SERVICE_UNCONFIGURED",
+                    "retryable": False,
                 },
+            )
+
+        user_md = str(payload.get("user_md") or payload.get("profile_md") or "").strip()
+        source_image_url = str(
+            payload.get("source_image_url") or payload.get("image_url") or ""
+        ).strip()
+        image_analysis_task_id = str(
+            payload.get("image_analysis_task_id") or payload.get("source_task_id") or ""
+        ).strip()
+
+        db = getattr(runtime_task_repo, "_db", None)
+        if db is not None and hasattr(db, "acquire") and tenant_key:
+            try:
+                async with db.acquire() as conn:
+                    if not user_md:
+                        doc_row = await conn.fetchrow(
+                            "SELECT content_markdown FROM agent.agent_documents WHERE (tenant_key = $1 OR user_id = $1) AND document_name = 'USER.md' AND deleted = FALSE ORDER BY updated_at DESC LIMIT 1",
+                            tenant_key,
+                        )
+                        if hasattr(doc_row, "get") and isinstance(
+                            doc_row.get("content_markdown"), str
+                        ):
+                            user_md = doc_row["content_markdown"].strip()
+                    sa_row = await conn.fetchrow(
+                        """
+                        SELECT task_id, image_url, created_at
+                        FROM backend.skin_analyses
+                        WHERE user_id::text = $1
+                          AND deleted = FALSE
+                          AND created_at >= NOW() - INTERVAL '24 hours'
+                          AND COALESCE(payload_json::text, '') NOT LIKE '%未检测到面部%'
+                          AND COALESCE(payload_json::text, '') NOT LIKE '%非面部自拍%'
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        tenant_key,
+                    )
+                    ma_row = await conn.fetchrow(
+                        """
+                        SELECT id::text AS asset_id, object_key, media_url, created_at
+                        FROM backend.media_assets
+                        WHERE user_id::text = $1
+                          AND media_type = 'image'
+                          AND source_type = 'device_capture'
+                          AND created_at >= NOW() - INTERVAL '24 hours'
+                          AND deleted = FALSE
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        tenant_key,
+                    )
+                    sa_ts = sa_row.get("created_at") if hasattr(sa_row, "get") else None
+                    ma_ts = ma_row.get("created_at") if hasattr(ma_row, "get") else None
+                    newer_media_uploaded = isinstance(ma_ts, datetime) and (
+                        not isinstance(sa_ts, datetime) or ma_ts > sa_ts
+                    )
+                    if newer_media_uploaded and hasattr(ma_row, "get"):
+                        asset_id = ma_row.get("asset_id")
+                        if isinstance(asset_id, str) and asset_id.strip():
+                            source_image_url = f"/media/assets/{asset_id.strip()}"
+                        image_analysis_task_id = ""
+                    elif hasattr(sa_row, "get"):
+                        if not source_image_url and isinstance(
+                            sa_row.get("image_url"), str
+                        ):
+                            source_image_url = sa_row["image_url"].strip()
+                        if not image_analysis_task_id and isinstance(
+                            sa_row.get("task_id"), str
+                        ):
+                            image_analysis_task_id = sa_row["task_id"].strip()
+            except Exception as exc:
+                logger.debug("executor.deep_research context lookup skipped: {}", exc)
+
+        source_image_url = await _resolve_reachable_image_url(
+            db, tenant_key, source_image_url
+        )
+
+        if await _is_task_cancelled(db, task.task_id):
+            return TaskExecutionResult.failed(
+                "TASK_CANCELLED",
+                summary="用户已取消深度报告生成",
+                details={"cancelled": True, "retryable": True},
+            )
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(60.0, connect=10.0), trust_env=False
+            ) as client:
+                report_id = task.task_id
+                report_status = ""
+                detail_data: dict[str, Any] = {}
+                reused_existing = False
+                if int(getattr(task, "attempt", 1) or 1) > 1:
+                    try:
+                        r_existing = await client.get(
+                            f"{base_url}/api/deep-report/reports/{task.task_id}",
+                            params={"user_id": tenant_key},
+                        )
+                        if r_existing.status_code == 200 and r_existing.content:
+                            existing_json = r_existing.json()
+                            ext_st = str(existing_json.get("status") or "").strip().lower()
+                            if ext_st and ext_st not in ("error", "failed"):
+                                report_id = str(
+                                    existing_json.get("report_id") or task.task_id
+                                ).strip()
+                                report_status = ext_st
+                                detail_data = existing_json
+                                reused_existing = True
+                    except (httpx.HTTPError, ValueError) as exc:
+                        logger.debug(
+                            "executor.deep_research retry pre-check skipped task_id={}: {}: {}",
+                            task.task_id,
+                            type(exc).__name__,
+                            exc,
+                        )
+
+                if not reused_existing:
+                    image_analysis_task_id = await _ensure_external_skin_analysis(
+                        client,
+                        db=db,
+                        task_id=task.task_id,
+                        tenant_key=tenant_key,
+                        session_key=source_session_key,
+                        source_image_url=source_image_url,
+                        image_analysis_task_id=image_analysis_task_id,
+                        topic=topic,
+                    )
+
+                    if await _is_task_cancelled(db, task.task_id):
+                        return TaskExecutionResult.failed(
+                            "TASK_CANCELLED",
+                            summary="用户已取消深度报告生成",
+                            details={"cancelled": True, "retryable": True},
+                        )
+
+                    req_body = {
+                        "task_id": task.task_id,
+                        "user_id": tenant_key,
+                        "session_id": source_session_key or f"main:{tenant_key}",
+                        "user_query": topic or "请生成面部深度护肤研究报告",
+                        "user_md": user_md or f"# 用户面部护肤档案 ({tenant_key})",
+                        "source_image_url": source_image_url,
+                        "image_analysis_task_id": image_analysis_task_id,
+                        "trace_id": str(task.trace_id or task.task_id),
+                    }
+
+                    resp = await client.post(
+                        f"{base_url}/api/deep-report/generate", json=req_body
+                    )
+                    if resp.status_code not in (200, 201, 202):
+                        raise RuntimeError(
+                            f"DeepResearch POST /api/deep-report/generate failed: status={resp.status_code} body={resp.text[:300]}"
+                        )
+                    data = resp.json() if resp.content else {}
+                    report_id = str(data.get("report_id") or task.task_id).strip()
+                    report_status = str(data.get("status") or "running").strip().lower()
+                    detail_data = data
+
+                if report_status == "completed" and not detail_data.get("report_markdown"):
+                    try:
+                        r_detail = await client.get(
+                            f"{base_url}/api/deep-report/reports/{report_id}",
+                            params={"user_id": tenant_key},
+                        )
+                        if r_detail.status_code == 200:
+                            detail_data = r_detail.json()
+                    except (httpx.HTTPError, ValueError) as exc:
+                        logger.warning(
+                            "executor.deep_research detail fetch warning report_id={}: {}: {}",
+                            report_id,
+                            type(exc).__name__,
+                            exc,
+                        )
+                elif report_status not in ("completed", "error", "failed"):
+                    init_stage, init_pct = _map_external_progress(
+                        report_status,
+                        detail_data.get("stage"),
+                        max(10, int(detail_data.get("progress") or 10)),
+                    )
+                    await _update_backend_task(
+                        db,
+                        task.task_id,
+                        status="progress",
+                        stage=init_stage,
+                        progress_percent=init_pct,
+                    )
+                    last_pct = init_pct
+                    last_stage = init_stage
+                    for _ in range(_MAX_POLL_ATTEMPTS):
+                        await asyncio.sleep(_POLL_INTERVAL_SECONDS)
+                        if await _is_task_cancelled(db, task.task_id):
+                            return TaskExecutionResult.failed(
+                                "TASK_CANCELLED",
+                                summary="用户已取消深度报告生成",
+                                details={"cancelled": True, "retryable": True},
+                            )
+                        try:
+                            r_poll = await client.get(
+                                f"{base_url}/api/deep-report/reports/{report_id}",
+                                params={"user_id": tenant_key},
+                            )
+                        except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as poll_exc:
+                            logger.warning(
+                                "executor.deep_research poll warning report_id={}: {}: {}",
+                                report_id,
+                                type(poll_exc).__name__,
+                                poll_exc,
+                            )
+                            continue
+                        if r_poll.status_code != 200:
+                            continue
+                        poll_json = r_poll.json() if r_poll.content else {}
+                        report_status = (
+                            str(poll_json.get("status") or report_status)
+                            .strip()
+                            .lower()
+                        )
+                        detail_data = poll_json
+                        if report_status in ("completed", "error", "failed"):
+                            break
+                        mapped_stage, mapped_pct = _map_external_progress(
+                            report_status,
+                            poll_json.get("stage"),
+                            poll_json.get("progress"),
+                        )
+                        if mapped_pct > last_pct or mapped_stage != last_stage:
+                            last_pct = max(last_pct, mapped_pct)
+                            last_stage = mapped_stage
+                            await _update_backend_task(
+                                db,
+                                task.task_id,
+                                status="progress",
+                                stage=last_stage,
+                                progress_percent=last_pct,
+                            )
+        except Exception as exc:
+            err = str(exc).strip() or f"{type(exc).__name__}"
+            logger.warning(
+                "executor.deep_research external HTTP invocation failed ({}): {}",
+                type(exc).__name__,
+                err,
+            )
+            await _update_backend_task(
+                db,
+                task.task_id,
+                status="failed",
+                failure_code="EXTERNAL_SERVICE_ERROR",
+                failure_message=f"深度报告生成失败：{err[:180]}",
+            )
+            return TaskExecutionResult.failed(
+                err,
+                summary=f"深度研究报告生成失败（{err}），请告知用户稍后重试，不要说报告已经生成。",
+                details={"error_code": "EXTERNAL_SERVICE_ERROR", "retryable": True},
+            )
+
+        if report_status == "completed":
+            await _persist_completed_deep_report(
+                db,
+                report_id=report_id,
+                task_id=task.task_id,
+                tenant_key=tenant_key,
+                detail_data=detail_data,
+                fallback_image_url=source_image_url,
+            )
+
+            rag_store = personal_rag_store or (
+                PersonalRagStore(db) if db is not None else None
+            )
+            if rag_store is not None and isinstance(detail_data, dict):
+                try:
+                    created_at = str(detail_data.get("created_at") or "")
+                    md_text, md_meta = format_deep_report_markdown(
+                        report_id=report_id,
+                        user_id=tenant_key,
+                        created_at=created_at,
+                        report_payload=detail_data,
+                        image_analysis_task_id=image_analysis_task_id,
+                    )
+                    await ingest_external_report_to_personal_rag(
+                        rag_store,
+                        tenant_key=tenant_key,
+                        report_kind="deep_report",
+                        report_id=report_id,
+                        doc_name=f"面部深度护肤研究报告_{created_at[:10] or 'latest'}_{report_id}.md",
+                        markdown=md_text,
+                        metadata=md_meta,
+                        recorded_at=created_at or None,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "executor.deep_research auto-ingest to PersonalRagStore failed: {}",
+                        exc,
+                    )
+
+            summary = str(
+                detail_data.get("summary")
+                or f"面部深度护肤报告已生成（report_id={report_id}）"
+            )
+            await _update_backend_task(
+                db,
+                task.task_id,
+                status="completed",
+                stage="formatting",
+                progress_percent=100,
+                content_id=report_id,
+                result_summary=summary,
+            )
+
+            if activation_service is not None and source_session_key:
+                try:
+                    act = build_deep_report_completion_activation(
+                        tenant_key=tenant_key,
+                        source_session_key=source_session_key,
+                        report_id=report_id,
+                        task_id=task.task_id,
+                    )
+                    await activation_service.enqueue(act)
+                except Exception as exc:
+                    logger.warning(
+                        "executor.deep_research activation enqueue failed: {}", exc
+                    )
+
+            output_patch = {
+                "deepResearch": {
+                    "report_id": report_id,
+                    "business_ref_type": "deep_report_result",
+                    "business_ref_id": report_id,
+                    "status": "completed",
+                }
             }
-        }
+            return TaskExecutionResult.succeeded(
+                summary=summary,
+                details={
+                    "report_id": report_id,
+                    "business_ref_type": "deep_report_result",
+                    "business_ref_id": report_id,
+                    "output_json": output_patch,
+                    "deepResearch": output_patch["deepResearch"],
+                },
+            )
 
-        if runtime_task_repo is not None:
-            try:
-                await runtime_task_repo.mark_succeeded(
-                    task.task_id,
-                    summary=summary,
-                    business_ref_type="deep_report_result",
-                    business_ref_id=report_id,
-                    output_json=output_patch,
-                )
-            except Exception as exc:
-                logger.warning("executor.deep_research mark_succeeded failed: {}", exc)
-
-        if activation_service is not None:
-            try:
-                req = build_deep_report_completion_activation(
-                    tenant_key=tenant_key,
-                    source_session_key=session_key,
-                    task_id=task.task_id,
-                    report_id=report_id,
-                )
-                if req is not None:
-                    await activation_service.enqueue(req)
-            except Exception as exc:
-                logger.warning("executor.deep_research enqueue activation failed: {}", exc)
-
-        logger.info("executor.deep_research local generation completed: tenant={} task_id={} report_id={}", tenant_key, task.task_id, report_id)
-        return TaskExecutionResult.succeeded(
-            summary=summary,
+        ext_stage = str(detail_data.get("stage") or report_status or "timeout").strip()
+        fail_code = (
+            ext_stage.upper()
+            if report_status in ("error", "failed")
+            else "DEEP_REPORT_TIMEOUT"
+        )
+        fail_msg = (
+            f"深度报告生成失败：{ext_stage or '外部服务异常'}"
+            if report_status in ("error", "failed")
+            else "深度报告生成超时，请稍后重试"
+        )
+        await _update_backend_task(
+            db,
+            task.task_id,
+            status="failed",
+            stage=ext_stage,
+            failure_code=fail_code,
+            failure_message=fail_msg,
+        )
+        return TaskExecutionResult.failed(
+            fail_code,
+            summary=f"{fail_msg}，请告知用户稍后重试，不要说报告已经生成。",
             details={
+                "error_code": fail_code,
                 "report_id": report_id,
-                "external_job_id": report_id,
-                "status": "succeeded",
+                "retryable": True,
             },
         )
 

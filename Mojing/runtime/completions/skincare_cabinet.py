@@ -1,4 +1,4 @@
-"""Coordinate skincare_cabinet lifecycle events with Mojing runtime tasks."""
+"""协调外部护肤柜(''skincare_cabinet'')生命周期事件与 Mojing 运行时任务状态的流转。"""
 
 from __future__ import annotations
 
@@ -10,11 +10,14 @@ from Mojing.runtime.obligations import (
     DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
     dispatch_obligations_for_dependency,
 )
-from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
+from Mojing.services.skincare_cabinet import (
+    CabinetQueryError,
+    SkincareCabinetServiceClient,
+)
 
 
 class SkincareCabinetCompletionCoordinator:
-    """Turn SkinVault lifecycle events into RuntimeTask outcomes."""
+    """将 SkinVault 护肤柜检索/调研生命周期事件归并为 ''RuntimeTask'' 终态结果。"""
 
     def __init__(
         self,
@@ -40,9 +43,22 @@ class SkincareCabinetCompletionCoordinator:
     ) -> Any:
         task_id = _text(payload.get("task_id") or envelope.get("task_id"))
         task = await self._get_task(task_id)
-        product = await self._find_product(envelope=envelope, payload=payload, task=task)
-        product_id = int(product.get("id") or 0) if product else 0
-        result_summary = _text(payload.get("result_summary") or payload.get("message")) or "skincare cabinet completed"
+        try:
+            product = await self._find_product(
+                envelope=envelope, payload=payload, task=task
+            )
+        except CabinetQueryError:
+            return await self.runtime_task_repo.mark_failed(
+                task_id,
+                "cabinet_query_failed",
+                summary="护肤柜查询失败，不要说已经加入护肤柜。",
+                output_patch=output_patch,
+            )
+        product_id = _product_ref(product)
+        result_summary = (
+            _text(payload.get("result_summary") or payload.get("message"))
+            or "skincare cabinet completed"
+        )
         if product:
             output_patch = dict(output_patch)
             cabinet_output = dict(output_patch.get("skincareCabinet") or {})
@@ -60,12 +76,20 @@ class SkincareCabinetCompletionCoordinator:
         updated = await self.runtime_task_repo.mark_succeeded(
             task_id,
             summary=result_summary,
-            business_ref_type="skincare_cabinet_product" if product_id else (_text(payload.get("business_ref_type")) or "service_content"),
-            business_ref_id=str(product_id) if product_id else (_text(payload.get("business_ref_id") or payload.get("content_id")) or None),
+            business_ref_type="skincare_cabinet_product"
+            if product_id
+            else (_text(payload.get("business_ref_type")) or "service_content"),
+            business_ref_id=product_id
+            or (
+                _text(payload.get("business_ref_id") or payload.get("content_id"))
+                or None
+            ),
             output_json=output_patch,
         )
         if product_id:
-            await self._dispatch_obligations(task=updated, envelope=envelope, payload=payload, product_id=product_id)
+            await self._dispatch_obligations(
+                task=updated, envelope=envelope, payload=payload, product_id=product_id
+            )
         return updated
 
     async def handle_failed(
@@ -77,7 +101,9 @@ class SkincareCabinetCompletionCoordinator:
         output_patch: dict[str, Any],
     ) -> Any:
         del envelope
-        task_id = _text(payload.get("task_id")) or _text(payload.get("external_task_id"))
+        task_id = _text(payload.get("task_id")) or _text(
+            payload.get("external_task_id")
+        )
         return await self.runtime_task_repo.mark_failed(
             task_id,
             error,
@@ -93,7 +119,9 @@ class SkincareCabinetCompletionCoordinator:
         output_patch: dict[str, Any],
     ) -> Any:
         del envelope
-        task_id = _text(payload.get("task_id")) or _text(payload.get("external_task_id"))
+        task_id = _text(payload.get("task_id")) or _text(
+            payload.get("external_task_id")
+        )
         return await self.runtime_task_repo.mark_cancelled(
             task_id,
             summary=_text(payload.get("cancel_reason")) or "skincare cabinet cancelled",
@@ -116,7 +144,10 @@ class SkincareCabinetCompletionCoordinator:
         payload: dict[str, Any],
         task: Any,
     ) -> dict[str, Any] | None:
-        if self.skincare_cabinet_service is None or not self.skincare_cabinet_service.enabled:
+        if (
+            self.skincare_cabinet_service is None
+            or not self.skincare_cabinet_service.enabled
+        ):
             return None
         task_payload = _dict(_field(task, "payload"))
         user_id = _text(
@@ -127,7 +158,12 @@ class SkincareCabinetCompletionCoordinator:
             or _field(task, "tenant_key")
         )
         brand = _text(payload.get("brand") or task_payload.get("brand"))
-        product_name = _text(payload.get("productName") or payload.get("product_name") or task_payload.get("productName") or task_payload.get("product_name"))
+        product_name = _text(
+            payload.get("productName")
+            or payload.get("product_name")
+            or task_payload.get("productName")
+            or task_payload.get("product_name")
+        )
         if not user_id or not brand or not product_name:
             return None
         try:
@@ -136,8 +172,14 @@ class SkincareCabinetCompletionCoordinator:
                 brand=brand,
                 product_name=product_name,
             )
+        except CabinetQueryError:
+            raise
         except Exception as exc:
-            logger.warning("skincare cabinet product lookup failed: task_id={} err={}", _text(payload.get("task_id") or envelope.get("task_id")), exc)
+            logger.warning(
+                "skincare cabinet product lookup failed: task_id={} err={}",
+                _text(payload.get("task_id") or envelope.get("task_id")),
+                exc,
+            )
             return None
 
     async def _dispatch_obligations(
@@ -146,11 +188,15 @@ class SkincareCabinetCompletionCoordinator:
         task: Any,
         envelope: dict[str, Any],
         payload: dict[str, Any],
-        product_id: int,
+        product_id: str,
     ) -> None:
         if self.obligation_repo is None or self.runtime is None:
             return
-        tenant_key = _text(payload.get("user_id") or envelope.get("user_id") or _field(task, "tenant_key"))
+        tenant_key = _text(
+            payload.get("user_id")
+            or envelope.get("user_id")
+            or _field(task, "tenant_key")
+        )
         if not tenant_key:
             return
         await dispatch_obligations_for_dependency(
@@ -158,12 +204,29 @@ class SkincareCabinetCompletionCoordinator:
             runtime=self.runtime,
             tenant_key=tenant_key,
             dependency_type=DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
-            source_session_key=_text(_field(task, "session_key") or payload.get("session_id") or envelope.get("session_id")),
-            source_task_id=_text(payload.get("task_id") or envelope.get("task_id") or _field(task, "task_id")),
+            source_session_key=_text(
+                _field(task, "session_key")
+                or payload.get("session_id")
+                or envelope.get("session_id")
+            ),
+            source_task_id=_text(
+                payload.get("task_id")
+                or envelope.get("task_id")
+                or _field(task, "task_id")
+            ),
             dependency_business_ref_type="skincare_cabinet_product",
-            dependency_business_ref_id=str(product_id),
+            dependency_business_ref_id=product_id,
             document_repo=self.document_repo,
         )
+
+
+def _product_ref(product: dict[str, Any] | None) -> str:
+    if not product:
+        return ""
+    text = str(product.get("id") or "").strip()
+    if text in {"0", "None"}:
+        return ""
+    return text
 
 
 def _compact_product(product: dict[str, Any]) -> dict[str, Any]:

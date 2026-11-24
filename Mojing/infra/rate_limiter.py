@@ -1,36 +1,34 @@
-"""Enterprise Multi-Tier Distributed Token Bucket & High-Concurrency Admission Engine.
+"""企业级三层分布式令牌桶限流与高并发准入控制引擎(''Mojing.infra.rate_limiter'')。
 
-Architecture benchmarked against LiteLLM, Envoy AI Gateway, and Portkey.
-
-Three Hierarchical Defensive Tiers:
-1. Tier 1: Per-Tenant Distributed Token Bucket (Fair multi-tenant isolation)
-   - Backed by Redis Lua script with atomic execution across multiple worker Pods.
-   - Falls back gracefully to in-memory TokenBucket on Redis connectivity loss.
-   - Rejects with HTTP 429 (`tenant_rate_limit_exceeded`).
-2. Tier 2: Model RPM & TPM Token Bucket (Upstream LLM Provider quota guard)
-   - Guards against provider hard rate limits (e.g. Volcengine Ark / OpenAI 180 RPM / 300,000 TPM).
-   - Tracks both request counts and estimated/actual token consumption.
-   - Rejects with HTTP 429 (`downstream_model_rpm_exhausted` / `downstream_model_tpm_exhausted`).
-3. Tier 3: Global Concurrency Admission & Priority Load Shedding
-   - In-flight concurrency tracking (e.g. max 35 concurrent requests).
-   - High water-mark (>=80% capacity) shed rule: automatically drops low-priority background
-     system activations / pre-warms (`load_shed_low_priority_activation`) to protect user interactive chat.
+整体防护体系参考 LiteLLM、Envoy AI Gateway 与 Portkey 的三层分级架构：
+1. Tier 1：单租户分布式令牌桶(保证多租户公平隔离，防单用户刷量)
+   - 基于 Redis Lua 脚本实现跨多 Worker Pod 的原子扣减；
+   - Redis 断连时优雅降级为进程内本地令牌桶(TokenBucket)；
+   - 触发限流返回 HTTP 429(''tenant_rate_limit_exceeded'')。
+2. Tier 2：下游大模型 RPM 与 TPM 令牌桶(保护上游模型供应商配额)
+   - 严格防击穿模型厂商硬配额阈值(如火山方舟 / OpenAI 180 RPM / 300,000 TPM)；
+   - 同时追踪并发请求频次与预估/真实 Token 消耗量；
+   - 超限返回 HTTP 429(''downstream_model_rpm_exhausted'' / ''downstream_model_tpm_exhausted'')。
+3. Tier 3：全局在途并发准入与按优先级过载降载(Load Shedding)
+   - 实时跟踪进程/集群在途并发槽位(默认上限 35)；
+   - 高水位(>=80% 容量)降载规则：自动丢弃低优先级后台唤醒或预热任务
+     (''load_shed_low_priority_activation'')，全力保障前台交互用户聊天体验。
 """
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
-from enum import Enum
 import logging
 import os
 import time
+from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Atomic Token Bucket Lua script executed on Redis
-# Evaluates tokens based on elapsed wall-clock time and cost atomically
+# 在 Redis 服务端原子执行的令牌桶补充与扣减 Lua 脚本
+# 按墙钟经过时间懒惰计算新增令牌并完成原子扣减，消除 Read-Modify-Write 竞态
 _LUA_TOKEN_BUCKET = """
 local key = KEYS[1]
 local capacity = tonumber(ARGV[1])
@@ -66,14 +64,14 @@ end
 
 
 class Priority(str, Enum):
-    HIGH = "high"          # Real-time voice / active user chat
-    NORMAL = "normal"      # Standard Mini-Program text query
-    LOW = "low"            # Background system activation / pre-cache / batch sync
+    HIGH = "high"  # 实时硬件语音交互 / 前台活跃用户对话
+    NORMAL = "normal"  # 标准小程序图文咨询请求
+    LOW = "low"  # 后台系统唤醒 / 预缓存 / 批量异步同步任务
 
 
 @dataclass
 class TokenBucket:
-    """Local in-memory token bucket used for stand-alone mode and Redis failover."""
+    """用于单机模式及 Redis 故障切换兜底的进程内本地令牌桶。"""
 
     capacity: float
     refill_rate_per_sec: float
@@ -87,7 +85,9 @@ class TokenBucket:
     def consume(self, amount: float = 1.0) -> bool:
         now = time.monotonic()
         elapsed = now - self.last_update
-        self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_rate_per_sec)
+        self.tokens = min(
+            self.capacity, self.tokens + elapsed * self.refill_rate_per_sec
+        )
         self.last_update = now
 
         if self.tokens >= amount:
@@ -97,19 +97,19 @@ class TokenBucket:
 
 
 class MultiTierAgentRateLimiter:
-    """Enterprise multi-tier rate limiter supporting both distributed Redis and local memory fallback."""
+    """支持分布式 Redis 原子控制与本地内存自动降级的企业级三层限流准入控制器。"""
 
     def __init__(
         self,
         *,
         redis_client: Any | None = None,
-        tenant_rate_per_sec: float = 0.2,       # ~12 requests per minute per user
-        tenant_burst: int = 6,                  # Small burst allowance for interactive turn
+        tenant_rate_per_sec: float = 0.2,  # 单租户令牌恢复速率(约每分钟 12 次请求)
+        tenant_burst: int = 6,  # 前台交互对话允许的短时突发请求桶容量
         model_name: str = "doubao-pro",
-        model_rpm: int = 180,                   # Realistic commercial API quota
-        model_tpm: int = 300_000,               # 300,000 Tokens Per Minute
-        max_global_inflight: int = 35,          # Matched to PostgreSQL pool size (20) + bounded queue
-        shed_threshold_ratio: float = 0.80,     # Sheds background activations at >= 80% inflight
+        model_rpm: int = 180,  # 上游商用大模型 API 每分钟请求数(RPM)配额上限
+        model_tpm: int = 300_000,  # 上游商用大模型每分钟吞吐 Token 数(300,000 TPM)上限
+        max_global_inflight: int = 35,  # 与 PostgreSQL 连接池(20)+ 有界排队容量匹配的全局在途并发上限
+        shed_threshold_ratio: float = 0.80,  # 当在途并发达到 80% 水位时触发低优先级后台唤醒降载
         key_prefix: str = "mojing:ratelimit",
     ) -> None:
         self.redis = redis_client
@@ -120,17 +120,21 @@ class MultiTierAgentRateLimiter:
         self.model_tpm = model_tpm
         self.key_prefix = key_prefix
 
-        # In-memory buckets for local fallback
+        # 用于 Redis 不可用时的进程内本地兜底令牌桶映射
         self._tenant_buckets: dict[str, TokenBucket] = {}
-        self.model_rpm_bucket = TokenBucket(capacity=model_rpm / 3.0, refill_rate_per_sec=model_rpm / 60.0)
-        self.model_tpm_bucket = TokenBucket(capacity=model_tpm / 3.0, refill_rate_per_sec=model_tpm / 60.0)
+        self.model_rpm_bucket = TokenBucket(
+            capacity=model_rpm / 3.0, refill_rate_per_sec=model_rpm / 60.0
+        )
+        self.model_tpm_bucket = TokenBucket(
+            capacity=model_tpm / 3.0, refill_rate_per_sec=model_tpm / 60.0
+        )
 
         self.max_global_inflight = max_global_inflight
         self.shed_threshold = int(max_global_inflight * shed_threshold_ratio)
         self._inflight = 0
         self._lock = asyncio.Lock()
 
-        # Telemetry metrics
+        # 限流拦截与放行统计遥测指标
         self.total_admitted: int = 0
         self.total_rejected: int = 0
         self.total_shedded: int = 0
@@ -149,7 +153,7 @@ class MultiTierAgentRateLimiter:
         cost: float,
         ttl_seconds: int = 3600,
     ) -> tuple[bool, float]:
-        """Atomically consume tokens from Redis via Lua script."""
+        """通过 Redis Lua 脚本原子计算并扣减令牌桶额度。"""
         if self.redis is None:
             raise RuntimeError("Redis client not initialized")
         now_ts = time.time()
@@ -175,10 +179,10 @@ class MultiTierAgentRateLimiter:
         priority: Priority = Priority.NORMAL,
         estimated_tokens: int = 1000,
     ) -> tuple[bool, str]:
-        """Evaluate three-tier admission for an incoming request (Non-blocking I/O pattern)."""
-        # 第一阶段：快速占位内存并发计数器（耗时 < 0.005ms，杜绝在持锁期间发起网络 I/O）
+        """对进入网关的请求依次执行非阻塞三层准入评估(全局并发/降载 -> 单租户桶 -> 模型 RPM/TPM)。"""
+        # 第一阶段：快速占位内存并发计数器(耗时 < 0.005ms，杜绝在持锁期间发起网络 I/O)
         async with self._lock:
-            # 1. Global Concurrency & Priority Load Shedding
+            # 第一层门槛：全局在途并发控制与基于优先级的过载降载
             if self._inflight >= self.max_global_inflight:
                 self.total_rejected += 1
                 self.rejection_reasons["global_concurrency_saturated"] = (
@@ -190,19 +194,20 @@ class MultiTierAgentRateLimiter:
                 self.total_rejected += 1
                 self.total_shedded += 1
                 self.rejection_reasons["load_shed_low_priority_activation"] = (
-                    self.rejection_reasons.get("load_shed_low_priority_activation", 0) + 1
+                    self.rejection_reasons.get("load_shed_low_priority_activation", 0)
+                    + 1
                 )
                 return False, "load_shed_low_priority_activation"
 
             # 预占在途并发槽位
             self._inflight += 1
 
-        # 第二阶段：无锁执行 Redis 令牌桶校验（支持多请求并行与超时保护）
+        # 第二阶段：无锁执行 Redis 令牌桶校验(支持多请求并行与超时保护)
         admitted = True
         reject_reason = ""
 
         try:
-            # 2. Per-Tenant Token Bucket (Distributed Redis with Memory Fallback)
+            # 第二层门槛：单租户分布式令牌桶(优先 Redis，异常时回退本地内存桶)
             admitted_tenant = False
             if self.redis is not None:
                 try:
@@ -220,7 +225,10 @@ class MultiTierAgentRateLimiter:
                     admitted_tenant = allowed
                 except Exception as exc:
                     self.redis_fallback_count += 1
-                    logger.warning("Redis rate limiter unavailable, falling back to in-memory: %s", exc)
+                    logger.warning(
+                        "Redis rate limiter unavailable, falling back to in-memory: %s",
+                        exc,
+                    )
                     async with self._lock:
                         admitted_tenant = self._memory_consume_tenant(tenant_key)
             else:
@@ -231,7 +239,7 @@ class MultiTierAgentRateLimiter:
                 admitted = False
                 reject_reason = "tenant_rate_limit_exceeded"
             else:
-                # 3. Downstream Model RPM & TPM Capacity
+                # 第三层门槛：下游大模型全局 RPM 与 TPM 余量校验
                 admitted_model = False
                 if self.redis is not None:
                     try:
@@ -269,10 +277,12 @@ class MultiTierAgentRateLimiter:
                             reject_reason = "downstream_model_tpm_exhausted"
                         else:
                             admitted_model = True
-                    except Exception as exc:
+                    except Exception:
                         self.redis_fallback_count += 1
                         async with self._lock:
-                            admitted_model = self._memory_consume_model(estimated_tokens)
+                            admitted_model = self._memory_consume_model(
+                                estimated_tokens
+                            )
                 else:
                     async with self._lock:
                         admitted_model = self._memory_consume_model(estimated_tokens)
@@ -304,7 +314,9 @@ class MultiTierAgentRateLimiter:
     def _memory_consume_tenant(self, tenant_key: str) -> bool:
         bucket = self._tenant_buckets.get(tenant_key)
         if bucket is None:
-            bucket = TokenBucket(capacity=self.tenant_burst, refill_rate_per_sec=self.tenant_rate)
+            bucket = TokenBucket(
+                capacity=self.tenant_burst, refill_rate_per_sec=self.tenant_rate
+            )
             self._tenant_buckets[tenant_key] = bucket
         return bucket.consume(1.0)
 
@@ -324,13 +336,13 @@ class MultiTierAgentRateLimiter:
         return True
 
     async def release_admission(self) -> None:
-        """Release global in-flight concurrency count upon turn completion."""
+        """单个对话回合执行结束时归还全局在途并发计数槽位。"""
         async with self._lock:
             if self._inflight > 0:
                 self._inflight -= 1
 
     def get_metrics(self) -> dict[str, Any]:
-        """Return a snapshot of rate limiter telemetry for Prometheus and diagnostics."""
+        """返回限流器实时遥测快照，供 Prometheus 导出与在线诊断接口使用。"""
         return {
             "current_inflight": self._inflight,
             "max_global_inflight": self.max_global_inflight,
@@ -348,7 +360,7 @@ class MultiTierAgentRateLimiter:
 
 
 def make_rate_limiter(*, redis_client: Any | None = None) -> MultiTierAgentRateLimiter:
-    """Build a MultiTierAgentRateLimiter with Redis or memory fallback."""
+    """构建接入 Redis(支持本地内存自动回退)的 ''MultiTierAgentRateLimiter'' 实例。"""
     if redis_client is None:
         redis_url = (
             os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()
@@ -357,6 +369,7 @@ def make_rate_limiter(*, redis_client: Any | None = None) -> MultiTierAgentRateL
         )
         try:
             import redis.asyncio as aioredis
+
             redis_client = aioredis.from_url(
                 redis_url,
                 socket_timeout=1.0,
@@ -364,7 +377,10 @@ def make_rate_limiter(*, redis_client: Any | None = None) -> MultiTierAgentRateL
                 decode_responses=True,
             )
         except Exception as exc:
-            logger.warning("Could not initialize Redis for rate limiter (will use in-memory): %s", exc)
+            logger.warning(
+                "Could not initialize Redis for rate limiter (will use in-memory): %s",
+                exc,
+            )
             redis_client = None
 
     return MultiTierAgentRateLimiter(

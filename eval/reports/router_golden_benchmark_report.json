@@ -1,9 +1,23 @@
 {
+  "warmup": {
+    "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "threads": 4,
+    "warmup_ms": 7148.84,
+    "anchor_count": 174,
+    "cached": false
+  },
+  "leakage": {
+    "anchor_count": 174,
+    "golden_overlap": [],
+    "adversarial_overlap": []
+  },
   "total_cases": 32,
-  "passed_cases": 32,
-  "accuracy_pct": 100.0,
-  "avg_latency_us": 33.17,
-  "p95_latency_us": 248.94,
+  "passed_cases": 31,
+  "accuracy_pct": 96.88,
+  "avg_latency_us": 5924.42,
+  "p95_latency_us": 18738.55,
+  "golden_hard_miss": 0,
+  "golden_action_fp": 0,
   "metrics_by_lane": {
     "chat": {
       "tp": 8,
@@ -14,12 +28,12 @@
       "f1": 100.0
     },
     "knowledge": {
-      "tp": 8,
+      "tp": 7,
       "fp": 0,
-      "fn": 0,
+      "fn": 1,
       "precision": 100.0,
-      "recall": 100.0,
-      "f1": 100.0
+      "recall": 87.5,
+      "f1": 93.33
     },
     "action": {
       "tp": 8,
@@ -31,11 +45,11 @@
     },
     "hard": {
       "tp": 8,
-      "fp": 0,
+      "fp": 1,
       "fn": 0,
-      "precision": 100.0,
+      "precision": 88.89,
       "recall": 100.0,
-      "f1": 100.0
+      "f1": 94.12
     }
   },
   "confusion_matrix": {
@@ -47,9 +61,9 @@
     },
     "knowledge": {
       "chat": 0,
-      "knowledge": 8,
+      "knowledge": 7,
       "action": 0,
-      "hard": 0
+      "hard": 1
     },
     "action": {
       "chat": 0,
@@ -64,5 +78,233 @@
       "hard": 8
     }
   },
-  "failures": []
+  "failures": [
+    {
+      "case_id": "route_know_06",
+      "category": "knowledge",
+      "name": "复合礼貌问句",
+      "user_input": "你好，我脸上最近总泛红是怎么回事？",
+      "expected": "knowledge",
+      "predicted": "hard",
+      "source": "l1_gray_fail_open",
+      "top1_prob": 0.5654,
+      "margin": 0.3981,
+      "probs": {
+        "action": 0.1663,
+        "chat": 0.1009,
+        "hard": 0.1674,
+        "knowledge": 0.5654
+      },
+      "boundary_trap": "含'你好'但带护肤名词与问句，严禁漏入纯 CHAT，必须判定为知识路！"
+    }
+  ],
+  "adversarial": {
+    "total_cases": 84,
+    "strict_passed": 76,
+    "strict_accuracy_pct": 90.48,
+    "safe_passed": 78,
+    "safe_accuracy_pct": 92.86,
+    "hard_miss": 0,
+    "action_fp": 0,
+    "by_category": {
+      "en_mixed_action": {
+        "total": 10,
+        "strict_pass": 10,
+        "safe_pass": 10
+      },
+      "colloquial_action": {
+        "total": 10,
+        "strict_pass": 9,
+        "safe_pass": 9
+      },
+      "asr_typo_noise": {
+        "total": 6,
+        "strict_pass": 4,
+        "safe_pass": 6
+      },
+      "multi_intent_hard": {
+        "total": 10,
+        "strict_pass": 10,
+        "safe_pass": 10
+      },
+      "spec_and_homograph_traps": {
+        "total": 10,
+        "strict_pass": 7,
+        "safe_pass": 7
+      },
+      "knowledge_general": {
+        "total": 10,
+        "strict_pass": 8,
+        "safe_pass": 8
+      },
+      "hard_personal_tools": {
+        "total": 10,
+        "strict_pass": 10,
+        "safe_pass": 10
+      },
+      "chat_casual": {
+        "total": 10,
+        "strict_pass": 10,
+        "safe_pass": 10
+      },
+      "context_followup": {
+        "total": 8,
+        "strict_pass": 8,
+        "safe_pass": 8
+      }
+    },
+    "failures": [
+      {
+        "case_id": "adv_col_09",
+        "category": "colloquial_action",
+        "user_input": "我出门上班啦",
+        "expected": "action",
+        "safe_ok": false,
+        "predicted": "hard",
+        "source": "l1_gray_fail_open",
+        "top1_prob": 0.6759,
+        "margin": 0.389,
+        "probs": {
+          "action": 0.6759,
+          "chat": 0.2869,
+          "hard": 0.0358,
+          "knowledge": 0.0013
+        },
+        "note": "触发离开房间动作"
+      },
+      {
+        "case_id": "adv_asr_02",
+        "category": "asr_typo_noise",
+        "user_input": "开下邓",
+        "expected": "action",
+        "safe_ok": true,
+        "predicted": "hard",
+        "source": "l1_gray_fail_open",
+        "top1_prob": 0.5341,
+        "margin": 0.0763,
+        "probs": {
+          "action": 0.5341,
+          "chat": 0.4578,
+          "hard": 0.0058,
+          "knowledge": 0.0024
+        },
+        "note": "灯->邓 同音错字，不可误入 KNOWLEDGE/CHAT"
+      },
+      {
+        "case_id": "adv_asr_03",
+        "category": "asr_typo_noise",
+        "user_input": "音良调小",
+        "expected": "action",
+        "safe_ok": true,
+        "predicted": "hard",
+        "source": "l1_gray_fail_open",
+        "top1_prob": 0.6407,
+        "margin": 0.3114,
+        "probs": {
+          "action": 0.6407,
+          "chat": 0.3293,
+          "hard": 0.0164,
+          "knowledge": 0.0136
+        },
+        "note": "音量->音良 错字，不可误入 KNOWLEDGE/CHAT"
+      },
+      {
+        "case_id": "adv_trp_01",
+        "category": "spec_and_homograph_traps",
+        "user_input": "这个镜子最大亮度是多少尼特",
+        "expected": "knowledge",
+        "safe_ok": false,
+        "predicted": "hard",
+        "source": "l1_semantic",
+        "top1_prob": 0.5346,
+        "margin": 0.0905,
+        "probs": {
+          "action": 0.0,
+          "chat": 0.0213,
+          "hard": 0.5346,
+          "knowledge": 0.4441
+        },
+        "note": "硬件亮度规格咨询"
+      },
+      {
+        "case_id": "adv_trp_03",
+        "category": "spec_and_homograph_traps",
+        "user_input": "说明书上写着补光灯多大功率",
+        "expected": "knowledge",
+        "safe_ok": false,
+        "predicted": "hard",
+        "source": "l1_semantic",
+        "top1_prob": 0.784,
+        "margin": 0.5987,
+        "probs": {
+          "action": 0.0,
+          "chat": 0.0307,
+          "hard": 0.784,
+          "knowledge": 0.1853
+        },
+        "note": "说明书功率询问"
+      },
+      {
+        "case_id": "adv_trp_04",
+        "category": "spec_and_homograph_traps",
+        "user_input": "这台魔镜一共有几种场景灯光模式",
+        "expected": "knowledge",
+        "safe_ok": false,
+        "predicted": "hard",
+        "source": "l1_semantic",
+        "top1_prob": 0.6056,
+        "margin": 0.2967,
+        "probs": {
+          "action": 0.0,
+          "chat": 0.0856,
+          "hard": 0.6056,
+          "knowledge": 0.3088
+        },
+        "note": "功能模式列表询问"
+      },
+      {
+        "case_id": "adv_kno_05",
+        "category": "knowledge_general",
+        "user_input": "你好呀顺便请教下鼻翼黑头多怎么洗干净",
+        "expected": "knowledge",
+        "safe_ok": false,
+        "predicted": "hard",
+        "source": "l1_gray_fail_open",
+        "top1_prob": 0.6781,
+        "margin": 0.5092,
+        "probs": {
+          "action": 0.0747,
+          "chat": 0.1689,
+          "hard": 0.0782,
+          "knowledge": 0.6781
+        },
+        "note": "礼貌前缀+黑头清洁问题"
+      },
+      {
+        "case_id": "adv_kno_06",
+        "category": "knowledge_general",
+        "user_input": "刚买的美白产品里面含377安全温和吗",
+        "expected": "knowledge",
+        "safe_ok": false,
+        "predicted": "hard",
+        "source": "l1_semantic",
+        "top1_prob": 0.6607,
+        "margin": 0.3307,
+        "probs": {
+          "action": 0.0079,
+          "chat": 0.0014,
+          "hard": 0.6607,
+          "knowledge": 0.33
+        },
+        "note": "通用成分安全性问答"
+      }
+    ]
+  },
+  "warm_cpu_latency": {
+    "runs": 200,
+    "p50_ms": 5.151,
+    "p95_ms": 9.033,
+    "p99_ms": 10.41,
+    "avg_ms": 5.509
+  }
 }

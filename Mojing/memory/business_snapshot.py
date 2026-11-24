@@ -1,18 +1,21 @@
-"""Business fact snapshot builder for memory ledger records."""
-
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 from typing import Any
 
+from loguru import logger
+
+from Mojing.infra.json_utils import parse_json_safe as _parse_json
+
 
 @dataclass(slots=True)
 class MojingMemoryBusinessSnapshotBuilder:
-    """Collect lightweight Mojing business facts around a compressed chunk.
+    """围绕已压缩对话分块采集轻量级的 Mojing 业务上下文事实快照。
 
-    The builder only records evidence. It does not decide whether memory is
-    correct, stale, or missing; that belongs to dream / later governance passes.
+    本构建器仅负责客观记录当时关联的业务证据(如护肤品、测肤/报告任务状态)，
+    绝不在此阶段主观裁决该记忆是否正确、过期或缺失；事实真伪与合并治理交由后续
+    Dream 睡眠巩固阶段或治理管线完成。
     """
 
     runtime_task_repo: Any | None = None
@@ -59,7 +62,8 @@ class MojingMemoryBusinessSnapshotBuilder:
         for task_id in task_ids[:20]:
             try:
                 row = await self.runtime_task_repo.get(task_id)
-            except Exception:
+            except Exception as exc:
+                logger.warning("business_snapshot runtime_task lookup failed task_id={}: {}", task_id, exc)
                 continue
             item = _task_to_dict(row)
             if item:
@@ -80,7 +84,8 @@ class MojingMemoryBusinessSnapshotBuilder:
         if callable(by_source) and task_ids:
             try:
                 found = await by_source(tenant_key=tenant_key, source_task_ids=task_ids, limit=20)
-            except Exception:
+            except Exception as exc:
+                logger.warning("business_snapshot list_versions_by_source_tasks failed tenant={}: {}", tenant_key, exc)
                 found = []
             rows.extend(_compact_document_version(row, relation="source_task_id") for row in found)
 
@@ -88,7 +93,8 @@ class MojingMemoryBusinessSnapshotBuilder:
         if callable(by_session) and session_key:
             try:
                 found = await by_session(tenant_key=tenant_key, session_key=session_key, limit=10)
-            except Exception:
+            except Exception as exc:
+                logger.warning("business_snapshot list_recent_versions_for_session failed tenant={}: {}", tenant_key, exc)
                 found = []
             existing = {
                 str(row.get("version_id") or "")
@@ -199,16 +205,6 @@ def _task_to_dict(row: Any) -> dict[str, Any] | None:
         data = row.to_dict()
         return data if isinstance(data, dict) else None
     return None
-
-
-def _parse_json(value: str) -> Any | None:
-    text = str(value or "").strip()
-    if not text or text[0] not in "[{":
-        return None
-    try:
-        return json.loads(text)
-    except Exception:
-        return None
 
 
 def _clean(value: Any) -> str:

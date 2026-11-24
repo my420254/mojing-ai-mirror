@@ -1,14 +1,21 @@
-"""Runtime-status query tool for Mojing async business tasks."""
-
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
 
-from simpleclaw.tools.base import Tool, ToolResult
-from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status, parse_time, stringify_time
+from pydantic import BaseModel, Field
+
+from Mojing.harness.readiness.base import (
+    ACTIVE_STATUSES,
+    normalize_status,
+    parse_time,
+    stringify_time,
+)
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.tools.base import InjectedToolArg, Tool, ToolResult
+from Mojing.utils.image_quality import image_unusable as _image_unusable
+from Mojing.utils.skin_diary_time import to_beijing_time
 
 _DEEP_RESEARCH_AUTO_RETRY_LIMIT = 2
 _DEEP_RESEARCH_AUTO_RETRY_WINDOW = timedelta(hours=1)
@@ -18,11 +25,20 @@ _DEEP_RESEARCH_RETRY_EXHAUSTED_GUIDANCE = (
 )
 
 
+class CheckRuntimeStatusArgs(BaseModel):
+    target: str = Field(default="all_recent", description="要查询的任务类型。")
+    tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
+    session_key: Annotated[str, InjectedToolArg] = Field(default="")
+
+
 class CheckRuntimeStatusTool(Tool):
-    """Read recent async task progress for the current user."""
+    """查询当前用户近期异步业务任务(测肤/深度报告/肌肤日记)的最新执行进展。"""
 
     name = "check_runtime_status"
-    description = "查询当前用户最近异步任务的进度或结果状态。这是只读工具，不会触发新任务。"
+    description = (
+        "查询当前用户最近异步任务的进度或结果状态。这是只读工具，不会触发新任务。"
+    )
+    args_schema = CheckRuntimeStatusArgs
     parameters = {"type": "object", "properties": {}, "required": ["target"]}
 
     execution_mode = "inline"
@@ -41,8 +57,6 @@ class CheckRuntimeStatusTool(Tool):
     ) -> None:
         self._runtime_task_repo = runtime_task_repo
         self._image_repo = image_repo
-        self._tenant_key = "__default__"
-        self._session_key = ""
         self._targets = _runtime_status_targets(
             include_deep_report=include_deep_report,
             include_skin_diary=include_skin_diary,
@@ -54,11 +68,15 @@ class CheckRuntimeStatusTool(Tool):
         )
         self.parameters = _runtime_status_parameters(self._targets)
 
-    def set_context(self, *, tenant_key: str = "", session_key: str = "", **_: Any) -> None:
-        if tenant_key:
-            self._tenant_key = tenant_key
-        if session_key:
-            self._session_key = session_key
+    def to_openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            },
+        }
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         target = str(params.get("target") or "").strip()
@@ -66,30 +84,44 @@ class CheckRuntimeStatusTool(Tool):
             return [f"target must be one of {'/'.join(self._targets)}"]
         return []
 
-    async def execute(self, target: str = "all_recent") -> ToolResult:
-        tenant_key = str(self._tenant_key or "").strip()
+    async def execute(
+        self,
+        target: str = "all_recent",
+        *,
+        tenant_key: str = "",
+        session_key: str = "",
+        **_: Any,
+    ) -> ToolResult:
+        del session_key
+        eff_tenant = str(tenant_key or "").strip()
         target = str(target or "all_recent").strip()
         if target not in self._allowed_targets:
-            return _json_result({
-                "ok": False,
-                "target": target,
-                "status": "unsupported_target",
-                "user_visible_summary": "我现在还不能查询这个状态。",
-                "model_guidance": "按当前阶段可见能力回答，不要编造任务结果。",
-            }, ok=False)
-        if not tenant_key or tenant_key == "__default__":
-            return _json_result({
-                "ok": False,
-                "target": target,
-                "status": "missing_context",
-                "user_visible_summary": "我现在没法定位到你的任务状态。",
-                "model_guidance": "请简短说明暂时查不到状态，不要编造任务结果。",
-            }, ok=False)
+            return _json_result(
+                {
+                    "ok": False,
+                    "target": target,
+                    "status": "unsupported_target",
+                    "user_visible_summary": "我现在还不能查询这个状态。",
+                    "model_guidance": "按当前阶段可见能力回答，不要编造任务结果。",
+                },
+                ok=False,
+            )
+        if not eff_tenant or eff_tenant == "__default__":
+            return _json_result(
+                {
+                    "ok": False,
+                    "target": target,
+                    "status": "missing_context",
+                    "user_visible_summary": "我现在没法定位到你的任务状态。",
+                    "model_guidance": "请简短说明暂时查不到状态，不要编造任务结果。",
+                },
+                ok=False,
+            )
 
         if target == "all_recent":
-            payload = await self._all_recent_status(tenant_key)
+            payload = await self._all_recent_status(eff_tenant)
         else:
-            payload = await self._target_status(tenant_key, target)
+            payload = await self._target_status(eff_tenant, target)
         return _json_result(payload)
 
     async def _target_status(self, tenant_key: str, target: str) -> dict[str, Any]:
@@ -104,7 +136,10 @@ class CheckRuntimeStatusTool(Tool):
 
         if target == "deep_report" and latest_task is not None:
             from Mojing.harness.readiness.deep_report import expire_unaccepted_deep_task
-            latest_task = await expire_unaccepted_deep_task(self._runtime_task_repo, latest_task)
+
+            latest_task = await expire_unaccepted_deep_task(
+                self._runtime_task_repo, latest_task
+            )
 
         if latest_task is None:
             if scope_note == "current_image_no_task":
@@ -141,9 +176,22 @@ class CheckRuntimeStatusTool(Tool):
                     "user_visible_summary": "刚刚这张图片还没有触发对应的肌肤日记生成任务。",
                     "model_guidance": (
                         "说明刚刚这张图片还没有触发对应的肌肤日记任务，不要引用旧肌肤日记结果。"
-                        "如果用户明确要生成或更新今天的肌肤日记，应调用 notify_skin_diary_chat(intent=\"handoff\")。"
+                        '如果用户明确要生成或更新今天的肌肤日记，应调用 notify_skin_diary_chat(intent="handoff")。'
                     ),
                     "scope": "current_image",
+                }
+            if scope_note and scope_note.startswith("stale_previous_day:"):
+                prev_date = scope_note.split(":", 1)[1]
+                return {
+                    "ok": True,
+                    "target": target,
+                    "status": "empty",
+                    "latest_task": None,
+                    "user_visible_summary": f"今天还没有生成肌肤日记（最近一次是 {prev_date} 的记录）。",
+                    "model_guidance": (
+                        f"今天还没有生成肌肤日记，不要把 {prev_date} 的旧记录说成今天已经生成！"
+                        '如果用户需要生成今天的肌肤日记，请立即调用 notify_skin_diary_chat(intent="handoff")。'
+                    ),
                 }
             return {
                 "ok": True,
@@ -161,15 +209,30 @@ class CheckRuntimeStatusTool(Tool):
             "status": status,
             "latest_task": _task_view(latest_task),
             "user_visible_summary": _task_status_summary(task_type, status),
-            "model_guidance": await self._guidance(tenant_key, task_type, status),
-            **({"scope": "current_image"} if scope_note in {"current_image", "current_image_skin_diary"} else {}),
+            "model_guidance": await self._guidance(
+                tenant_key,
+                task_type,
+                status,
+                str((latest_task or {}).get("last_error") or ""),
+            ),
+            **(
+                {"scope": "current_image"}
+                if scope_note in {"current_image", "current_image_skin_diary"}
+                else {}
+            ),
         }
 
     async def _all_recent_status(self, tenant_key: str) -> dict[str, Any]:
         tasks = []
         if self._runtime_task_repo is not None:
-            tasks = await self._runtime_task_repo.list_recent(tenant_key=tenant_key, limit=8)
-        business_tasks = [_runtime_business_task_view(task) for task in tasks if _is_business_task(task)]
+            tasks = await self._runtime_task_repo.list_recent(
+                tenant_key=tenant_key, limit=8
+            )
+        business_tasks = [
+            _runtime_business_task_view(task)
+            for task in tasks
+            if _is_business_task(task)
+        ]
         business_tasks = [task for task in business_tasks if task]
         focus_task = business_tasks[0] if business_tasks else None
         return {
@@ -184,28 +247,37 @@ class CheckRuntimeStatusTool(Tool):
                     tenant_key,
                     str((focus_task or {}).get("task_type") or "").strip(),
                     normalize_status((focus_task or {}).get("status")),
-                ) if focus_task else
-                "告诉用户暂时没有查到正在处理或刚完成的任务，不要编造结果。"
+                    str((focus_task or {}).get("last_error") or ""),
+                )
+                if focus_task
+                else "告诉用户暂时没有查到正在处理或刚完成的任务，不要编造结果。"
             ),
         }
 
-    async def _guidance(self, tenant_key: str, task_type: str, status: str) -> str:
+    async def _guidance(
+        self, tenant_key: str, task_type: str, status: str, error: str = ""
+    ) -> str:
         if (
             task_type == MojingTaskType.DEEP_RESEARCH
             and normalize_status(status) == "failed"
             and await self._deep_research_retry_exhausted(tenant_key)
         ):
             return _DEEP_RESEARCH_RETRY_EXHAUSTED_GUIDANCE
-        return _task_status_guidance(task_type, status)
+        return _task_status_guidance(task_type, status, error)
 
     async def _deep_research_retry_exhausted(self, tenant_key: str) -> bool:
         if self._runtime_task_repo is None:
             return False
-        tasks = await self._runtime_task_repo.list_recent(tenant_key=tenant_key, limit=20)
-        since = datetime.now(timezone.utc) - _DEEP_RESEARCH_AUTO_RETRY_WINDOW
+        tasks = await self._runtime_task_repo.list_recent(
+            tenant_key=tenant_key, limit=20
+        )
+        since = datetime.now(UTC) - _DEEP_RESEARCH_AUTO_RETRY_WINDOW
         failures = 0
         for task in tasks:
-            if str((task or {}).get("task_type") or "").strip() != MojingTaskType.DEEP_RESEARCH:
+            if (
+                str((task or {}).get("task_type") or "").strip()
+                != MojingTaskType.DEEP_RESEARCH
+            ):
                 continue
             if normalize_status(task.get("status")) != "failed":
                 continue
@@ -214,7 +286,9 @@ class CheckRuntimeStatusTool(Tool):
                 failures += 1
         return failures >= _DEEP_RESEARCH_AUTO_RETRY_LIMIT
 
-    async def _latest_task(self, tenant_key: str, task_type: str) -> dict[str, Any] | None:
+    async def _latest_task(
+        self, tenant_key: str, task_type: str
+    ) -> dict[str, Any] | None:
         if self._runtime_task_repo is None:
             return None
         return await self._runtime_task_repo.find_latest_task_for(
@@ -222,7 +296,9 @@ class CheckRuntimeStatusTool(Tool):
             task_type=str(task_type),
         )
 
-    async def _latest_image_analysis_task(self, tenant_key: str) -> tuple[dict[str, Any] | None, str | None]:
+    async def _latest_image_analysis_task(
+        self, tenant_key: str
+    ) -> tuple[dict[str, Any] | None, str | None]:
         current_image = await self._latest_image_record(tenant_key)
         image_id = str((current_image or {}).get("image_id") or "").strip()
         if not image_id:
@@ -240,11 +316,17 @@ class CheckRuntimeStatusTool(Tool):
                 return None, "current_image_no_task"
         return None, "current_image_no_task"
 
-    async def _latest_skin_diary_task(self, tenant_key: str) -> tuple[dict[str, Any] | None, str | None]:
+    async def _latest_skin_diary_task(
+        self, tenant_key: str
+    ) -> tuple[dict[str, Any] | None, str | None]:
         image_task, image_scope = await self._latest_image_analysis_task(tenant_key)
         source_task_id = str((image_task or {}).get("task_id") or "").strip()
+        task: dict[str, Any] | None = None
+        scope: str | None = None
         if source_task_id and self._runtime_task_repo is not None:
-            finder = getattr(self._runtime_task_repo, "find_latest_by_source_task_id", None)
+            finder = getattr(
+                self._runtime_task_repo, "find_latest_by_source_task_id", None
+            )
             if callable(finder):
                 task = await finder(
                     tenant_key=tenant_key,
@@ -252,9 +334,20 @@ class CheckRuntimeStatusTool(Tool):
                     source_task_id=source_task_id,
                 )
                 if task is not None:
-                    return task, "current_image_skin_diary"
-                if image_scope == "current_image":
+                    scope = "current_image_skin_diary"
+                elif image_scope == "current_image":
                     return None, "current_image_no_skin_diary"
+        if task is None and image_scope != "current_image":
+            task = await self._latest_task(
+                tenant_key, MojingTaskType.SKIN_DIARY_GENERATION
+            )
+        if task is not None:
+            prev_date = _previous_business_day_label(task)
+            if prev_date and _status_of(task) not in ACTIVE_STATUSES:
+                return None, f"stale_previous_day:{prev_date}"
+            return task, scope
+        if image_scope == "current_image":
+            return None, "current_image_no_skin_diary"
         if image_scope == "current_image_no_task":
             return None, "current_image_no_skin_diary"
         if image_scope == "no_current_image":
@@ -272,7 +365,10 @@ class CheckRuntimeStatusTool(Tool):
         except Exception:
             return None
 
-def _runtime_status_targets(*, include_deep_report: bool, include_skin_diary: bool) -> list[str]:
+
+def _runtime_status_targets(
+    *, include_deep_report: bool, include_skin_diary: bool
+) -> list[str]:
     targets = ["image_analysis", "cabinet_product_research"]
     if include_deep_report:
         targets.append("deep_report")
@@ -282,7 +378,9 @@ def _runtime_status_targets(*, include_deep_report: bool, include_skin_diary: bo
     return targets
 
 
-def _runtime_status_description(*, include_deep_report: bool, include_skin_diary: bool) -> str:
+def _runtime_status_description(
+    *, include_deep_report: bool, include_skin_diary: bool
+) -> str:
     subjects = ["图片分析", "产品资料调研"]
     if include_deep_report:
         subjects.append("深度报告")
@@ -313,7 +411,9 @@ def _runtime_status_parameters(targets: list[str]) -> dict[str, Any]:
 
 
 def _json_result(payload: dict[str, Any], *, ok: bool = True) -> ToolResult:
-    return ToolResult(content=json.dumps(payload, ensure_ascii=False, default=str), ok=ok)
+    return ToolResult(
+        content=json.dumps(payload, ensure_ascii=False, default=str), ok=ok
+    )
 
 
 def _status_of(task: dict[str, Any] | None) -> str:
@@ -349,7 +449,12 @@ def _is_business_task(task: dict[str, Any] | None) -> bool:
     if not task:
         return False
     task_type = str(task.get("task_type") or "").strip()
-    return task_type not in {"postprocess", "structured_memory", "obligation_extract", "memory_extract"}
+    return task_type not in {
+        "postprocess",
+        "structured_memory",
+        "obligation_extract",
+        "memory_extract",
+    }
 
 
 def _runtime_business_task_view(task: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -447,7 +552,7 @@ def _task_status_summary(task_type: str, status: str) -> str:
     return "我查到了最近任务。"
 
 
-def _task_status_guidance(task_type: str, status: str) -> str:
+def _task_status_guidance(task_type: str, status: str, error: str = "") -> str:
     task_type = str(task_type or "").strip()
     status = normalize_status(status)
     if status in ACTIVE_STATUSES:
@@ -455,6 +560,11 @@ def _task_status_guidance(task_type: str, status: str) -> str:
     if status == "failed":
         if task_type == MojingTaskType.CABINET_PRODUCT_RESEARCH:
             return "告诉用户刚刚产品资料调研没有成功，没有拿到结果；不要说还在处理中，不要编造产品结论；如果用户还想继续查这款产品，轻问是否要重新试一次。"
+        if task_type == MojingTaskType.IMAGE_ANALYSIS and _image_unusable(error):
+            return (
+                "告诉用户这张照片不够清晰，暂时没法检测，今天的肌肤日记也没有生成；请她重新拍一张光线充足、面部清晰的正脸自拍。"
+                "不要建议用同一张照片再分析一次，不要说还在分析中，不要编造肤况结论。"
+            )
         if task_type == MojingTaskType.IMAGE_ANALYSIS:
             return (
                 "告诉用户刚刚图片分析断掉了，没有拿到结果；不要说还在分析中，不要编造肤况结论；"
@@ -490,3 +600,16 @@ def _fmt(value: Any) -> str:
     if isinstance(value, datetime):
         return value.strftime("%Y-%m-%d %H:%M:%S")
     return stringify_time(value) or str(value)
+
+
+def _previous_business_day_label(task: dict[str, Any]) -> str | None:
+    """若任务创建时间落在上一个北京业务日(以 04:00 为日界线)，则返回 ''YYYY-MM-DD'' 日期标记。"""
+    raw_ts = task.get("updated_at") or task.get("created_at")
+    dt = parse_time(raw_ts)
+    if dt is None:
+        return None
+    task_bdate = (to_beijing_time(dt) - timedelta(hours=4)).date()
+    today_bdate = (to_beijing_time() - timedelta(hours=4)).date()
+    if task_bdate < today_bdate:
+        return task_bdate.isoformat()
+    return None

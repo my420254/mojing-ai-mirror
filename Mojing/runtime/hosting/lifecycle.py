@@ -1,4 +1,4 @@
-"""Central lifecycle for Mojing background resources."""
+"""Mojing 全量后台常驻资源的统一启停生命周期注册表与优雅关闭管理器。"""
 
 from __future__ import annotations
 
@@ -56,7 +56,9 @@ class ApplicationLifecycle:
                     for item in self._workers.items
                 )
                 self._consumer_tasks.extend(
-                    asyncio.create_task(consumer.run_forever(), name=f"kafka-{consumer.topic}")
+                    asyncio.create_task(
+                        consumer.run_forever(), name=f"kafka-{consumer.topic}"
+                    )
                     for consumer in self._mq_consumers
                 )
             self._started = True

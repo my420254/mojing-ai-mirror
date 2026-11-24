@@ -1,11 +1,10 @@
-"""Business time-window rules for automatic skin diary generation."""
+"""自动生成每日肌肤日记所依据的业务时间窗口划分规则。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
-
 
 BEIJING_TZ = ZoneInfo("Asia/Shanghai")
 
@@ -20,7 +19,7 @@ GENERATION_REASON_AUTO_EVENING = "auto_evening"
 
 @dataclass(frozen=True)
 class SkinDiaryGenerationWindow:
-    """Resolved automatic generation window for a skin-profile-sync event."""
+    """皮肤档案同步成功事件对应的自动日记生成时间窗口解析结果。"""
 
     should_consider: bool
     business_date: date | None
@@ -31,18 +30,17 @@ class SkinDiaryGenerationWindow:
 
 @dataclass(frozen=True)
 class SkinDiaryTimeRange:
-    """Half-open Beijing-time range [start, end) used for DB lookups."""
+    """用于数据库查询的左闭右开 ''[start, end)'' 北京时间区间。"""
 
     start: datetime
     end: datetime
 
 
 def to_beijing_time(moment: datetime | None = None) -> datetime:
-    """Return ``moment`` converted to Beijing time.
+    """将 ''moment'' 统一转换至北京时间(Asia/Shanghai)。
 
-    Naive datetimes are treated as already being in Beijing time. This keeps
-    tests and DB-triggered code deterministic while all production decisions use
-    a single business timezone.
+    对于无时区信息的 naive datetime，默认视作已经处于北京时间；由此可确保测试与
+    数据库触发逻辑高度确定，同时保证所有生产环境业务决策统一基于单一营业时区。
     """
 
     if moment is None:
@@ -55,14 +53,14 @@ def to_beijing_time(moment: datetime | None = None) -> datetime:
 def resolve_skin_diary_generation_window(
     moment: datetime | None = None,
 ) -> SkinDiaryGenerationWindow:
-    """Resolve the automatic skin diary window for a sync-success moment.
+    """根据皮肤档案同步成功时刻判定应当触发的自动肌肤日记时段窗口。
 
-    Rules use Beijing time:
-    - 04:00-10:59 -> today's morning diary.
-    - 11:00-17:59 -> today's midday fallback diary if the day has no diary.
-    - 18:00-23:59 -> today's evening diary.
-    - 00:00-02:59 -> previous day's evening diary.
-    - 03:00-03:59 -> no automatic generation.
+    按北京时间统一划分：
+    - ''04:00-10:59'' -> 今日早安日记(morning)；
+    - ''11:00-17:59'' -> 若当天尚无日记，触发今日午间兜底日记；
+    - ''18:00-23:59'' -> 今日晚安日记(evening)；
+    - ''00:00-02:59'' -> 归属前一个自然日的晚安日记；
+    - ''03:00-03:59'' -> 凌晨静默窗口，不自动触发生成。
     """
 
     local = to_beijing_time(moment)
@@ -108,50 +106,3 @@ def resolve_skin_diary_generation_window(
         generation_reason=None,
         local_time=local,
     )
-
-
-def skin_diary_business_day_range(business_date: date) -> SkinDiaryTimeRange:
-    """Return the create_time range belonging to a business diary date.
-
-    A business diary date starts at 04:00 and includes the following day's
-    00:00-02:59 evening window, ending at 03:00 the next calendar day.
-    """
-
-    start = datetime.combine(business_date, time(hour=4), tzinfo=BEIJING_TZ)
-    end = datetime.combine(business_date + timedelta(days=1), time(hour=3), tzinfo=BEIJING_TZ)
-    return SkinDiaryTimeRange(start=start, end=end)
-
-
-def skin_diary_slot_range(business_date: date, diary_slot: str) -> SkinDiaryTimeRange:
-    """Return the create_time range for a business date and inferred slot."""
-
-    if diary_slot == DIARY_SLOT_MORNING:
-        return SkinDiaryTimeRange(
-            start=datetime.combine(business_date, time(hour=4), tzinfo=BEIJING_TZ),
-            end=datetime.combine(business_date, time(hour=11), tzinfo=BEIJING_TZ),
-        )
-    if diary_slot == DIARY_SLOT_MIDDAY:
-        return SkinDiaryTimeRange(
-            start=datetime.combine(business_date, time(hour=11), tzinfo=BEIJING_TZ),
-            end=datetime.combine(business_date, time(hour=18), tzinfo=BEIJING_TZ),
-        )
-    if diary_slot == DIARY_SLOT_EVENING:
-        return SkinDiaryTimeRange(
-            start=datetime.combine(business_date, time(hour=18), tzinfo=BEIJING_TZ),
-            end=datetime.combine(business_date + timedelta(days=1), time(hour=3), tzinfo=BEIJING_TZ),
-        )
-    raise ValueError(f"unknown skin diary slot: {diary_slot}")
-
-
-def infer_skin_diary_metadata_from_create_time(
-    create_time: datetime | None,
-) -> SkinDiaryGenerationWindow:
-    """Infer business date and slot from an existing row's create_time."""
-
-    return resolve_skin_diary_generation_window(create_time)
-
-
-def strip_tz(moment: datetime) -> datetime:
-    """Return a naive datetime for database timestamp comparisons."""
-
-    return moment.replace(tzinfo=None)

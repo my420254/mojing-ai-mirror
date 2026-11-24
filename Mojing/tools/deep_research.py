@@ -1,6 +1,6 @@
 """深度分析工具 — 通过 Kafka 向深度报告服务发起异步生成请求。
 
-DeepResearchTool 是耦合工具（needs_followup=True）：
+DeepResearchTool 是耦合工具(needs_followup=True)：
 LLM 调用后等待工具返回，Agent 可在第 2 轮向用户确认「报告生成中」。
 
 执行流程：
@@ -17,38 +17,55 @@ LLM 调用后等待工具返回，Agent 可在第 2 轮向用户确认「报告�
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Annotated, Any
 
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
-from simpleclaw.tools.base import Tool, ToolResult
+from Mojing.delivery.cards import task_card
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.task_protocol import TaskEnvelope, make_trace_id
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_runtime.policies import time_window_dedupe
 from Mojing.runtime.tool_runtime.results import tool_deduped, tool_submitted
-from Mojing.delivery.cards import task_card
 from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.tools.base import InjectedToolArg, Tool, ToolResult
 
 _MAX_USER_QUERY_CHARS = 4000
 _DEFAULT_DEDUPE_WINDOW_S = 600
 _DEFAULT_ESTIMATED_TOTAL_MIN = 10
 
 
-class EmptyArgs(BaseModel):
-    pass
+class DeepResearchArgs(BaseModel):
+    tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
+    session_key: Annotated[str, InjectedToolArg] = Field(default="")
+    origin_session_key: Annotated[str, InjectedToolArg] = Field(default="")
+    query: Annotated[str, InjectedToolArg] = Field(default="")
+    message_id: Annotated[str | None, InjectedToolArg] = Field(default=None)
+    handoff_contract: Annotated[dict[str, Any], InjectedToolArg] = Field(
+        default_factory=dict
+    )
+
+
+EmptyArgs = DeepResearchArgs
 
 
 class DeepResearchTool(Tool):
-    """Trigger a detailed skin analysis report for the user's current skin concern."""
+    """针对用户当前核心皮肤诉求触发生成一份详细的深度护肤分析报告。"""
 
     name = "deep_research"
-    description = "Trigger a detailed skin analysis report for the user's current skin concern."
-    args_schema = EmptyArgs
+    description = (
+        "只有用户明确要求生成、刷新或重新生成深度肌肤报告时才调用。"
+        "只要用户 24 小时内发过清晰正脸照（包括前面轮次刚发的照片）或有过 24 小时内可用的皮肤分析记录，即可直接调用，无需在本条消息重复附带照片。"
+        "如果超过 24 小时或从未拍过照，再引导用户先重新拍一张清晰正脸照。"
+        "今天已经有一份深度报告时不要再次调用，请用户打开已有报告；"
+        "只有用户明确说重新生成、再来一版或刷新时才可以再提交一次。"
+        "本工具只提交生成任务，不会立刻返回完整报告。不要说报告已经生成完成。"
+    )
+    args_schema = DeepResearchArgs
 
     needs_followup = True
     execution_mode = "durable"
@@ -71,15 +88,9 @@ class DeepResearchTool(Tool):
         self._skin_profile_repo = skin_profile_repo
         self._dedupe_window_s = max(0, int(dedupe_window_s))
         self._estimated_total_min = max(1, int(estimated_total_min))
-        self._tenant_key = "__default__"
-        self._session_key = "cli:direct"
-        self._origin_session_key = ""
-        self._query = ""
-        self._message_id: str | None = None
-        self._handoff_contract: dict[str, Any] = {}
-        self._submitted_this_turn = False
+        self._submitted_turn_keys: set[str] = set()
 
-    def set_context(
+    async def prepare_task(
         self,
         *,
         tenant_key: str = "",
@@ -88,20 +99,20 @@ class DeepResearchTool(Tool):
         query: str = "",
         message_id: str | None = None,
         handoff_contract: dict[str, Any] | None = None,
-        **_,
-    ) -> None:
-        if tenant_key:
-            self._tenant_key = tenant_key
-        if session_key:
-            self._session_key = session_key
-        self._origin_session_key = str(origin_session_key or "").strip()
-        self._query = query
-        self._message_id = message_id
-        self._handoff_contract = dict(handoff_contract or {})
-        self._submitted_this_turn = False
+        **_: Any,
+    ) -> TaskEnvelope | ToolResult:
+        eff_tenant = str(tenant_key or "").strip()
+        eff_session = str(session_key or "").strip()
+        eff_origin = str(origin_session_key or "").strip()
+        eff_message_id = str(message_id or "").strip()
+        eff_contract = dict(handoff_contract or {})
 
-    async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
-        if self._submitted_this_turn:
+        turn_dedupe_key = (
+            f"{eff_tenant}:{eff_session}:{eff_message_id}"
+            if (eff_tenant and eff_message_id)
+            else ""
+        )
+        if turn_dedupe_key and turn_dedupe_key in self._submitted_turn_keys:
             return tool_deduped(
                 reason="already_submitted_in_turn",
                 phase="already_submitted",
@@ -112,27 +123,37 @@ class DeepResearchTool(Tool):
                 ),
             )
 
-        dedupe = await self._maybe_dedupe_recent_request()
+        dedupe = await self._maybe_dedupe_recent_request(tenant_key=eff_tenant)
         if dedupe is not None:
             return dedupe
 
         # 加载用户画像
-        user_profile = await self._document_repo.get(self._tenant_key, "USER.md") or ""
-
-        user_query = str(self._query or "").strip()[:_MAX_USER_QUERY_CHARS]
-
-        if not self._tenant_key or not user_query:
-            return ToolResult(
-                content=json.dumps({"ok": False, "error": "missing user context"}, ensure_ascii=False),
-                ok=False,
+        user_profile = (
+            await self._document_repo.get(eff_tenant, "USER.md") or ""
+            if eff_tenant
+            else ""
         )
 
+        user_query = str(query or "").strip()[:_MAX_USER_QUERY_CHARS]
+
+        if not eff_tenant or eff_tenant == "__default__" or not user_query:
+            return ToolResult(
+                content=json.dumps(
+                    {"ok": False, "error": "missing user context"}, ensure_ascii=False
+                ),
+                ok=False,
+            )
+
         trace_id = make_trace_id()
-        payload_user_id = str(self._tenant_key or "").strip()
-        payload_session_id = await self._resolve_payload_session_id()
-        lineage = _handoff_lineage_payload(self._handoff_contract)
+        payload_user_id = eff_tenant
+        payload_session_id = await self._resolve_payload_session_id(
+            tenant_key=eff_tenant,
+            session_key=eff_session,
+            origin_session_key=eff_origin,
+        )
+        lineage = _handoff_lineage_payload(eff_contract)
         skin_profile_context = await resolve_latest_skin_profile_context(
-            tenant_key=self._tenant_key,
+            tenant_key=eff_tenant,
             runtime_task_repo=self._runtime_task_repo,
             skin_profile_repo=self._skin_profile_repo,
             source_task_id=str(lineage.get("source_task_id") or "").strip(),
@@ -147,16 +168,16 @@ class DeepResearchTool(Tool):
             lineage.get("source_image_ref"),
         )
         payload = {
-            "user_id":    payload_user_id,
+            "user_id": payload_user_id,
             "session_id": payload_session_id,
             "user_query": user_query,
-            "user_md":    user_profile.strip(),
+            "user_md": user_profile.strip(),
             "source_image_url": source_image_url,
             "image_analysis_task_id": image_analysis_task_id,
-            "trace_id":   trace_id,
-            "message_id": self._message_id or "",
-            "tenant_key": self._tenant_key,
-            "origin_session_key": self._origin_session_key or payload_session_id,
+            "trace_id": trace_id,
+            "message_id": eff_message_id,
+            "tenant_key": eff_tenant,
+            "origin_session_key": eff_origin or payload_session_id,
             "source": "deep_report_subagent",
         }
         payload.update(lineage)
@@ -165,18 +186,28 @@ class DeepResearchTool(Tool):
             task_type=MojingTaskType.DEEP_RESEARCH,
             payload=payload,
             stream=MojingTaskStream.DEEP_RESEARCH,
-            tenant_key=self._tenant_key,
-            session_key=self._session_key,
-            scope_key=f"{MojingTaskType.DEEP_RESEARCH}:{self._session_key}",
+            tenant_key=eff_tenant,
+            session_key=eff_session or payload_session_id,
+            scope_key=f"{MojingTaskType.DEEP_RESEARCH}:{eff_session or payload_session_id}",
             trace_id=trace_id,
             service_role="mojing:deep-research",
         )
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
-        self._submitted_this_turn = True
+        msg_id = str((task.payload or {}).get("message_id") or "").strip()
+        if task.tenant_key and msg_id:
+            if len(self._submitted_turn_keys) > 256:
+                self._submitted_turn_keys.clear()
+            self._submitted_turn_keys.add(
+                f"{task.tenant_key}:{task.session_key}:{msg_id}"
+            )
         logger.info(
             "deep_research queued: tenant={} session_key={} message_id={} task_id={} queue_id={}",
-            self._tenant_key, self._session_key, self._message_id or "", task.task_id, queue_id,
+            task.tenant_key,
+            task.session_key,
+            msg_id,
+            task.task_id,
+            queue_id,
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
@@ -204,12 +235,14 @@ class DeepResearchTool(Tool):
             ),
         )
 
-    async def _maybe_dedupe_recent_request(self) -> ToolResult | None:
-        if self._runtime_task_repo is None or not self._tenant_key:
+    async def _maybe_dedupe_recent_request(
+        self, *, tenant_key: str
+    ) -> ToolResult | None:
+        if self._runtime_task_repo is None or not tenant_key:
             return None
         return await time_window_dedupe(
             runtime_task_repo=self._runtime_task_repo,
-            tenant_key=self._tenant_key,
+            tenant_key=tenant_key,
             task_type=MojingTaskType.DEEP_RESEARCH,
             dedupe_window_s=self._dedupe_window_s,
             estimated_total_min=self._estimated_total_min,
@@ -218,49 +251,45 @@ class DeepResearchTool(Tool):
                 "当前任务状态仍显示在处理中。请告诉用户还在生成中，"
                 "不要说报告已经好了，也不要重复说『我帮你触发』。"
             ),
-            card_for_latest=lambda latest: task_card(
-                card_id=f"deep_report:task:{str(latest.get('task_id') or 'unknown')}",
-                source_kind="deep_report",
-                title="深度报告",
-                body="正在生成深度报告，完成后可在这里查看。",
-                task_id=str(latest.get("task_id") or "unknown"),
-                status="active",
-                progress_percent=int(latest.get("progress_percent") or 0),
-                retryable=True,
-            ) if str(latest.get("task_id") or "").strip() else None,
+            card_for_latest=lambda latest: (
+                task_card(
+                    card_id=f"deep_report:task:{latest.get('task_id') or 'unknown'!s}",
+                    source_kind="deep_report",
+                    title="深度报告",
+                    body="正在生成深度报告，完成后可在这里查看。",
+                    task_id=str(latest.get("task_id") or "unknown"),
+                    status="active",
+                    progress_percent=int(latest.get("progress_percent") or 0),
+                    retryable=True,
+                )
+                if str(latest.get("task_id") or "").strip()
+                else None
+            ),
         )
 
-    async def _resolve_payload_session_id(self) -> str:
-        """Use the main-agent session id for the external report request."""
-        origin_session_key = str(self._origin_session_key or "").strip()
-        if origin_session_key:
-            if origin_session_key.startswith("main:"):
-                return origin_session_key
-            if ":" in origin_session_key:
-                return f"main:{self._tenant_key}"
-            return f"main:{origin_session_key}"
-        session_key = str(self._session_key or "").strip()
-        if session_key and not session_key.startswith("deep_report:"):
-            if session_key.startswith("main:"):
-                return session_key
-            if ":" in session_key:
-                return f"main:{self._tenant_key}"
-            return f"main:{session_key}"
-        return f"main:{self._tenant_key}"
-
-    async def _latest_image_analysis_session_id(self) -> str:
-        if self._image_repo is None or not self._tenant_key:
-            return ""
-        try:
-            latest = await self._image_repo.find_latest_job(self._tenant_key)
-        except Exception as exc:
-            logger.warning(
-                "deep_research resolve image session failed: tenant={} err={}",
-                self._tenant_key,
-                exc,
-            )
-            return ""
-        return _image_job_external_session_id(latest)
+    async def _resolve_payload_session_id(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        origin_session_key: str,
+    ) -> str:
+        """将主 Agent 的规范会话 ID 透传绑定到外部深度报告生成请求。"""
+        origin = str(origin_session_key or "").strip()
+        if origin:
+            if origin.startswith("main:"):
+                return origin
+            if ":" in origin:
+                return f"main:{tenant_key}"
+            return f"main:{origin}"
+        sess = str(session_key or "").strip()
+        if sess and not sess.startswith("deep_report:"):
+            if sess.startswith("main:"):
+                return sess
+            if ":" in sess:
+                return f"main:{tenant_key}"
+            return f"main:{sess}"
+        return f"main:{tenant_key}"
 
 
 def _handoff_lineage_payload(contract: dict[str, Any]) -> dict[str, str]:
@@ -284,31 +313,6 @@ def _handoff_lineage_payload(contract: dict[str, Any]) -> dict[str, str]:
 def _first_text(*values: Any) -> str:
     for value in values:
         text = str(value or "").strip()
-        if text:
-            return text
-    return ""
-
-
-def _image_job_external_session_id(job: dict[str, Any] | None) -> str:
-    if not job:
-        return ""
-    request_payload = job.get("request_payload")
-    if not isinstance(request_payload, dict):
-        request_payload = {}
-
-    nested_payload = request_payload.get("payload")
-    if not isinstance(nested_payload, dict):
-        nested_payload = {}
-
-    candidates = (
-        nested_payload.get("session_id"),
-        request_payload.get("session_id"),
-        nested_payload.get("origin_session_key"),
-        request_payload.get("origin_session_key"),
-        job.get("session_key"),
-    )
-    for candidate in candidates:
-        text = str(candidate or "").strip()
         if text:
             return text
     return ""

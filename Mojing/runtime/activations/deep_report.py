@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from simpleclaw.runtime import SystemActivationRequest
+from Mojing.runtime import SystemActivationRequest
 from Mojing.delivery.cards import result_card
 from Mojing.runtime.activations.targeting import resolve_main_activation_session
 

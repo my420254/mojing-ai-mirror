@@ -1,20 +1,22 @@
-"""Deep report context and attention providers."""
+"""深度报告子智能体专用的动态上下文与单轮注意力提供者。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from simpleclaw.context.providers import (
+from Mojing.context.providers import DocumentContextProvider, DocumentContextSpec
+from Mojing.context.types import (
     AttentionPacket,
     ContextBuildContext,
     ContextSection,
 )
-
-from Mojing.context.providers import DocumentContextProvider, DocumentContextSpec
 from Mojing.harness.readiness.base import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
-from Mojing.services.deep_research import compact_deep_research_content
+from Mojing.services.deep_research import (
+    ReportQueryError,
+    compact_deep_research_content,
+)
 
 if TYPE_CHECKING:
     from Mojing.services.deep_research import DeepResearchServiceClient
@@ -25,7 +27,7 @@ _ACTIVE_DEEP_RESEARCH_STATUSES = {"queued", "running", "wait_external"}
 
 
 def deep_report_document_provider(document_repo: Any) -> DocumentContextProvider:
-    """Dynamic tenant documents used by the deep report sub-agent."""
+    """供深度报告子智能体按需加载的租户动态持久化档案文档组。"""
 
     return DocumentContextProvider(
         document_repo=document_repo,
@@ -39,10 +41,10 @@ def deep_report_document_provider(document_repo: Any) -> DocumentContextProvider
 
 @dataclass(slots=True)
 class DeepReportResultContextProvider:
-    """Inject the latest DeepResearch result as lightweight dynamic context."""
+    """仅将最近一次 DeepResearch 生成结果摘要作为轻量动态上下文注入提示词。"""
 
-    runtime_task_repo: "RuntimeTaskRepository | None" = None
-    deep_research_service: "DeepResearchServiceClient | None" = None
+    runtime_task_repo: RuntimeTaskRepository | None = None
+    deep_research_service: DeepResearchServiceClient | None = None
     source: str = "deep_report_result"
 
     async def collect_dynamic_context(
@@ -62,12 +64,16 @@ class DeepReportResultContextProvider:
         content = await self._external_content(ctx.tenant_key, result_task)
         if not content:
             return []
-        formatted = _format_deep_report_result(content, generation_active=generation_active)
+        formatted = _format_deep_report_result(
+            content, generation_active=generation_active
+        )
         if not formatted.strip():
             return []
         return [ContextSection(content=formatted, source=self.source)]
 
-    async def _latest_deep_research_task(self, tenant_key: str) -> dict[str, Any] | None:
+    async def _latest_deep_research_task(
+        self, tenant_key: str
+    ) -> dict[str, Any] | None:
         if self.runtime_task_repo is None:
             return None
         try:
@@ -78,7 +84,9 @@ class DeepReportResultContextProvider:
         except Exception:
             return None
 
-    async def _latest_succeeded_deep_research_task(self, tenant_key: str) -> dict[str, Any] | None:
+    async def _latest_succeeded_deep_research_task(
+        self, tenant_key: str
+    ) -> dict[str, Any] | None:
         if self.runtime_task_repo is None:
             return None
         finder = getattr(self.runtime_task_repo, "find_latest_succeeded_task_for", None)
@@ -105,34 +113,45 @@ class DeepReportResultContextProvider:
             return latest_task
         return await self._latest_succeeded_deep_research_task(tenant_key)
 
-    async def _external_content(self, tenant_key: str, task: dict[str, Any]) -> dict[str, Any]:
+    async def _external_content(
+        self, tenant_key: str, task: dict[str, Any]
+    ) -> dict[str, Any]:
         compact = _compact_from_task_output(task)
         if compact:
             return compact
         if self.deep_research_service is None:
             return {}
         task_id = _text(task.get("task_id"))
-        payload = _dict(task.get("payload") or task.get("payload_json") or task.get("input_json"))
+        payload = _dict(
+            task.get("payload") or task.get("payload_json") or task.get("input_json")
+        )
         session_id = _text(
             payload.get("session_id")
             or payload.get("origin_session_key")
             or task.get("session_key")
         )
-        message_id = _text(payload.get("message_id") or payload.get("source_message_id") or task.get("message_id"))
+        message_id = _text(
+            payload.get("message_id")
+            or payload.get("source_message_id")
+            or task.get("message_id")
+        )
         if not task_id or not tenant_key or not session_id or not message_id:
             return {}
-        raw = await self.deep_research_service.get_service_content(
-            task_id=task_id,
-            user_id=tenant_key,
-            session_id=session_id,
-            message_id=message_id,
-        )
+        try:
+            raw = await self.deep_research_service.get_service_content(
+                task_id=task_id,
+                user_id=tenant_key,
+                session_id=session_id,
+                message_id=message_id,
+            )
+        except ReportQueryError:
+            return {"status": "query_failed"}
         return compact_deep_research_content(raw)
 
 
 @dataclass(slots=True)
 class DeepReportHandoffContractAttentionProvider:
-    """Translate structured handoff contracts into one-turn execution attention."""
+    """将主智能体传来的结构化移交(Handoff)契约转换为子智能体单轮执行注意力指令。"""
 
     source: str = "deep_report_handoff_contract"
     priority: int = 85
@@ -157,17 +176,19 @@ class DeepReportHandoffContractAttentionProvider:
                 "请基于已注入的用户画像、当前可用工具状态和用户原话回答。"
                 "不要主动调用 `deep_research`。"
             )
-            return [AttentionPacket(
-                content=content,
-                source=self.source,
-                priority=self.priority,
-                lifetime="one_turn",
-                placement=self.placement,
-                metadata={
-                    "intent": intent,
-                    "required_tool": required_tool,
-                },
-            )]
+            return [
+                AttentionPacket(
+                    content=content,
+                    source=self.source,
+                    priority=self.priority,
+                    lifetime="one_turn",
+                    placement=self.placement,
+                    metadata={
+                        "intent": intent,
+                        "required_tool": required_tool,
+                    },
+                )
+            ]
 
         forbid_claiming = bool(contract.get("forbid_claiming_completion_without_tool"))
         content = (
@@ -180,17 +201,19 @@ class DeepReportHandoffContractAttentionProvider:
             content += "在未调用 `deep_research` 前，不要说深度报告已经进入生成队列，也不要说报告已经生成。"
         content += "只有当工具返回 deferred/deduped/failed 时，才根据工具反馈自然回复。"
 
-        return [AttentionPacket(
-            content=content,
-            source=self.source,
-            priority=self.priority,
-            lifetime="one_turn",
-            placement=self.placement,
-            metadata={
-                "intent": intent,
-                "required_tool": required_tool,
-            },
-        )]
+        return [
+            AttentionPacket(
+                content=content,
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "intent": intent,
+                    "required_tool": required_tool,
+                },
+            )
+        ]
 
 
 def _plain_document(content: str) -> str:
@@ -201,15 +224,20 @@ def _format_soul_document(content: str) -> str:
     return (
         "【用户沟通偏好 / 红线 · SOUL.md】\n"
         "以下是该用户明确表达过的长期沟通偏好、硬拒或红线，本轮回复要遵守；"
-        "若她自己重新起头某条红线，可以接，但不要绕回劝说：\n\n"
-        + content.strip()
+        "若她自己重新起头某条红线，可以接，但不要绕回劝说：\n\n" + content.strip()
     )
 
 
-def _format_deep_report_result(content: dict[str, Any], *, generation_active: bool) -> str:
+def _format_deep_report_result(
+    content: dict[str, Any], *, generation_active: bool
+) -> str:
+    if str(content.get("status") or "") == "query_failed":
+        return "深度报告查询失败。不要说还没有报告，也不要开始生成新报告，请让用户稍后再试。"
     lines = ["【当前可用深度分析报告】"]
     if generation_active:
-        lines.append("当前还有一份新的深度报告正在生成中；以下是最近一份已完成报告的轻量摘要。")
+        lines.append(
+            "当前还有一份新的深度报告正在生成中；以下是最近一份已完成报告的轻量摘要。"
+        )
     title = _text(content.get("title"))
     summary = _text(content.get("summary"))
     content_date = _text(content.get("content_date"))
@@ -230,7 +258,9 @@ def _format_deep_report_result(content: dict[str, Any], *, generation_active: bo
     if selected_preview:
         lines.append("\n报告裁剪内容：")
         lines.append(selected_preview[:5000])
-    lines.append("\n使用要求：如果用户询问已有深度报告，可以基于以上内容回答；如果用户明确要求生成新版，仍需调用 `deep_research`。")
+    lines.append(
+        "\n使用要求：如果用户询问已有深度报告，可以基于以上内容回答；如果用户明确要求生成新版，仍需调用 `deep_research`。"
+    )
     return "\n".join(lines)
 
 

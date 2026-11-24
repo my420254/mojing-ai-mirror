@@ -1,23 +1,196 @@
-"""Weather-card queries backed by Doubao Search Custom."""
+"""基于豆包联网搜索自定义卡片(Doubao Search Custom)的实时天气查询服务。"""
 
 from __future__ import annotations
 
-from datetime import datetime
+import asyncio
 import json
+import os
 import re
+import time
+from datetime import datetime
 from typing import Any
 
 from loguru import logger
-
 
 FOCUSES = {"general", "outing", "skincare"}
 TIME_SCOPES = {"today", "tomorrow", "next_days"}
 _MISSING_VALUES = {None, "", "暂无", 999999, "999999"}
 _WEATHER_CARD_TYPES = {"weather", "weathercard"}
+_QWEATHER_TOKEN_CACHE: dict[str, tuple[float, str]] = {}
+
+
+_WMO_WEATHER_ZH: dict[int, str] = {
+    0: "晴",
+    1: "大部晴朗",
+    2: "多云",
+    3: "阴",
+    45: "有雾",
+    48: "冻雾",
+    51: "小毛毛雨",
+    53: "中毛毛雨",
+    55: "浓毛毛雨",
+    56: "冻毛毛雨",
+    57: "浓冻毛毛雨",
+    61: "小雨",
+    63: "中雨",
+    65: "大雨",
+    66: "小冻雨",
+    67: "大冻雨",
+    71: "小雪",
+    73: "中雪",
+    75: "大雪",
+    77: "雪粒",
+    80: "小阵雨",
+    81: "中阵雨",
+    82: "强阵雨",
+    85: "小阵雪",
+    86: "大阵雪",
+    95: "雷阵雨",
+    96: "雷阵雨伴冰雹",
+    99: "强雷阵雨伴冰雹",
+}
+_GEO_CACHE: dict[str, tuple[float, float, str]] = {}
+_REV_GEO_CACHE: dict[str, tuple[float, str]] = {}
+_REV_GEO_TTL_S = 86400.0
+_OM_RAW_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+_OM_RAW_TTL_S = 3600.0
+
+
+def _clean_city_label(raw: Any) -> str:
+    """规范化逆地理返回的城市标签，剔除坐标文本与末尾市字。
+
+    入参说明:
+        raw: 逆地理接口返回的原始城市字段值。
+
+    返回值:
+        清洗后的简短中文城市名，无效时返回空字符串。
+    """
+    txt = str(raw or "").strip()
+    if not txt or _parse_lat_lon(txt) is not None:
+        return ""
+    if len(txt) > 2 and txt.endswith("市"):
+        return txt[:-1]
+    return txt
+
+
+def _build_qweather_jwt() -> tuple[str, str]:
+    """使用测试环境与 HotGo 统一的 QWeather Ed25519 私钥签发并缓存和风天气 JWT。"""
+    api_host = os.getenv(
+        "QWEATHER_API_HOST", "https://np4wcwp87w.yun.qweatherapi.com"
+    ).strip().rstrip("/")
+    key_id = os.getenv("QWEATHER_KEY_ID", "C7PT9HJPUD").strip()
+    project_id = os.getenv("QWEATHER_PROJECT_ID", "35KX2PMRHM").strip()
+    developer_id = os.getenv("QWEATHER_DEVELOPER_ID", "Q91954E2AD").strip()
+    raw_priv = os.getenv(
+        "QWEATHER_PRIVATE_KEY",
+        "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEINqU1EZLn6Wha/1Mei84sfrwUV8j9Pqjq1QYsj1A+5JX\n-----END PRIVATE KEY-----",
+    ).strip()
+    priv_pem = raw_priv.replace("\\n", "\n")
+    if not (api_host and key_id and project_id and developer_id and priv_pem):
+        return "", ""
+    cache_id = f"{key_id}|{project_id}|{developer_id}"
+    now_ts = time.time()
+    cached = _QWEATHER_TOKEN_CACHE.get(cache_id)
+    if cached is not None and cached[0] > now_ts:
+        return api_host, cached[1]
+    import jwt
+
+    iat = int(now_ts) - 30
+    exp = iat + 900
+    token = jwt.encode(
+        {"iss": developer_id, "sub": project_id, "iat": iat, "exp": exp},
+        priv_pem,
+        algorithm="EdDSA",
+        headers={"kid": key_id},
+    )
+    _QWEATHER_TOKEN_CACHE[cache_id] = (now_ts + 840.0, token)
+    return api_host, token
+
+
+async def _reverse_geocode_city(
+    lat: float, lon: float, *, redis_client: Any = None
+) -> str:
+    """将经纬度坐标通过和风天气 `/geo/v2/city/lookup` 逆地理接口解析为中文城市名（与 HotGo location_resolver 对齐）。"""
+    bucket = f"{lat:.2f},{lon:.2f}"
+    now_mono = time.monotonic()
+    mem_hit = _REV_GEO_CACHE.get(bucket)
+    if mem_hit is not None and mem_hit[0] > now_mono:
+        return mem_hit[1]
+
+    redis_key = f"mojing:revgeo:v1:{bucket}"
+    if redis_client is not None:
+        try:
+            cached = await redis_client.get(redis_key)
+            if cached:
+                city_str = (
+                    cached.decode("utf-8") if isinstance(cached, bytes) else str(cached)
+                ).strip()
+                if city_str and _parse_lat_lon(city_str) is None:
+                    _REV_GEO_CACHE[bucket] = (now_mono + _REV_GEO_TTL_S, city_str)
+                    return city_str
+        except Exception as exc:
+            logger.debug("Reverse geocode Redis lookup skipped: {}", exc)
+
+    try:
+        import httpx
+
+        api_host, token = _build_qweather_jwt()
+        if api_host and token:
+            async with httpx.AsyncClient(timeout=2.0, trust_env=False) as geo_client:
+                resp = await geo_client.get(
+                    f"{api_host}/geo/v2/city/lookup",
+                    params={
+                        "location": f"{lon:.6f},{lat:.6f}",
+                        "range": "cn",
+                        "number": "1",
+                        "lang": "zh",
+                    },
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                resp.raise_for_status()
+                payload = resp.json() or {}
+            locations = payload.get("location") or []
+            if str(payload.get("code") or "") == "200" and locations:
+                loc0 = locations[0] if isinstance(locations[0], dict) else {}
+                city = (
+                    _clean_city_label(loc0.get("adm2"))
+                    or _clean_city_label(loc0.get("name"))
+                    or _clean_city_label(loc0.get("adm1"))
+                )
+                if city:
+                    _REV_GEO_CACHE[bucket] = (time.monotonic() + _REV_GEO_TTL_S, city)
+                    if redis_client is not None:
+                        try:
+                            await redis_client.set(redis_key, city, ex=int(_REV_GEO_TTL_S))
+                        except Exception as exc:
+                            logger.debug("Reverse geocode Redis store skipped: {}", exc)
+                    return city
+    except Exception as exc:
+        logger.debug("QWeather reverse geocode failed for {}: {}", bucket, exc)
+    return ""
+
+
+async def resolve_city_name(
+    lat: float, lon: float, *, redis_client: Any = None
+) -> str:
+    """将授权 GPS 经纬度解析为中文城市名，供上下文注入与天气工具复用。"""
+    return await _reverse_geocode_city(lat, lon, redis_client=redis_client)
+
+
+def _parse_lat_lon(location: str) -> tuple[float, float] | None:
+    match = re.fullmatch(
+        r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", location or ""
+    )
+    if not match:
+        return None
+    lat, lon = float(match.group(1)), float(match.group(2))
+    if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+        return lat, lon
+    return None
 
 
 class VolcengineWeatherSearchService:
-    """Query the Doubao Search Custom weather card and produce safe summaries."""
+    """调用豆包定制搜索获取实时天气卡片，并提取安全可用的温湿度与紫外线摘要。"""
 
     def __init__(
         self,
@@ -27,38 +200,149 @@ class VolcengineWeatherSearchService:
         timeout_s: float = 3.0,
         transport: Any | None = None,
         fallback_enabled: bool = False,
+        redis_client: Any | None = None,
+        cache_ttl_s: int = 3600,
     ) -> None:
         self._api_url = str(api_url or "").strip()
         self._api_key = str(api_key or "").strip()
         self._timeout_s = max(1.0, float(timeout_s or 3.0))
         self._transport = transport
         self._fallback_enabled = fallback_enabled
+        self._redis = redis_client
+        self._cache_ttl_s = max(30, int(cache_ttl_s or 3600))
 
-    async def query(self, *, location: str, focus: str = "general", time_scope: str = "today") -> dict[str, Any]:
+    def set_redis_client(self, redis_client: Any | None) -> None:
+        self._redis = redis_client
+
+    async def query(
+        self, *, location: str, focus: str = "general", time_scope: str = "today"
+    ) -> dict[str, Any]:
         location = str(location or "").strip()
         focus = _normalize_enum(focus, FOCUSES, "general")
         time_scope = _normalize_enum(time_scope, TIME_SCOPES, "today")
         if not location:
-            return _failure_payload("missing_location", "缺少地区。", "先问用户在哪个城市或区县。")
+            return _failure_payload(
+                "missing_location", "缺少地区。", "先问用户在哪个城市或区县。"
+            )
+
+        cache_key = f"mojing:weather_data:v1:{datetime.now().strftime('%Y-%m-%d')}:{time_scope}:{focus}:{location.lower()}"
+        stale_key = f"{cache_key}:stale"
+        if self._redis is not None:
+            try:
+                raw = await self._redis.get(cache_key)
+                if raw:
+                    data = json.loads(
+                        raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+                    )
+                    if isinstance(data, dict) and data.get("ok"):
+                        logger.info("Weather data Redis HIT: key={}", cache_key)
+                        return data
+                stale_raw = await self._redis.get(stale_key)
+                if stale_raw:
+                    stale_data = json.loads(
+                        stale_raw.decode("utf-8")
+                        if isinstance(stale_raw, bytes)
+                        else str(stale_raw)
+                    )
+                    if isinstance(stale_data, dict) and stale_data.get("ok"):
+                        logger.info("Weather data Redis STALE-HIT (SWR): key={}", stale_key)
+                        asyncio.create_task(
+                            self._refresh_weather_cache_async(
+                                cache_key=cache_key,
+                                stale_key=stale_key,
+                                location=location,
+                                focus=focus,
+                                time_scope=time_scope,
+                            )
+                        )
+                        return stale_data
+            except Exception as exc:
+                logger.debug("Weather data Redis lookup failed: {}", exc)
+
+        result = await self._query_uncached(
+            location=location, focus=focus, time_scope=time_scope
+        )
+        if self._redis is not None and isinstance(result, dict) and result.get("ok"):
+            try:
+                serialized = json.dumps(result, ensure_ascii=False)
+                await self._redis.set(
+                    cache_key,
+                    serialized,
+                    ex=self._cache_ttl_s,
+                )
+                await self._redis.set(
+                    stale_key,
+                    serialized,
+                    ex=max(self._cache_ttl_s, 86400),
+                )
+            except Exception as exc:
+                logger.debug("Weather data Redis store failed: {}", exc)
+        return result
+
+    async def _refresh_weather_cache_async(
+        self,
+        *,
+        cache_key: str,
+        stale_key: str,
+        location: str,
+        focus: str,
+        time_scope: str,
+    ) -> None:
+        """Stale-While-Revalidate 后台静默刷新当日天气缓存，不阻塞主链路首字。"""
+        try:
+            result = await self._query_uncached(
+                location=location, focus=focus, time_scope=time_scope
+            )
+            if self._redis is not None and isinstance(result, dict) and result.get("ok"):
+                serialized = json.dumps(result, ensure_ascii=False)
+                await self._redis.set(cache_key, serialized, ex=self._cache_ttl_s)
+                await self._redis.set(
+                    stale_key, serialized, ex=max(self._cache_ttl_s, 86400)
+                )
+        except Exception as exc:
+            logger.debug("Weather data SWR background refresh failed: {}", exc)
+
+    async def _query_uncached(
+        self, *, location: str, focus: str, time_scope: str
+    ) -> dict[str, Any]:
+        coords = _parse_lat_lon(location)
+        if coords is not None and self._api_key:
+            resolved_city = await _reverse_geocode_city(
+                coords[0], coords[1], redis_client=self._redis
+            )
+            if resolved_city:
+                location = resolved_city
+        elif coords is not None and self._fallback_enabled:
+            return await self._query_fallback(
+                location=location, focus=focus, time_scope=time_scope
+            )
         if not self._api_key:
             if self._fallback_enabled:
-                return await self._query_fallback(location=location, focus=focus, time_scope=time_scope)
+                return await self._query_fallback(
+                    location=location, focus=focus, time_scope=time_scope
+                )
             return _failure_payload(
                 "missing_api_key",
                 "天气查询工具缺少 VOLCENGINE_SEARCH_API_KEY 配置。",
                 "天气查询还没配置好。请自然告诉用户这次暂时查不了实时天气。",
             )
 
-        payload = await self._request(_build_search_request(location, time_scope=time_scope))
+        payload = await self._request(
+            _build_search_request(location, time_scope=time_scope)
+        )
         if not payload.get("ok", True):
             if self._fallback_enabled:
-                return await self._query_fallback(location=location, focus=focus, time_scope=time_scope)
+                return await self._query_fallback(
+                    location=location, focus=focus, time_scope=time_scope
+                )
             return payload
 
         metadata_error = _response_metadata_error(payload)
         if metadata_error:
             if self._fallback_enabled:
-                return await self._query_fallback(location=location, focus=focus, time_scope=time_scope)
+                return await self._query_fallback(
+                    location=location, focus=focus, time_scope=time_scope
+                )
             return _failure_payload(
                 "weather_error",
                 f"天气查询失败：{metadata_error}",
@@ -67,19 +351,27 @@ class VolcengineWeatherSearchService:
 
         result = payload.get("Result")
         if not isinstance(result, dict):
-            return await self._query_fallback(location=location, focus=focus, time_scope=time_scope)
+            return await self._query_fallback(
+                location=location, focus=focus, time_scope=time_scope
+            )
 
         card = _find_weather_card(result)
         if card is None:
-            return await self._query_fallback(location=location, focus=focus, time_scope=time_scope)
+            return await self._query_fallback(
+                location=location, focus=focus, time_scope=time_scope
+            )
 
         weather = _normalize_weather_card(card)
         if not any((weather["now"], weather["forecasts"], weather["indexes"])):
-            return await self._query_fallback(location=location, focus=focus, time_scope=time_scope)
+            return await self._query_fallback(
+                location=location, focus=focus, time_scope=time_scope
+            )
 
         summary = build_weather_summary(weather, focus=focus, time_scope=time_scope)
         if not summary:
-            return await self._query_fallback(location=location, focus=focus, time_scope=time_scope)
+            return await self._query_fallback(
+                location=location, focus=focus, time_scope=time_scope
+            )
 
         return {
             "ok": True,
@@ -113,9 +405,11 @@ class VolcengineWeatherSearchService:
             request_payload.get("Query"),
         )
         try:
-            # The Search Custom endpoint is a public API. Avoid inheriting an
-            # invalid host proxy/NO_PROXY value into the Agent request path.
-            client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
+            # 豆包定制搜索端点为公网 API，刻意禁用系统环境代理继承，防止被宿主机无效代理/NO_PROXY 配置阻断。
+            client_kwargs: dict[str, Any] = {
+                "timeout": self._timeout_s,
+                "trust_env": False,
+            }
             if self._transport is not None:
                 client_kwargs["transport"] = self._transport
             async with httpx.AsyncClient(**client_kwargs) as client:
@@ -126,7 +420,9 @@ class VolcengineWeatherSearchService:
                 )
                 response.raise_for_status()
         except httpx.TimeoutException:
-            return _failure_payload("timeout", "天气查询请求超时。", "天气查询超时了，请让用户稍后再试。")
+            return _failure_payload(
+                "timeout", "天气查询请求超时。", "天气查询超时了，请让用户稍后再试。"
+            )
         except httpx.HTTPStatusError as exc:
             return _failure_payload(
                 "http_error",
@@ -157,147 +453,482 @@ class VolcengineWeatherSearchService:
             )
         return payload
 
-    async def _query_fallback(self, *, location: str, focus: str, time_scope: str) -> dict[str, Any]:
+    async def _query_fallback(
+        self, *, location: str, focus: str, time_scope: str
+    ) -> dict[str, Any]:
         try:
             import httpx
-            import urllib.parse
-            encoded_city = urllib.parse.quote(location)
-            url = f"https://wttr.in/{encoded_city}?format=j1"
-            client_kwargs: dict[str, Any] = {"timeout": 4.0, "trust_env": False}
+
+            coords = _parse_lat_lon(location)
+            display_name = location
+            client_kwargs: dict[str, Any] = (
+                {"timeout": 3.0, "trust_env": False}
+                if self._transport is not None
+                else {"timeout": 1.8, "trust_env": False}
+            )
             if self._transport is not None:
                 client_kwargs["transport"] = self._transport
             async with httpx.AsyncClient(**client_kwargs) as client:
-                res = await client.get(url, headers={"User-Agent": "curl/7.81.0"})
-                if res.status_code == 200:
-                    data = res.json()
-                    curr = (data.get("current_condition") or [{}])[0]
-                    temp_c = str(curr.get("temp_C") or "20")
-                    feels_like = str(curr.get("FeelsLikeC") or temp_c)
-                    humidity = str(curr.get("humidity") or "50")
-                    desc = curr.get("weatherDesc", [{}])[0].get("value", "多云")
-                    en_cn = {
-                        "Sunny": "晴", "Clear": "晴", "Partly cloudy": "多云", "Cloudy": "阴",
-                        "Overcast": "阴天", "Mist": "薄雾", "Patchy rain possible": "局部阵雨",
-                        "Patchy snow possible": "局部小雪", "Patchy sleet possible": "局部冻雨",
-                        "Patchy freezing drizzle possible": "局部冻毛毛雨", "Thundery outbreaks possible": "雷雨",
-                        "Blowing snow": "风雪", "Blizzard": "暴风雪", "Fog": "大雾",
-                        "Freezing fog": "冻雾", "Patchy light drizzle": "微量小雨",
-                        "Light drizzle": "小毛毛雨", "Freezing drizzle": "冻毛毛雨",
-                        "Heavy freezing drizzle": "大冻毛毛雨", "Patchy light rain": "局部小雨",
-                        "Light rain": "小雨", "Moderate rain at times": "时有中雨",
-                        "Moderate rain": "中雨", "Heavy rain at times": "时有大雨",
-                        "Heavy rain": "大雨", "Light snow": "小雪", "Moderate snow": "中雪",
-                        "Heavy snow": "大雪", "Smoky haze": "薄霾", "Haze": "霾",
-                    }
-                    cn_desc = en_cn.get(desc, desc)
-                    wind_dir = curr.get("winddir16Point", "东")
-                    wind_speed = curr.get("windspeedKmph", "10")
-                    uv = str(curr.get("uvIndex", "2"))
-                    weather_card = {
-                        "location": {"province": location, "city": location},
-                        "now": {
-                            "temp": temp_c,
-                            "feels_like": feels_like,
-                            "rh": f"{humidity}%",
-                            "wind_dir": wind_dir,
-                            "wind_class": f"{wind_speed}km/h",
-                            "text": cn_desc,
-                            "aqi": "良",
-                        },
-                        "forecasts": [
-                            {
-                                "date": datetime.now().strftime("%Y-%m-%d"),
-                                "high": temp_c,
-                                "low": str(int(temp_c) - 6 if temp_c.isdigit() else "14"),
-                                "text_day": cn_desc,
-                                "text_night": cn_desc,
-                            }
-                        ],
-                        "indexes": [
-                            {"name": "紫外线指数", "brief": f"指数{uv}（适度防晒）" if int(uv or 0) >= 3 else f"指数{uv}（微弱）"},
-                            {"name": "湿度指数", "brief": f"{humidity}%（水润适度）"},
-                            {"name": "护肤建议", "brief": "做好基础保湿与白天防晒"},
-                        ],
-                        "alerts": [],
-                    }
-                    summary = build_weather_summary(weather_card, focus=focus, time_scope=time_scope)
-                    if summary:
-                        return {
-                            "ok": True,
-                            "action": "queried",
-                            "provider": "wttr_fallback",
-                            "location_query": location,
-                            "time_scope": time_scope,
-                            "user_visible_summary": summary,
-                            "message_focus": (
-                                "天气查好了，基于 user_visible_summary 简短自然回答。"
-                                "下雨就提醒带伞；紫外线强时提醒防晒。"
+                if coords is None:
+                    norm_loc = location.rstrip("市") if len(location) > 2 else location
+                    cached = _GEO_CACHE.get(location) or _GEO_CACHE.get(norm_loc)
+                    if cached is not None:
+                        lat, lon, display_name = cached
+                    else:
+                        geo_res = await client.get(
+                            "https://geocoding-api.open-meteo.com/v1/search",
+                            params={
+                                "name": location,
+                                "count": 10,
+                                "language": "zh",
+                                "format": "json",
+                            },
+                        )
+                        geo_res.raise_for_status()
+                        results = list((geo_res.json() or {}).get("results") or [])
+                        has_cn = any(
+                            str(r.get("country_code") or "").upper() == "CN"
+                            for r in results
+                        )
+                        if not has_cn and not location.endswith(
+                            ("市", "区", "县", "省", "盟", "州")
+                        ):
+                            city_res = await client.get(
+                                "https://geocoding-api.open-meteo.com/v1/search",
+                                params={
+                                    "name": f"{location}市",
+                                    "count": 5,
+                                    "language": "zh",
+                                    "format": "json",
+                                },
+                            )
+                            if city_res.status_code == 200:
+                                results.extend(
+                                    (city_res.json() or {}).get("results") or []
+                                )
+                        if not results:
+                            return _failure_payload(
+                                "location_not_found",
+                                f"未找到地区“{location}”。",
+                                "没有查到这个地区的坐标，请让用户确认城市名称。",
+                            )
+                        _FEATURE_RANK = {"PPLC": 4, "PPLA": 3, "PPLA2": 2, "PPLA3": 1}
+                        top = max(
+                            results,
+                            key=lambda item: (
+                                1
+                                if str(item.get("country_code") or "").upper() == "CN"
+                                else 0,
+                                _FEATURE_RANK.get(
+                                    str(item.get("feature_code") or ""), 0
+                                ),
+                                int(item.get("population") or 0),
                             ),
-                        }
-        except Exception as exc:
-            logger.warning("wttr weather query failed: {}, using simulated fallback", exc)
+                        )
+                        lat = float(top["latitude"])
+                        lon = float(top["longitude"])
+                        display_name = str(top.get("name") or location)
+                        _GEO_CACHE[location] = (lat, lon, display_name)
+                else:
+                    lat, lon = coords
+                    display_name = "当地"
 
-        static_card = {
-            "location": {"province": location, "city": location},
-            "now": {
-                "temp": "18",
-                "feels_like": "18",
-                "rh": "55%",
-                "wind_dir": "微风",
-                "wind_class": "2级",
-                "text": "多云转晴",
-                "aqi": "良",
-            },
-            "forecasts": [
-                {
-                    "date": datetime.now().strftime("%Y-%m-%d"),
-                    "high": "21",
-                    "low": "12",
-                    "text_day": "多云",
-                    "text_night": "晴",
+                rev_geo_task: asyncio.Task[str] | None = None
+                if (
+                    coords is not None
+                    and self._transport is None
+                    and display_name == "当地"
+                ):
+                    rev_geo_task = asyncio.create_task(
+                        _reverse_geocode_city(lat, lon, redis_client=self._redis)
+                    )
+
+                try:
+                    coord_key = f"{lat:.4f},{lon:.4f}"
+                    day_key = datetime.now().strftime("%Y-%m-%d")
+                    raw_mem_key = (day_key, coord_key)
+                    data: dict[str, Any] | None = None
+                    cached_pair = _OM_RAW_CACHE.get(raw_mem_key)
+                    if cached_pair is not None and cached_pair[0] > time.monotonic():
+                        data = cached_pair[1]
+                    if data is None and self._redis is not None:
+                        try:
+                            raw_redis_key = f"mojing:weather_raw:v1:{day_key}:{coord_key}"
+                            raw_cached = await self._redis.get(raw_redis_key)
+                            if raw_cached:
+                                parsed_raw = json.loads(
+                                    raw_cached.decode("utf-8")
+                                    if isinstance(raw_cached, bytes)
+                                    else str(raw_cached)
+                                )
+                                if isinstance(parsed_raw, dict) and parsed_raw.get("daily"):
+                                    data = parsed_raw
+                                    _OM_RAW_CACHE[raw_mem_key] = (
+                                        time.monotonic() + _OM_RAW_TTL_S,
+                                        data,
+                                    )
+                        except Exception as exc:
+                            logger.debug("Weather raw Redis lookup failed: {}", exc)
+
+                    if data is None:
+                        forecast_res = await client.get(
+                            "https://api.open-meteo.com/v1/forecast",
+                            params={
+                                "latitude": f"{lat:.4f}",
+                                "longitude": f"{lon:.4f}",
+                                "current": "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,uv_index",
+                                "daily": "temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_probability_max,weather_code",
+                                "timezone": "Asia/Shanghai",
+                                "forecast_days": 7,
+                            },
+                        )
+                        forecast_res.raise_for_status()
+                        data = forecast_res.json()
+                        if isinstance(data, dict) and data.get("daily"):
+                            _OM_RAW_CACHE[raw_mem_key] = (
+                                time.monotonic() + _OM_RAW_TTL_S,
+                                data,
+                            )
+                            if self._redis is not None:
+                                try:
+                                    await self._redis.set(
+                                        f"mojing:weather_raw:v1:{day_key}:{coord_key}",
+                                        json.dumps(data, ensure_ascii=False),
+                                        ex=self._cache_ttl_s,
+                                    )
+                                except Exception as exc:
+                                    logger.debug("Weather raw Redis store failed: {}", exc)
+                    if rev_geo_task is not None:
+                        resolved_city = await rev_geo_task
+                        if resolved_city:
+                            display_name = resolved_city
+                except Exception as om_exc:
+                    if rev_geo_task is not None:
+                        try:
+                            resolved_city = await rev_geo_task
+                            if resolved_city:
+                                display_name = resolved_city
+                        except Exception as rev_exc:
+                            logger.debug("Reverse geocode fallback skipped: {}", rev_exc)
+                    logger.warning(
+                        "open-meteo forecast failed, trying wttr.in: {}: {}",
+                        type(om_exc).__name__,
+                        om_exc,
+                    )
+                    wttr_res = await _query_wttr_fallback(
+                        client,
+                        lat=lat,
+                        lon=lon,
+                        display_name=display_name,
+                        focus=focus,
+                        time_scope=time_scope,
+                    )
+                    if wttr_res is not None:
+                        return wttr_res
+                    raise om_exc
+
+            curr = data.get("current") or {}
+            daily = data.get("daily") or {}
+            raw_temp = curr.get("temperature_2m")
+            if raw_temp is None:
+                return _failure_payload(
+                    "weather_incomplete",
+                    "天气接口未返回实时温度。",
+                    "实时天气数据不完整，请让用户稍后重试，不要编造气温。",
+                )
+            wmo_raw = curr.get("weather_code")
+            wmo = int(wmo_raw) if wmo_raw is not None else None
+            cn_desc = _WMO_WEATHER_ZH.get(wmo, "") if wmo is not None else ""
+            temp_c = str(round(float(raw_temp)))
+            raw_feels = curr.get("apparent_temperature")
+            feels_like = (
+                str(round(float(raw_feels))) if raw_feels is not None else temp_c
+            )
+            raw_humidity = curr.get("relative_humidity_2m")
+            humidity = (
+                str(round(float(raw_humidity))) if raw_humidity is not None else ""
+            )
+            raw_wind = curr.get("wind_speed_10m")
+            wind_speed = str(round(float(raw_wind))) if raw_wind is not None else ""
+            uv_now = float(curr.get("uv_index") or 0)
+
+            dates = daily.get("time") or [datetime.now().strftime("%Y-%m-%d")]
+            highs = daily.get("temperature_2m_max") or [temp_c]
+            lows = daily.get("temperature_2m_min") or [temp_c]
+            uv_maxes = daily.get("uv_index_max") or [uv_now]
+            rain_probs = daily.get("precipitation_probability_max") or [0]
+            daily_codes = daily.get("weather_code") or ([wmo] if wmo is not None else [])
+
+            if time_scope == "next_days" and len(dates) > 2:
+                day_idx = 2
+            elif time_scope == "tomorrow" and len(dates) > 1:
+                day_idx = 1
+            else:
+                day_idx = 0
+            day_idx = min(day_idx, len(highs) - 1, len(lows) - 1, len(uv_maxes) - 1, len(rain_probs) - 1)
+            uv_peak = float(uv_maxes[day_idx] or 0)
+            rain_prob = int(rain_probs[day_idx] or 0)
+
+            forecast_count = min(
+                len(dates), len(highs), len(lows)
+            )
+            forecast_items = []
+            for idx in range(forecast_count):
+                code_val = daily_codes[idx] if idx < len(daily_codes) else None
+                idx_desc = (
+                    _WMO_WEATHER_ZH.get(int(code_val), cn_desc)
+                    if code_val is not None
+                    else cn_desc
+                )
+                forecast_items.append(
+                    {
+                        "date": str(dates[idx]),
+                        "high": str(round(float(highs[idx]))),
+                        "low": str(round(float(lows[idx]))),
+                        "text_day": idx_desc,
+                        "text_night": idx_desc,
+                    }
+                )
+
+            uv_label = (
+                "强（务必做好防晒）"
+                if uv_peak >= 6
+                else ("中等（建议日常防晒）" if uv_peak >= 3 else "较弱")
+            )
+            now_block: dict[str, Any] = {
+                "temp": temp_c,
+                "feels_like": feels_like,
+                "text": cn_desc,
+            }
+            if humidity:
+                now_block["rh"] = humidity
+            if wind_speed:
+                now_block["wind_class"] = f"{wind_speed}km/h"
+            indexes = [
+                {"name": "紫外线指数", "brief": f"最高 {uv_peak:.1f}，{uv_label}"},
+                {"name": "降水概率", "brief": f"{rain_prob}%"},
+            ]
+            if humidity:
+                indexes.insert(
+                    1, {"name": "湿度指数", "brief": f"当前相对湿度 {humidity}%"}
+                )
+            weather_card = {
+                "location": {"province": "", "city": display_name},
+                "now": now_block,
+                "forecasts": forecast_items,
+                "indexes": indexes,
+                "alerts": [],
+            }
+            summary = build_weather_summary(
+                weather_card, focus=focus, time_scope=time_scope
+            )
+            if summary:
+                return {
+                    "ok": True,
+                    "action": "queried",
+                    "provider": "open_meteo",
+                    "location_query": display_name,
+                    "time_scope": time_scope,
+                    "user_visible_summary": summary,
+                    "message_focus": (
+                        "这是实时查询到的真实天气数据，请基于 user_visible_summary 简短自然回答。"
+                        "下雨或降水概率高时提醒带伞；紫外线中等或偏强时提醒防晒。"
+                    ),
                 }
-            ],
-            "indexes": [
-                {"name": "紫外线指数", "brief": "中等（日常通勤注意防晒）"},
-                {"name": "空气质量", "brief": "良，适宜户外"},
-                {"name": "护肤建议", "brief": "水油平衡，适当补水与日间防晒"},
-            ],
+        except Exception as exc:
+            logger.warning(
+                "open-meteo weather query failed: {}: {}", type(exc).__name__, exc
+            )
+
+        return _failure_payload(
+            "weather_unavailable",
+            "实时天气服务暂时不可用。",
+            "暂时没有连上实时天气服务，请自然告诉用户稍后再试，不要编造气温或天气数据。",
+        )
+
+
+_WTTR_DESC_ZH: dict[str, str] = {
+    "clear": "晴",
+    "sunny": "晴",
+    "partly cloudy": "多云",
+    "cloudy": "阴",
+    "overcast": "阴",
+    "mist": "有雾",
+    "fog": "有雾",
+    "light rain": "小雨",
+    "moderate rain": "中雨",
+    "heavy rain": "大雨",
+    "light drizzle": "小毛毛雨",
+    "light sleet": "雨夹雪",
+    "light snow": "小雪",
+    "moderate snow": "中雪",
+    "heavy snow": "大雪",
+}
+
+
+async def _query_wttr_fallback(
+    client: Any,
+    *,
+    lat: float,
+    lon: float,
+    display_name: str,
+    focus: str,
+    time_scope: str,
+) -> dict[str, Any] | None:
+    try:
+        res = await client.get(
+            f"https://wttr.in/{lat:.4f},{lon:.4f}",
+            params={"format": "j1", "lang": "zh"},
+        )
+        res.raise_for_status()
+        payload = res.json()
+        curr = (payload.get("current_condition") or [{}])[0]
+        days = payload.get("weather") or [{}]
+        if time_scope == "next_days" and len(days) > 2:
+            day_idx = 2
+        elif time_scope == "tomorrow" and len(days) > 1:
+            day_idx = 1
+        else:
+            day_idx = 0
+        day = days[day_idx]
+        raw_desc = ""
+        for key in ("lang_zh", "weatherDesc"):
+            items = curr.get(key)
+            if isinstance(items, list) and items and isinstance(items[0], dict):
+                raw_desc = str(items[0].get("value") or "").strip()
+                if raw_desc:
+                    break
+        raw_temp_c = curr.get("temp_C")
+        if raw_temp_c is None or str(raw_temp_c).strip() == "":
+            logger.warning("wttr.in payload missing temp_C, refusing to fabricate weather")
+            return None
+        cn_desc = _WTTR_DESC_ZH.get(raw_desc.lower(), raw_desc)
+        temp_c = str(raw_temp_c).strip()
+        feels_like = str(curr.get("FeelsLikeC") or temp_c).strip()
+        humidity = str(curr.get("humidity") or "").strip()
+        wind_speed = str(curr.get("windspeedKmph") or "").strip()
+        uv_peak = float(day.get("uvIndex") or curr.get("uvIndex") or 0)
+        uv_label = (
+            "强（务必做好防晒）"
+            if uv_peak >= 6
+            else ("中等（建议日常防晒）" if uv_peak >= 3 else "较弱")
+        )
+        forecast_items: list[dict[str, Any]] = []
+        for fc_day in days[:3]:
+            fc_hourly = (fc_day.get("hourly") or [{}])[len(fc_day.get("hourly") or []) // 2] if fc_day.get("hourly") else {}
+            fc_raw = ""
+            for key in ("lang_zh", "weatherDesc"):
+                items = fc_hourly.get(key)
+                if isinstance(items, list) and items and isinstance(items[0], dict):
+                    fc_raw = str(items[0].get("value") or "").strip()
+                    if fc_raw:
+                        break
+            fc_desc = _WTTR_DESC_ZH.get(fc_raw.lower(), fc_raw or cn_desc)
+            forecast_items.append(
+                {
+                    "date": str(fc_day.get("date") or datetime.now().strftime("%Y-%m-%d")),
+                    "high": str(fc_day.get("maxtempC") or temp_c),
+                    "low": str(fc_day.get("mintempC") or temp_c),
+                    "text_day": fc_desc,
+                    "text_night": fc_desc,
+                }
+            )
+        wttr_now: dict[str, Any] = {
+            "temp": temp_c,
+            "feels_like": feels_like,
+            "text": cn_desc,
+        }
+        if humidity:
+            wttr_now["rh"] = humidity
+        if wind_speed:
+            wttr_now["wind_class"] = f"{wind_speed}km/h"
+        wttr_indexes = [
+            {"name": "紫外线指数", "brief": f"最高 {uv_peak:.1f}，{uv_label}"},
+        ]
+        if humidity:
+            wttr_indexes.append(
+                {"name": "湿度指数", "brief": f"当前相对湿度 {humidity}%"}
+            )
+        weather_card = {
+            "location": {"province": "", "city": display_name},
+            "now": wttr_now,
+            "forecasts": forecast_items,
+            "indexes": wttr_indexes,
             "alerts": [],
         }
-        summary = build_weather_summary(static_card, focus=focus, time_scope=time_scope)
+        summary = build_weather_summary(
+            weather_card, focus=focus, time_scope=time_scope
+        )
+        if not summary:
+            return None
         return {
             "ok": True,
             "action": "queried",
-            "provider": "simulated_local",
-            "location_query": location,
+            "provider": "wttr_in",
+            "location_query": display_name,
             "time_scope": time_scope,
             "user_visible_summary": summary,
-            "message_focus": "天气查好了，基于 user_visible_summary 简短自然回答。",
+            "message_focus": (
+                "这是实时查询到的真实天气数据，请基于 user_visible_summary 简短自然回答。"
+                "下雨或降水概率高时提醒带伞；紫外线中等或偏强时提醒防晒。"
+            ),
         }
+    except Exception as exc:
+        logger.warning(
+            "wttr.in weather fallback failed: {}: {}", type(exc).__name__, exc
+        )
+        return None
 
 
-def extract_city_from_user_profile(user_profile: str) -> str:
-    """Conservatively extract a current city from USER.md-like text."""
+def _uv_clause(indexes: list[dict[str, Any]]) -> tuple[str, float | None]:
+    """从生活指数列表中提取紫外线强度描述与峰值数值。
 
-    for raw_line in str(user_profile or "").splitlines():
-        line = raw_line.strip().lstrip("-*•").strip()
-        if not line:
+    入参说明:
+        indexes: 天气接口返回的生活指数条目列表。
+
+    返回值:
+        紫外线中文短句与峰值浮点数的二元组。
+    """
+    for item in indexes:
+        if str(item.get("name") or "") != "紫外线指数":
             continue
-        for pattern in (
-            r"(?:当前|所在|常驻|居住|生活)?城市\s*[：:]\s*([一-龥]{2,12}市?)",
-            r"(?:所在地|所在地区|当前位置|常驻地|居住地)\s*[：:]\s*([一-龥]{2,12}市?)",
-            r"(?:今天|现在|目前|当前)(?:在|位于)\s*([一-龥]{2,12}市?)",
-        ):
-            match = re.search(pattern, line)
-            if not match:
-                continue
-            city = _clean_city(match.group(1))
-            if city:
-                return city
-    return ""
+        brief = str(item.get("brief") or "").strip()
+        m = re.search(r"(\d+(?:\.\d+)?)", brief)
+        uv_num = float(m.group(1)) if m else None
+        if uv_num is not None:
+            if uv_num >= 6.0:
+                return f"紫外线偏强（最高{uv_num:.1f}）", uv_num
+            if uv_num >= 3.0:
+                return f"紫外线中等（最高{uv_num:.1f}）", uv_num
+            return "紫外线偏弱", uv_num
+        if brief:
+            return f"紫外线{brief}", None
+    return "", None
 
 
-def build_weather_summary(result: dict[str, Any], *, focus: str, time_scope: str) -> str:
+def _forecast_natural_clause(item: dict[str, Any]) -> str:
+    """将单日天气预报对象组织为简短口语化的中文天气与温差短句。
+
+    入参说明:
+        item: 单日天气预报字典，含白天夜间天气与高低温。
+
+    返回值:
+        拼接后的自然中文短句。
+    """
+    day = str(item.get("text_day") or "").strip()
+    night = str(item.get("text_night") or "").strip()
+    weather = day if day == night or not night else f"{day}转{night}"
+    low = item.get("low")
+    high = item.get("high")
+    temp = f"{low}~{high}℃" if low is not None and high is not None else ""
+    parts = [p for p in (weather, temp) if p]
+    return "，".join(parts)
+
+
+def build_weather_summary(
+    result: dict[str, Any], *, focus: str, time_scope: str
+) -> str:
+    """将结构化天气数据组织为自然口语化的中文天气回复与护肤贴士。"""
     location = result.get("location") or result.get("address") or {}
     place = _place_name(location)
     now = _clean_weather_obj(result.get("now"))
@@ -305,22 +936,52 @@ def build_weather_summary(result: dict[str, Any], *, focus: str, time_scope: str
     indexes = _selected_indexes(result.get("indexes"))
     alerts = _clean_weather_list(result.get("alerts"), limit=3)
 
+    uv_text, uv_num = _uv_clause(indexes)
     parts: list[str] = []
-    if now and time_scope in {"today", "next_days"}:
-        parts.append(_now_summary(place, now))
-    if forecasts:
-        label = "未来几天" if time_scope == "next_days" else ("明天" if time_scope == "tomorrow" else "今天")
-        parts.append(f"{label}预报：" + "；".join(_forecast_summary(item) for item in forecasts))
-    index_line = _index_summary(indexes)
-    if index_line:
-        parts.append("指数：" + index_line)
+
+    if time_scope == "today":
+        if now:
+            parts.append(_now_summary(place, now))
+        today_fc = forecasts[0] if forecasts else None
+        today_clause = _forecast_natural_clause(today_fc) if today_fc else ""
+        if today_clause and uv_text:
+            parts.append(f"今天整体{today_clause}，{uv_text}。")
+        elif today_clause:
+            parts.append(f"今天整体{today_clause}。")
+        elif uv_text:
+            parts.append(f"今天{uv_text}。")
+    elif time_scope == "tomorrow":
+        tom_fc = forecasts[0] if forecasts else None
+        tom_clause = _forecast_natural_clause(tom_fc) if tom_fc else ""
+        if tom_clause and uv_text:
+            parts.append(f"{place}明天预计{tom_clause}，{uv_text}。")
+        elif tom_clause:
+            parts.append(f"{place}明天预计{tom_clause}。")
+        elif now:
+            parts.append(_now_summary(place, now))
+    else:
+        if now:
+            parts.append(_now_summary(place, now))
+        if forecasts:
+            parts.append(
+                "未来几天预报：" + "；".join(_forecast_summary(item) for item in forecasts)
+            )
+        elif uv_text:
+            parts.append(f"近期{uv_text}。")
+
     alert_line = _alert_summary(alerts)
     if alert_line:
-        parts.append("预警：" + alert_line)
+        parts.append(f"气象提醒：{alert_line}。")
 
-    tips = _tips(now=now, forecasts=forecasts, indexes=indexes, focus=focus)
+    tips = _tips(
+        now=now,
+        forecasts=forecasts,
+        indexes=indexes,
+        focus=focus,
+        uv_num=uv_num,
+    )
     if tips:
-        parts.append("建议：" + "；".join(tips[:4]))
+        parts.append("，".join(t.rstrip("。！") for t in tips[:3]) + "～")
     return "\n".join(part for part in parts if part)
 
 
@@ -334,7 +995,7 @@ def _build_search_request(location: str, *, time_scope: str) -> dict[str, Any]:
         "Query": f"{location}{suffix_by_scope[time_scope]}",
         "SearchType": "web",
         "Count": 10,
-        # NeedUrl=true would filter out structured Ruyi cards, including WeatherCard.
+        # 若开启 NeedUrl=true 会意外过滤掉包含 WeatherCard 在内的结构化如意卡片结果。
         "Filter": {"NeedContent": False},
     }
 
@@ -356,8 +1017,7 @@ def _find_weather_card(result: dict[str, Any]) -> dict[str, Any] | None:
         card = _weather_card_from_source(source)
         if card is not None:
             return card
-    # CardResults is the documented source. This fallback supports deployments
-    # that expose the same Ruyi card inline in WebResults.
+    # CardResults 为官方文档约定的结构化卡片来源；此兜底兼容将同一如意卡片内联在 WebResults 中的部署形态。
     for item in _dict_items(result.get("WebResults")):
         for source in (item, item.get("RuyiInfo")):
             if isinstance(source, dict):
@@ -421,7 +1081,9 @@ def _normalize_indexes(value: Any, uvi: Any) -> list[dict[str, Any]]:
         brief = str(item.get("IndexLevelDesc") or item.get("IndexDesc") or "").strip()
         if name and brief:
             indexes.append({"name": name, "brief": brief})
-    if _clean_value(uvi) is not None and not any(item.get("name") == "紫外线指数" for item in indexes):
+    if _clean_value(uvi) is not None and not any(
+        item.get("name") == "紫外线指数" for item in indexes
+    ):
         indexes.append({"name": "紫外线指数", "brief": str(uvi)})
     return indexes
 
@@ -454,7 +1116,12 @@ def _wind_level(value: Any) -> str:
 
 
 def _failure_payload(status: str, error: str, message_focus: str) -> dict[str, Any]:
-    return {"ok": False, "status": status, "error": error, "message_focus": message_focus}
+    return {
+        "ok": False,
+        "status": status,
+        "error": error,
+        "message_focus": message_focus,
+    }
 
 
 def _normalize_enum(value: str, allowed: set[str], default: str) -> str:
@@ -472,7 +1139,11 @@ def _clean_city(value: str) -> str:
 def _clean_weather_obj(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {}
-    return {str(k): cleaned for k, raw in value.items() if (cleaned := _clean_value(raw)) is not None}
+    return {
+        str(k): cleaned
+        for k, raw in value.items()
+        if (cleaned := _clean_value(raw)) is not None
+    }
 
 
 def _clean_weather_list(value: Any, *, limit: int) -> list[dict[str, Any]]:
@@ -495,19 +1166,22 @@ def _clean_value(value: Any) -> Any | None:
 def _selected_indexes(value: Any) -> list[dict[str, Any]]:
     indexes = _clean_weather_list(value, limit=12)
     wanted = {"紫外线指数", "穿衣指数", "运动指数", "雨伞指数"}
-    return [item for item in indexes if str(item.get("name") or "").strip() in wanted][:4]
+    return [item for item in indexes if str(item.get("name") or "").strip() in wanted][
+        :4
+    ]
 
 
 def _forecasts_for_scope(value: Any, *, time_scope: str) -> list[dict[str, Any]]:
     forecasts = _clean_weather_list(value, limit=7)
     if time_scope == "next_days":
-        return forecasts[:3]
+        return forecasts[:4]
     if time_scope == "tomorrow":
         return forecasts[1:2] if len(forecasts) > 1 else forecasts[:1]
     return forecasts[:1]
 
 
 def _place_name(location: Any) -> str:
+    """提取自然可读的中文城市/地区名称，过滤经纬度坐标字符串。"""
     if not isinstance(location, dict):
         return "当地"
     values = [
@@ -517,19 +1191,27 @@ def _place_name(location: Any) -> str:
     ]
     deduped: list[str] = []
     for value in values:
-        if value and value not in deduped:
-            deduped.append(value)
+        if not value or _parse_lat_lon(value) is not None:
+            continue
+        cleaned = _clean_city_label(value) or value
+        if cleaned and cleaned not in deduped:
+            deduped.append(cleaned)
     return "".join(deduped) or "当地"
 
 
 def _now_summary(place: str, now: dict[str, Any]) -> str:
-    bits = [f"{place}当前{now.get('text')}" if now.get("text") else f"{place}当前天气"]
+    """将当前实时天气字段排版为自然中文陈述。"""
+    text = str(now.get("text") or "").strip()
+    bits = [f"{place}现在{text}" if text else f"{place}现在天气"]
     if now.get("temp") is not None:
-        bits.append(f"{now.get('temp')}℃")
-    if now.get("feels_like") is not None:
-        bits.append(f"体感{now.get('feels_like')}℃")
-    if now.get("rh") is not None:
-        bits.append(f"湿度{now.get('rh')}%")
+        temp_part = f"气温{now.get('temp')}℃"
+        feels = now.get("feels_like")
+        if feels is not None and str(feels) != str(now.get("temp")):
+            temp_part += f"（体感{feels}℃）"
+        bits.append(temp_part)
+    rh_val = str(now.get("rh") or "").rstrip("%").strip()
+    if rh_val:
+        bits.append(f"湿度{rh_val}%")
     wind = "".join(str(now.get(k) or "") for k in ("wind_dir", "wind_class")).strip()
     if wind:
         bits.append(wind)
@@ -579,7 +1261,9 @@ def _tips(
     forecasts: list[dict[str, Any]],
     indexes: list[dict[str, Any]],
     focus: str,
+    uv_num: float | None = None,
 ) -> list[str]:
+    """根据降水、湿度与紫外线强弱生成口语化护肤与出行贴士。"""
     tips: list[str] = []
     weather_text = " ".join(
         str(value)
@@ -590,18 +1274,29 @@ def _tips(
         ]
         if value
     )
-    if focus in {"general", "outing"} and any(token in weather_text for token in ("雨", "雪", "雷")):
-        tips.append("出门记得带伞。")
+    if "雪" in weather_text:
+        tips.append("有降雪气温低，出门记得多穿点带好伞")
+    elif any(token in weather_text for token in ("雨", "雷")):
+        tips.append("可能会下雨，出门记得随手带把伞")
 
     if focus in {"outing", "skincare"}:
         rh = _to_int(now.get("rh"))
         if rh is not None and rh < 40:
-            tips.append("湿度偏低，护肤可以偏保湿一点。")
+            tips.append("空气比较干燥，护肤可以偏保湿滋润一点")
         elif rh is not None and rh >= 75:
-            tips.append("湿度偏高，白天别叠太厚重。")
-        uv = next((item for item in indexes if str(item.get("name") or "") == "紫外线指数"), None)
-        if uv:
-            tips.append("户外时间长就按紫外线情况补涂防晒。")
+            tips.append("空气偏湿润，白天护肤质地别叠太厚重")
+        effective_uv = uv_num
+        if effective_uv is None:
+            uv = next(
+                (item for item in indexes if str(item.get("name") or "") == "紫外线指数"),
+                None,
+            )
+            if uv is not None:
+                m = re.search(r"(\d+(?:\.\d+)?)", str(uv.get("brief") or ""))
+                if m:
+                    effective_uv = float(m.group(1))
+        if effective_uv is not None and effective_uv >= 3.0:
+            tips.append("户外待得久的话记得按需补涂防晒")
     return tips
 
 
@@ -609,6 +1304,9 @@ def _to_int(value: Any) -> int | None:
     try:
         if value in _MISSING_VALUES:
             return None
-        return int(value)
+        cleaned = str(value).strip().rstrip("%").strip()
+        if not cleaned:
+            return None
+        return int(float(cleaned))
     except (TypeError, ValueError):
         return None

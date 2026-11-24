@@ -1,4 +1,4 @@
-"""Read skin profile summaries through the external SkinProcessor HTTP API."""
+"""通过外部 SkinProcessor HTTP 接口读取用户皮肤档案与测肤维度摘要。"""
 
 from __future__ import annotations
 
@@ -8,20 +8,20 @@ from typing import Any
 
 from loguru import logger
 
+from Mojing.infra.json_utils import parse_json_safe
+from Mojing.services._pg_helpers import is_uuid, parse_json_dict, parse_json_list
 from Mojing.storage.database import Database
 from Mojing.storage.document_block_meta_repo import DocumentBlockMetaRepository
-
 
 _SKIN_BLOCK_DOCUMENT_ID = "USER.md"
 _SKIN_BLOCK_KEY = "Learned Skin Profile"
 
 
 class SkinProcessorProfileService:
-    """Compatibility boundary over SkinProcessor-owned HTTP APIs.
+    """对接 SkinProcessor 微服务 HTTP 接口的隔离边界适配层。
 
-    Full image-analysis results are owned by SkinProcessor. Agent asks the
-    SkinProcessor service for a specific task result and stores only USER.md
-    sync cursors in Agent metadata.
+    完整的图像测肤原始资产由 SkinProcessor 独立拥有与管理；Agent 仅凭精确任务 ID
+    按需向其拉取指定次测肤结果，并在自身元数据中仅保存 USER.md 同步游标。
     """
 
     def __init__(
@@ -43,7 +43,9 @@ class SkinProcessorProfileService:
     def register_local_profile(self, profile: dict[str, Any]) -> None:
         profile_id = str(profile.get("profile_id") or "").strip()
         tenant_key = str(profile.get("tenant_key") or "").strip()
-        task_id = str(profile.get("analysis_id") or profile.get("task_id") or "").strip()
+        task_id = str(
+            profile.get("analysis_id") or profile.get("task_id") or ""
+        ).strip()
         if profile_id and tenant_key:
             self._profile_tenants[profile_id] = tenant_key
         if profile_id:
@@ -58,8 +60,8 @@ class SkinProcessorProfileService:
         return bool(self._base_url)
 
     async def find_pending(self, tenant_key: str) -> dict[str, Any] | None:
-        # Precise SkinProcessor lookup requires task/session/message IDs. The
-        # Agent no longer scans the external service schema by tenant.
+        # SkinProcessor 精确查询强制依赖 task/session/message ID 关联，
+        # Agent 侧不再按 tenant 跨库全表扫描外部服务专属 Schema。
         del tenant_key
         return None
 
@@ -79,7 +81,11 @@ class SkinProcessorProfileService:
             session_id=session_id,
             message_id=message_id,
         )
-        if row is not None and last_profile_id and str(row.get("profile_id") or "") == last_profile_id:
+        if (
+            row is not None
+            and last_profile_id
+            and str(row.get("profile_id") or "") == last_profile_id
+        ):
             return None
         return row
 
@@ -89,7 +95,7 @@ class SkinProcessorProfileService:
         *,
         tenant_key: str,
     ) -> dict[str, Any] | None:
-        """Read the SkinProcessor-owned full service-content response for a task."""
+        """读取 SkinProcessor 针对指定任务产出的完整服务端结构化分析响应。"""
 
         payload = _task_payload(task)
         task_id = _task_text(task, "task_id")
@@ -99,7 +105,9 @@ class SkinProcessorProfileService:
             or _text(payload.get("session_id"))
             or _task_text(task, "session_key")
         )
-        message_id = _text(payload.get("message_id")) or _text(payload.get("job_id")) or task_id
+        message_id = (
+            _text(payload.get("message_id")) or _text(payload.get("job_id")) or task_id
+        )
         if not task_id or not user_id or not session_id or not message_id:
             return None
         res = await self._get_service_contents(
@@ -110,7 +118,9 @@ class SkinProcessorProfileService:
         )
         if res is not None:
             return res
-        local = self._local_profiles.get(task_id) or self._local_profiles.get(f"{user_id}:{task_id}")
+        local = self._local_profiles.get(task_id) or self._local_profiles.get(
+            f"{user_id}:{task_id}"
+        )
         if local is not None:
             return {
                 "service_task": {
@@ -134,7 +144,8 @@ class SkinProcessorProfileService:
                                 "skinAttribute": local.get("skin_attribute_json") or {},
                                 "overallState": local.get("overall_state") or "",
                                 "advantages": local.get("advantages_json") or [],
-                                "radarDimensions": local.get("radar_dimensions_json") or [],
+                                "radarDimensions": local.get("radar_dimensions_json")
+                                or [],
                             },
                             "tab2_signals": {
                                 "signals": local.get("signals_json") or [],
@@ -146,9 +157,7 @@ class SkinProcessorProfileService:
         return None
 
     async def get_latest(self, tenant_key: str) -> dict[str, Any] | None:
-        # No broad latest endpoint exists in SkinProcessor yet.
-        del tenant_key
-        return None
+        return await self._pg_fetch_profile(tenant_key=str(tenant_key or "").strip())
 
     async def has_profile_since(
         self,
@@ -193,21 +202,24 @@ class SkinProcessorProfileService:
             return self._local_profiles[str(business_ref_id)]
         if task_id and str(task_id) in self._local_profiles:
             return self._local_profiles[str(task_id)]
-        for p in reversed(list(self._local_profiles.values())):
-            if p.get("tenant_key") == tenant_key:
-                return p
-        return None
+        return await self._pg_fetch_profile(tenant_key=tenant_key, task_id=task_id)
 
     async def mark_synced(self, profile_id: int | str, *, sync_reason: str) -> None:
-        await self._update_profile_sync_status(profile_id, status="synced", sync_reason=sync_reason)
+        await self._update_profile_sync_status(
+            profile_id, status="synced", sync_reason=sync_reason
+        )
 
     async def mark_skipped(self, profile_id: int | str, *, sync_reason: str) -> None:
-        await self._update_profile_sync_status(profile_id, status="skipped", sync_reason=sync_reason)
+        await self._update_profile_sync_status(
+            profile_id, status="skipped", sync_reason=sync_reason
+        )
 
     async def mark_failed(self, profile_id: int | str, *, error: str) -> None:
         await self._update_profile_sync_status(profile_id, status="failed", error=error)
 
-    async def get_block_meta(self, tenant_key: str, block_name: str) -> dict[str, Any] | None:
+    async def get_block_meta(
+        self, tenant_key: str, block_name: str
+    ) -> dict[str, Any] | None:
         meta = await self._block_meta_repo.get_block_meta(
             tenant_key=tenant_key,
             document_name=_SKIN_BLOCK_DOCUMENT_ID,
@@ -252,11 +264,95 @@ class SkinProcessorProfileService:
         start: datetime,
         end: datetime,
     ) -> list[dict[str, Any]]:
-        # No range endpoint exists in SkinProcessor yet.
-        del tenant_key, start, end
-        return []
+        clean_uid = str(tenant_key or "").strip()
+        if not is_uuid(clean_uid):
+            return []
+        sql = """
+            SELECT analysis_id, user_id, task_id, session_id, message_id,
+                   overall_score, skin_type, summary, issues_json,
+                   radar_dimensions_json, image_url, is_partial_face, payload_json, created_at
+            FROM backend.skin_analyses
+            WHERE user_id = $1::uuid AND deleted = FALSE
+              AND created_at >= $2 AND created_at <= $3
+            ORDER BY created_at DESC
+            LIMIT 20
+        """
+        try:
+            async with self._db.acquire() as conn:
+                rows = await conn.fetch(sql, clean_uid, start, end)
+            return [item for item in (self._row_to_profile(r) for r in rows) if item]
+        except Exception as exc:
+            logger.warning("PG skin_analyses range lookup failed: {}", exc)
+            return []
 
-    async def backdate_profile(self, profile_id: int | str, *, created_at: datetime) -> None:
+    async def _pg_fetch_profile(
+        self,
+        *,
+        tenant_key: str,
+        task_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        clean_uid = str(tenant_key or "").strip()
+        if not is_uuid(clean_uid):
+            return None
+        clean_task = str(task_id or "").strip()
+        try:
+            async with self._db.acquire() as conn:
+                if clean_task:
+                    row = await conn.fetchrow(
+                        """
+                        SELECT analysis_id, user_id, task_id, session_id, message_id,
+                               overall_score, skin_type, summary, issues_json,
+                               radar_dimensions_json, image_url, is_partial_face, payload_json, created_at
+                        FROM backend.skin_analyses
+                        WHERE user_id = $1::uuid AND task_id = $2 AND deleted = FALSE
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        clean_uid,
+                        clean_task,
+                    )
+                else:
+                    row = await conn.fetchrow(
+                        """
+                        SELECT analysis_id, user_id, task_id, session_id, message_id,
+                               overall_score, skin_type, summary, issues_json,
+                               radar_dimensions_json, image_url, is_partial_face, payload_json, created_at
+                        FROM backend.skin_analyses
+                        WHERE user_id = $1::uuid AND deleted = FALSE
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        clean_uid,
+                    )
+            return self._row_to_profile(row)
+        except Exception as exc:
+            logger.warning("PG skin_analyses lookup failed: {}", exc)
+            return None
+
+    def _row_to_profile(self, row: Any) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        payload = parse_json_dict(row.get("payload_json"))
+        issues = parse_json_list(row.get("issues_json"))
+        radar = parse_json_list(row.get("radar_dimensions_json"))
+        return {
+            "profile_id": str(row.get("analysis_id") or ""),
+            "tenant_key": str(row.get("user_id") or ""),
+            "task_id": str(row.get("task_id") or ""),
+            "overall_score": int(row.get("overall_score") or 0),
+            "overall_state": str(row.get("summary") or ""),
+            "skin_attribute_json": {"skinType": str(row.get("skin_type") or "")},
+            "radar_dimensions_json": radar,
+            "signals_json": issues,
+            "image_url": str(row.get("image_url") or ""),
+            "is_partial_face": bool(row.get("is_partial_face")),
+            "payload_json": payload,
+            "created_at": row.get("created_at"),
+        }
+
+    async def backdate_profile(
+        self, profile_id: int | str, *, created_at: datetime
+    ) -> None:
         del profile_id, created_at
 
     async def _fetch_profile(
@@ -280,10 +376,9 @@ class SkinProcessorProfileService:
             message_id=message_id,
         )
         if payload is None:
-            local = (
-                self._local_profiles.get(f"{tenant_key}:{task_id}")
-                or self._local_profiles.get(task_id)
-            )
+            local = self._local_profiles.get(
+                f"{tenant_key}:{task_id}"
+            ) or self._local_profiles.get(task_id)
             if local is not None:
                 if "profile_id" in local:
                     self._profile_tenants[str(local["profile_id"])] = tenant_key
@@ -307,10 +402,12 @@ class SkinProcessorProfileService:
         try:
             import httpx
         except ImportError:
-            logger.warning("SkinProcessor service query skipped: httpx is not installed")
+            logger.warning(
+                "SkinProcessor service query skipped: httpx is not installed"
+            )
             return None
         try:
-            client_kwargs: dict[str, Any] = {"timeout": self._timeout_s}
+            client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
             if self._transport is not None:
                 client_kwargs["transport"] = self._transport
             async with httpx.AsyncClient(**client_kwargs) as client:
@@ -331,19 +428,26 @@ class SkinProcessorProfileService:
             logger.warning("SkinProcessor service query timed out: task_id={}", task_id)
             return None
         except httpx.HTTPError as exc:
-            logger.warning("SkinProcessor service query failed: task_id={} err={}", task_id, exc)
+            logger.warning(
+                "SkinProcessor service query failed: task_id={} err={}", task_id, exc
+            )
             return None
         except ValueError:
-            logger.warning("SkinProcessor service returned invalid JSON: task_id={}", task_id)
+            logger.warning(
+                "SkinProcessor service returned invalid JSON: task_id={}", task_id
+            )
             return None
         return data if isinstance(data, dict) else None
 
-    def _map_service_response(self, payload: dict[str, Any], *, tenant_key: str) -> dict[str, Any] | None:
+    def _map_service_response(
+        self, payload: dict[str, Any], *, tenant_key: str
+    ) -> dict[str, Any] | None:
         service_task = self.parse_json_field(payload.get("service_task")) or {}
         contents = self.parse_json_field(payload.get("service_contents")) or []
         row = next(
             (
-                item for item in contents
+                item
+                for item in contents
                 if isinstance(item, dict)
                 and str(item.get("content_type") or "") == "skin_analysis_result"
             ),
@@ -365,7 +469,9 @@ class SkinProcessorProfileService:
         )
         return mapped
 
-    def _map_service_content_row(self, row: dict[str, Any], *, tenant_key: str) -> dict[str, Any]:
+    def _map_service_content_row(
+        self, row: dict[str, Any], *, tenant_key: str
+    ) -> dict[str, Any]:
         input_params = self.parse_json_field(row.get("input_params")) or {}
         object_refs = (
             self.parse_json_field(row.get("formatted_object_refs"))
@@ -377,22 +483,36 @@ class SkinProcessorProfileService:
             or self.parse_json_field(row.get("content_json"))
             or []
         )
-        normalized_report = _find_object_ref_value(object_refs, "normalized_report") or _report_from_raw_payload(content_json)
-        tab1 = normalized_report.get("tab1_radar", {}) if isinstance(normalized_report, dict) else {}
-        tab2 = normalized_report.get("tab2_signals", {}) if isinstance(normalized_report, dict) else {}
+        normalized_report = _find_object_ref_value(
+            object_refs, "normalized_report"
+        ) or _report_from_raw_payload(content_json)
+        tab1 = (
+            normalized_report.get("tab1_radar", {})
+            if isinstance(normalized_report, dict)
+            else {}
+        )
+        tab2 = (
+            normalized_report.get("tab2_signals", {})
+            if isinstance(normalized_report, dict)
+            else {}
+        )
         image_url = (
             _find_object_ref_field(object_refs, "source_image", "url")
             or input_params.get("image")
             or input_params.get("image_url")
             or ""
         )
-        profile_id = str(row.get("profile_id") or row.get("id") or row.get("content_id") or "")
+        profile_id = str(
+            row.get("profile_id") or row.get("id") or row.get("content_id") or ""
+        )
         if not profile_id:
             profile_id = str(row.get("business_ref_id") or "")
         return {
             "profile_id": profile_id,
             "tenant_key": tenant_key,
-            "session_key": input_params.get("normalized_session_id") or input_params.get("session_id") or input_params.get("session_key"),
+            "session_key": input_params.get("normalized_session_id")
+            or input_params.get("session_id")
+            or input_params.get("session_key"),
             "message_id": input_params.get("message_id"),
             "image_url": image_url,
             "analysis_id": row.get("external_task_id") or input_params.get("task_id"),
@@ -443,24 +563,18 @@ class SkinProcessorProfileService:
             metadata=metadata,
         )
 
-    @staticmethod
-    def parse_json_field(raw: Any) -> Any:
-        """解析 JSON 字段，兼容驱动返回 dict/list 或字符串。"""
-        if raw is None:
-            return None
-        if isinstance(raw, (dict, list)):
-            return raw
-        try:
-            return json.loads(raw)
-        except (json.JSONDecodeError, TypeError):
-            return None
+    parse_json_field = staticmethod(parse_json_safe)
 
 
 def _find_object_ref_value(refs: Any, ref_type: str) -> dict[str, Any] | None:
     if not isinstance(refs, list):
         return None
     for item in refs:
-        if isinstance(item, dict) and item.get("type") == ref_type and isinstance(item.get("value"), dict):
+        if (
+            isinstance(item, dict)
+            and item.get("type") == ref_type
+            and isinstance(item.get("value"), dict)
+        ):
             return item["value"]
     return None
 
@@ -475,7 +589,7 @@ def _find_object_ref_field(refs: Any, ref_type: str, field: str) -> str:
 
 
 def _report_from_raw_payload(content_json: Any) -> dict[str, Any]:
-    """Best-effort fallback when normalized_report is absent."""
+    """当标准化报告字段(''normalized_report'')缺失时执行的尽力兜底解析提取器。"""
     if not isinstance(content_json, list) or not content_json:
         return {}
     raw = content_json[0]
@@ -489,7 +603,11 @@ def _report_from_raw_payload(content_json: Any) -> dict[str, Any]:
         "tab1_radar": {
             "skinAttribute": overview.get("skinAttribute", {}),
             "overallState": "",
-            "advantages": [item.get("label") for item in track.get("talentTags", []) if isinstance(item, dict)],
+            "advantages": [
+                item.get("label")
+                for item in track.get("talentTags", [])
+                if isinstance(item, dict)
+            ],
         },
         "tab2_signals": {"signals": decode.get("signals", [])},
         "tab3_focus": {"focusTags": secret.get("focusTags", [])},

@@ -1,16 +1,17 @@
-"""Reusable policies for tool-triggered runtime tasks."""
+"""工具触发型运行时异步任务的可复用准入与去重策略定义。"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from simpleclaw.tools.base import ToolResult
 from loguru import logger
+
 from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
 from Mojing.runtime.tool_runtime.results import tool_deduped
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.tools.base import ToolResult
 
 
 async def time_window_dedupe(
@@ -55,7 +56,11 @@ async def time_window_dedupe(
             created_at = None
     elapsed_min = 0
     if isinstance(created_at, datetime):
-        now = datetime.now(timezone.utc) if created_at.tzinfo is not None else datetime.now(timezone.utc).replace(tzinfo=None)
+        now = (
+            datetime.now(UTC)
+            if created_at.tzinfo is not None
+            else datetime.now(UTC).replace(tzinfo=None)
+        )
         elapsed_s = max(0.0, (now - created_at).total_seconds())
         if elapsed_s >= int(dedupe_window_s):
             task_id = str(latest.get("task_id") or "").strip()
@@ -67,7 +72,9 @@ async def time_window_dedupe(
                         summary="任务已超时",
                     )
                 except Exception as exc:
-                    logger.warning("time_window_dedupe auto-fail stale task failed: {}", exc)
+                    logger.warning(
+                        "time_window_dedupe auto-fail stale task failed: {}", exc
+                    )
             return None
         elapsed_min = max(1, int(elapsed_s // 60))
     remaining_min = max(0, int(estimated_total_min) - elapsed_min) if elapsed_min else 0

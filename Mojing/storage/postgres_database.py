@@ -1,7 +1,9 @@
-"""PostgreSQL connection pool for Mojing Agent storage."""
+"""Mojing Agent 存储层共用的 PostgreSQL 异步连接池管理器。"""
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +11,7 @@ import asyncpg
 
 
 class PostgresDatabase:
-    """Small asyncpg pool wrapper used by the PG migration path."""
+    """供 PostgreSQL Schema 迁移与业务仓储使用的轻量级 ''asyncpg'' 连接池包装类。"""
 
     dialect = "postgres"
 
@@ -17,15 +19,29 @@ class PostgresDatabase:
         self,
         *,
         dsn: str,
+        readonly_dsn: str | None = None,
         min_size: int = 1,
         max_size: int = 10,
         command_timeout: float = 30,
     ) -> None:
+        """初始化 PostgreSQL 连接池管理器，支持读写池与独立只读池双轨配置。
+
+    入参说明:
+        dsn: 主数据库连接串，用于读写事务与迁移。
+        readonly_dsn: 可选只读数据库账号连接串，配置后只读查询自动路由至独立只读池。
+        min_size: 连接池最小保持连接数。
+        max_size: 连接池最大连接数上限。
+        command_timeout: 单条语句执行超时秒数。
+
+    生产考量: 实例构建时完成必要成员的引用绑定与初始校验，避免运行时空指针异常。
+        """
         self._dsn = dsn
+        self._readonly_dsn = str(readonly_dsn or "").strip() or None
         self._min_size = min_size
         self._max_size = max_size
         self._command_timeout = command_timeout
         self._pool: asyncpg.Pool | None = None
+        self._readonly_pool: asyncpg.Pool | None = None
 
     async def connect(self) -> None:
         self._pool = await asyncpg.create_pool(
@@ -34,8 +50,18 @@ class PostgresDatabase:
             max_size=self._max_size,
             command_timeout=self._command_timeout,
         )
+        if self._readonly_dsn and self._readonly_dsn != self._dsn:
+            self._readonly_pool = await asyncpg.create_pool(
+                dsn=self._readonly_dsn,
+                min_size=self._min_size,
+                max_size=self._max_size,
+                command_timeout=self._command_timeout,
+            )
 
     async def close(self) -> None:
+        if self._readonly_pool is not None:
+            await self._readonly_pool.close()
+            self._readonly_pool = None
         if self._pool is not None:
             await self._pool.close()
             self._pool = None
@@ -44,6 +70,62 @@ class PostgresDatabase:
         if self._pool is None:
             raise RuntimeError("PostgresDatabase.connect() has not been called")
         return self._pool.acquire()
+
+    @asynccontextmanager
+    async def acquire_readonly(
+        self, tenant_key: str | None = None
+    ) -> AsyncIterator[asyncpg.Connection]:
+        """在 PostgreSQL 引擎级只读事务中借出连接，物理阻断任何写语句。
+
+    入参说明:
+        tenant_key: 可选当前受信租户标识，非空时同步写入事务局部参数 app.current_tenant。
+
+    返回值:
+        处于 BEGIN TRANSACTION READ ONLY 事务保护下的 asyncpg 连接对象。
+
+    安全保障: 即使单账号部署，PostgreSQL 内核也会对任何 INSERT/UPDATE/DELETE/DDL 直接报错拒绝。
+        """
+        pool = self._readonly_pool or self._pool
+        if pool is None:
+            raise RuntimeError("PostgresDatabase.connect() has not been called")
+        clean_tenant = str(tenant_key or "").strip()
+        async with pool.acquire() as conn:
+            async with conn.transaction(readonly=True):
+                if clean_tenant:
+                    await conn.execute(
+                        "SELECT set_config('app.current_tenant', $1, true)",
+                        clean_tenant,
+                    )
+                yield conn
+
+    @asynccontextmanager
+    async def acquire_for_tenant(
+        self, tenant_key: str, *, readonly: bool = False
+    ) -> AsyncIterator[asyncpg.Connection]:
+        """强制绑定租户事务局部上下文的连接借出入口，为空时直接报错拒放。
+
+    入参说明:
+        tenant_key: 必填的当前受信租户标识，严禁为空字符串。
+        readonly: 是否以引擎级只读事务打开连接，默认 False。
+
+    返回值:
+        已设置 app.current_tenant 事务参数的 asyncpg 连接对象。
+
+    安全保障: 供多租户仓储与 PostgreSQL 行级安全策略配合，杜绝漏传租户引发跨用户读写。
+        """
+        clean_tenant = str(tenant_key or "").strip()
+        if not clean_tenant:
+            raise ValueError("tenant_key 不能为空，禁止在无租户上下文下借出隔离连接")
+        pool = (self._readonly_pool or self._pool) if readonly else self._pool
+        if pool is None:
+            raise RuntimeError("PostgresDatabase.connect() has not been called")
+        async with pool.acquire() as conn:
+            async with conn.transaction(readonly=readonly):
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true)",
+                    clean_tenant,
+                )
+                yield conn
 
     async def execute(self, sql: str, *args: Any) -> str:
         async with self.acquire() as conn:
@@ -62,11 +144,12 @@ class PostgresDatabase:
             return await conn.fetchval(sql, *args)
 
 
-async def ensure_agent_schema(db: PostgresDatabase, *, sql_path: str | Path | None = None) -> None:
-    """Apply the Agent PG schema file and versioned migrations.
+async def ensure_agent_schema(
+    db: PostgresDatabase, *, sql_path: str | Path | None = None
+) -> None:
+    """幂等应用 Agent PostgreSQL 基础 Schema 文件与增量版本化迁移补丁。
 
-    The migrations table agent.schema_migrations tracks which versioned patches have
-    already been applied so migrations run idempotently and safely.
+    元数据表 ''agent.schema_migrations'' 用于追踪已应用的迁移版本号，保证多实例并发启动时的幂等安全。
     """
 
     await db.execute("CREATE SCHEMA IF NOT EXISTS agent")
@@ -88,7 +171,9 @@ async def ensure_agent_schema(db: PostgresDatabase, *, sql_path: str | Path | No
     if not v1_applied:
         path = Path(sql_path) if sql_path is not None else _default_schema_path()
         if not path.exists():
-            raise FileNotFoundError(f"Agent PG baseline schema file not found at {path}")
+            raise FileNotFoundError(
+                f"Agent PG baseline schema file not found at {path}"
+            )
         sql = path.read_text(encoding="utf-8")
         if hasattr(db, "acquire"):
             async with db.acquire() as conn:
@@ -110,13 +195,15 @@ async def ensure_agent_schema(db: PostgresDatabase, *, sql_path: str | Path | No
 
 
 async def _ensure_compat_migrations(db: PostgresDatabase) -> None:
-    """Versioned additive migrations for Agent schema and related tables."""
+    """面向 ''agent'' Schema 及相关拓展表结构的版本化只增不减(Additive)增量迁移清单。"""
 
     migrations: list[tuple[str, str, list[str]]] = [
         (
             "20261001_01",
             "agent_runtime_tasks_service_role",
-            ["ALTER TABLE IF EXISTS agent.agent_runtime_tasks ADD COLUMN IF NOT EXISTS service_role text"],
+            [
+                "ALTER TABLE IF EXISTS agent.agent_runtime_tasks ADD COLUMN IF NOT EXISTS service_role text"
+            ],
         ),
         (
             "20261001_02",
@@ -299,6 +386,56 @@ async def _ensure_compat_migrations(db: PostgresDatabase) -> None:
                     END IF;
                 END $$;
                 """
+            ],
+        ),
+        (
+            "20261122_07",
+            "agent_memory_v2_bitemporal_decay_embedding",
+            [
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'active'",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS valid_from timestamptz NOT NULL DEFAULT now()",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS valid_to timestamptz",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS superseded_by text",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS access_count integer NOT NULL DEFAULT 0",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS last_accessed_at timestamptz",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS importance smallint NOT NULL DEFAULT 3",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS embedding_json jsonb",
+                """
+                DO $$
+                BEGIN
+                    IF to_regclass('agent.agent_memory_entries') IS NOT NULL THEN
+                        CREATE INDEX IF NOT EXISTS idx_agent_memory_entries_active_state
+                        ON agent.agent_memory_entries (user_id, source, state, updated_at DESC)
+                        WHERE deleted = false;
+                    END IF;
+                END $$;
+                """,
+            ],
+        ),
+        (
+            "20261123_08",
+            "agent_memory_v3_pgvector_hnsw",
+            [
+                "CREATE EXTENSION IF NOT EXISTS vector",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries ADD COLUMN IF NOT EXISTS embedding vector(384)",
+                "ALTER TABLE IF EXISTS agent.agent_memory_entries DROP COLUMN IF EXISTS embedding_json",
+                """
+                DO $$
+                BEGIN
+                    IF to_regclass('agent.agent_memory_entries') IS NOT NULL THEN
+                        CREATE INDEX IF NOT EXISTS idx_agent_memory_entries_embedding_hnsw
+                        ON agent.agent_memory_entries
+                        USING hnsw (embedding vector_cosine_ops);
+                    END IF;
+                END $$;
+                """,
+            ],
+        ),
+        (
+            "20261123_09",
+            "drop_unused_llm_session_caches",
+            [
+                "DROP TABLE IF EXISTS agent.agent_llm_session_caches CASCADE",
             ],
         ),
     ]
