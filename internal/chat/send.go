@@ -37,6 +37,7 @@ type sendBody struct {
 	OptionID       string           `json:"option_id"`
 	IdempotencyKey string           `json:"idempotency_key"`
 	UserLocation   *userLocationReq `json:"user_location"`
+	clientIP       string
 }
 
 // userLocationReq 描述客户端可选上报的地理位置信息。
@@ -98,6 +99,7 @@ func (h *Handler) sendMessage(c *gin.Context) {
 	// 立即下发 SSE 连接确认注释，确保小程序端 TCP 首字节在毫秒级到达（< 50ms），不因下游检索/推理阻塞建连。
 	_ = write([]byte(": connected\n\n"))
 
+	body.clientIP = strings.TrimSpace(c.ClientIP())
 	if err := h.streamChatMessage(streamCtx, user.UserID, uri.SessionID, body, traceID, write); err != nil {
 		h.logger.WarnContext(streamCtx, "chat send stream failed", "session_id", uri.SessionID, "err", err)
 		_ = write([]byte(fmt.Sprintf("data: {\"type\":\"error\",\"node\":null,\"data\":{\"message\":%q}}\n\n", shortErr(err))))
@@ -188,6 +190,9 @@ func (h *Handler) streamChatMessage(
 	agentMetadata := map[string]any{
 		"analysis_id":  strings.TrimSpace(req.AnalysisID),
 		"message_type": messageType,
+	}
+	if clientIP := strings.TrimSpace(req.clientIP); clientIP != "" {
+		agentMetadata["client_ip"] = clientIP
 	}
 	if decisionMeta != nil {
 		agentMetadata["decision"] = decisionMeta
