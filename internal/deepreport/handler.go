@@ -20,7 +20,6 @@ import (
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/media"
-	"mojing-backend/internal/platform"
 	"mojing-backend/internal/upstream"
 )
 
@@ -279,7 +278,7 @@ func (h *Handler) regenerate(c *gin.Context) {
 			if err != nil {
 				return nil, err
 			}
-			return &regenerate{ReportID: cmp.Or(newReportID, d.ReportID), Status: "completed"}, nil
+			return &regenerate{ReportID: cmp.Or(newReportID, d.ReportID), Status: "queued"}, nil
 		}
 		if !h.research.Configured() {
 			return nil, httpx.NotFound(notFound)
@@ -297,42 +296,57 @@ func (h *Handler) regenerate(c *gin.Context) {
 		if err != nil {
 			return nil, err
 		}
-		return &regenerate{ReportID: cmp.Or(newReportID, reportID), Status: "completed"}, nil
+		return &regenerate{ReportID: cmp.Or(newReportID, reportID), Status: "queued"}, nil
 	})
 }
 
+const dailyReportCap = 2
+
 func (h *Handler) submitRegenerate(ctx context.Context, userID, _ string, report gjson.Result, focusTags []string) (string, error) {
-	if h.agent == nil {
-		return "", httpx.Business("MOJING_AGENT_BASE_URL_REQUIRED")
+	if h.research == nil || !h.research.Configured() {
+		return "", httpx.Business("DEEP_RESEARCH_UNAVAILABLE")
+	}
+	sourceImg := upstream.Text(report, "skinImageUrl", "skin_image_url")
+	if h.pool != nil {
+		var todayCount int
+		err := h.pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM backend.deep_reports
+			WHERE user_id = $1::uuid AND deleted = FALSE
+			  AND (created_at AT TIME ZONE 'Asia/Shanghai')::date
+			      = (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, userID).Scan(&todayCount)
+		if err != nil {
+			return "", httpx.Business("深度报告查询失败，请稍后再试")
+		}
+		if todayCount >= dailyReportCap {
+			return "", httpx.Business("今天的深度报告和一次重新生成都已经用过了，请打开已有报告。")
+		}
+		if sourceImg == "" {
+			_ = h.pool.QueryRow(ctx, `
+				SELECT image_url FROM backend.skin_analyses
+				WHERE user_id = $1::uuid AND deleted = FALSE AND image_url <> ''
+				ORDER BY created_at DESC LIMIT 1`, userID).Scan(&sourceImg)
+		}
+		if strings.TrimSpace(sourceImg) == "" {
+			return "", httpx.Business("请先拍一张清晰的正面自拍，再重新生成深度报告。")
+		}
 	}
 	topic := "综合肤质与屏障修护"
 	if len(focusTags) > 0 {
 		topic = "重点关注：" + strings.Join(focusTags, "、")
 	}
-	sourceImg := upstream.Text(report, "skinImageUrl", "skin_image_url")
-	reqCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-	r := h.agent.R().SetContext(reqCtx)
-	if tid := strings.TrimSpace(platform.TraceID(ctx)); tid != "" {
-		r.SetHeader("X-Trace-Id", tid)
-	}
-	resp, err := r.SetBody(map[string]any{
-		"user_id":          userID,
-		"topic":            topic,
-		"source_image_url": sourceImg,
-	}).Post("/internal/deep-report/regenerate")
+	doc, err := h.post(ctx, upstream.Request{
+		Path: "/api/deep-report/generate",
+		Body: map[string]any{
+			"user_id":    userID,
+			"topic":      topic,
+			"image_url":  sourceImg,
+			"focus_tags": focusTags,
+		},
+	})
 	if err != nil {
-		return "", httpx.Business("深度报告生成超时或失败，请稍后重试")
+		return "", err
 	}
-	body := gjson.ParseBytes(resp.Body())
-	if resp.IsError() {
-		msg := strings.TrimSpace(upstream.Text(body, "msg"))
-		if msg == "" {
-			msg = "深度报告生成失败，请稍后重试"
-		}
-		return "", httpx.Business(msg)
-	}
-	newID := strings.TrimSpace(upstream.Text(body, "reportId", "report_id"))
+	newID := strings.TrimSpace(upstream.Text(doc, "report_id", "reportId", "data.reportId", "data.report_id"))
 	if newID == "" {
 		return "", httpx.Business("深度报告生成失败，请稍后重试")
 	}

@@ -5,7 +5,6 @@ package skincarecabinet
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"io"
 	"log/slog"
 	"net/http"
@@ -451,7 +450,7 @@ func (h *Handler) research(c *gin.Context) {
 
 func (h *Handler) recognizeProduct(c *gin.Context) {
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.agentRecognize == nil && h.recognize == nil {
+		if h.recognize == nil {
 			return nil, httpx.Business("产品识别服务暂不可用")
 		}
 		file, header, err := c.Request.FormFile("file")
@@ -474,35 +473,6 @@ func (h *Handler) recognizeProduct(c *gin.Context) {
 		case "image/jpeg", "image/png", "image/webp":
 		default:
 			return nil, httpx.InvalidParameter("请选择 JPG、PNG 或 WebP 图片")
-		}
-		if h.agentRecognize != nil {
-			req := h.agentRecognize.R().SetContext(ctx)
-			if tid := strings.TrimSpace(platform.TraceID(ctx)); tid != "" {
-				req.SetHeader("X-Trace-Id", tid)
-			}
-			resp, err := req.
-				SetBody(map[string]any{
-					"user_id":      userID,
-					"image_base64": base64.StdEncoding.EncodeToString(raw),
-					"mime_type":    mime,
-				}).
-				Post("/internal/cabinet/recognize")
-			if err != nil {
-				return nil, httpx.Business("识别暂未完成，请重试或点击手动录入")
-			}
-			doc := gjson.ParseBytes(resp.Body())
-			if resp.IsError() {
-				msg := strings.TrimSpace(doc.Get("msg").String())
-				if msg == "" {
-					msg = "未能确认产品，请重新拍摄或点击手动录入"
-				}
-				return nil, httpx.InvalidParameter(msg)
-			}
-			p := productFromDoc(doc)
-			if p == nil || p.ID == "" || p.Brand == "" || p.ProductName == "" {
-				return nil, httpx.InvalidParameter("未能确认产品，请重新拍摄或点击手动录入")
-			}
-			return p, nil
 		}
 		name := path.Base(header.Filename)
 		if name == "." || name == "/" || name == "" {
