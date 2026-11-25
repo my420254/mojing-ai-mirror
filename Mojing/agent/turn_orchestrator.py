@@ -479,17 +479,139 @@ def _direct_async_task_reply(tool_name: str, outcome: Mapping[str, Any]) -> str:
 
 
 _WEATHER_STRIP_RE = re.compile(
-    r"(?:今天|今日|明天|明日|后天|未来|这几天|几天|这周|本周|下周|的|天气|气温|温度|紫外线|防晒|出行|湿度|如何|怎么样|怎样|好不好|冷不冷|热不热|吗|呢|啊|呀|？|\?|\s)+"
+    r"(?:今天|今日|明天|明日|后天|未来|这几天|几天|这周|本周|下周|周末|的|天气|气温|温度|紫外线|防晒|出行|湿度|预报|情况|如何|怎么样|怎样|好不好|冷不冷|热不热|吗|呢|啊|呀|哦|吧|？|\?|\s)+"
 )
-_WEATHER_DISQUALIFY_RE = re.compile(r"(护肤柜|化妆柜|深度报告|肌肤日记|拍照|自拍|提醒|日程|绑定|配网)")
+_WEATHER_DISQUALIFY_RE = re.compile(
+    r"(护肤柜|化妆柜|护肤品|化妆品|深度报告|肌肤日记|拍照|自拍|提醒|日程|绑定|配网|成分|精华|面霜|洁面)"
+)
+_LOCAL_SELF_LOC_WORDS = frozenset({"我所在地", "所在地", "我这边", "这边", "当地", "本地", "当前位置", "当前城市", "这里"})
+_NON_CITY_SHORT_REPLIES = frozenset(
+    {
+        "你好",
+        "您好",
+        "谢谢",
+        "感谢",
+        "好的",
+        "好呀",
+        "不用",
+        "不用了",
+        "算了",
+        "再见",
+        "拜拜",
+        "哈哈",
+        "嗯嗯",
+        "可以",
+        "行吧",
+        "没有",
+        "没了",
+        "稍后再说",
+        "补充细节",
+        "先按这个来",
+        "功能指南",
+        "做肌肤日记",
+        "深度报告",
+    }
+)
+_CABINET_LIST_DISQUALIFY_RE = re.compile(
+    r"(搭配|叠涂|叠加|先涂|后涂|顺序|早上|早间|晚上|晚间|冲突|打架|刺激|适合|怎么用|用法|成分|添加|加到|加入|录入|删除|删掉|移除|替换|换成)"
+)
+
+
+def _resolve_direct_cabinet_list_intent(message: str) -> bool:
+    """识别纯只读「护肤柜/化妆柜里有什么」清单查询（不含搭配/用法/增删改）。"""
+    clean = str(message or "").strip()
+    if not clean or len(clean) > 24:
+        return False
+    if _CABINET_LIST_DISQUALIFY_RE.search(clean):
+        return False
+    has_target = any(k in clean for k in ("护肤柜", "化妆柜", "护肤品", "化妆品", "柜子", "柜里"))
+    has_list_q = any(k in clean for k in ("有什么", "都有什么", "有哪些", "都有哪些", "有什么东西", "看看", "查一下", "查下", "清单", "列表"))
+    return has_target and has_list_q
+
+
+def _format_direct_cabinet_list_reply(outcome: Mapping[str, Any]) -> str:
+    if outcome.get("ok") is False or str(outcome.get("status") or "") == "query_failed":
+        return "护肤柜查询暂时失败了，请稍后再试一次哦。"
+    products = outcome.get("products")
+    if not isinstance(products, list) or not products:
+        return "你的护肤柜里目前还没有在用的产品哦～可以点击左下角「功能指南」或前往底部「护肤」页拍照录入。"
+    lines = ["你当前在用的护肤柜产品有这些："]
+    for item in products:
+        if not isinstance(item, Mapping):
+            continue
+        brand = str(item.get("brand") or "").strip()
+        name = str(item.get("product_name") or "").strip()
+        cat = str(item.get("category") or "").strip()
+        label = f"{brand} {name}".strip() if brand and brand not in name else (name or brand)
+        if not label:
+            continue
+        lines.append(f"• {label}（{cat}）" if cat else f"• {label}")
+    return "\n".join(lines)
 
 
 def _extract_weather_city(text: str) -> str:
     candidate = _WEATHER_STRIP_RE.sub("", str(text or "").strip())
-    candidate = re.sub(r"^(?:查询|查一下|查下|看看|看下|帮我查|请问|想知道)", "", candidate).strip()
-    if 1 <= len(candidate) <= 12 and not any(ch.isdigit() for ch in candidate):
+    candidate = re.sub(r"^(?:那|那么|请问|帮我查一下|帮我查下|帮我查|查询|查一下|查下|看看|看下|想知道|告诉我)", "", candidate).strip()
+    if candidate in _LOCAL_SELF_LOC_WORDS or candidate in _NON_CITY_SHORT_REPLIES:
+        return ""
+    if 2 <= len(candidate) <= 10 and re.fullmatch(r"[\u4e00-\u9fa5]+", candidate):
         return candidate
     return ""
+
+
+def _extract_recent_weather_context(
+    loop_messages: Sequence[Any],
+) -> tuple[bool, str, str]:
+    """从最近对话提取：(上一轮助手是否刚追问城市, 最近确认过的天气城市, 上一轮时间范围)。"""
+    msgs = list(loop_messages)[-8:]
+    asked_city = False
+    last_city = ""
+    pending_scope = "today"
+
+    for idx in range(len(msgs) - 1, -1, -1):
+        msg = msgs[idx]
+        content = str(getattr(msg, "content", "") or "").strip()
+        role = str(getattr(msg, "role", "") or getattr(msg, "type", "")).lower()
+        is_assistant = isinstance(msg, AssistantMessage) or role in {"assistant", "ai"}
+        if idx == len(msgs) - 1 and is_assistant:
+            if ("城市" in content or "地区" in content) and (
+                "天气" in content or "告诉" in content or "哪个" in content or "哪座" in content
+            ):
+                asked_city = True
+                # 回看紧邻的用户提问提取时间范围
+                if idx >= 1:
+                    prev_u = str(getattr(msgs[idx - 1], "content", "") or "")
+                    if "明天" in prev_u or "明日" in prev_u:
+                        pending_scope = "tomorrow"
+                    elif any(k in prev_u for k in ("后天", "未来", "几天", "这周")):
+                        pending_scope = "next_days"
+
+        tcs = getattr(msg, "tool_calls", None) or []
+        for tc in reversed(tcs):
+            if isinstance(tc, Mapping) and tc.get("name") == "query_weather":
+                args = tc.get("args") or tc.get("arguments") or {}
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except (TypeError, ValueError) as exc:
+                        logger.debug("weather tool_calls args json parse skipped: {}", exc)
+                        args = {}
+                loc = str((args or {}).get("location") or "").strip()
+                if loc and loc != "current" and not last_city:
+                    last_city = loc
+                    break
+
+        if not last_city and is_assistant and any(w in content for w in ("℃", "气温", "紫外线", "预报")):
+            m = re.match(r"^([\u4e00-\u9fa5]{2,8}?)(?:现在|当前|今天|今日|明天|明日|后天|未来|是)", content)
+            if m:
+                cand = _extract_weather_city(m.group(1))
+                if cand:
+                    last_city = cand
+
+        if last_city and not asked_city:
+            break
+
+    return asked_city, last_city, pending_scope
 
 
 def _resolve_direct_weather_intent(
@@ -498,40 +620,81 @@ def _resolve_direct_weather_intent(
     loop_messages: Sequence[Any] = (),
     authorized_location: dict[str, Any] | None = None,
 ) -> dict[str, str] | None:
-    """识别纯天气查询并解析城市/授权定位，直接调用 query_weather 后单次 mini_llm 输出。"""
+    """识别单轮及多轮追问天气意图（支持无城市秒回追问、城市补答、切换城市、切换明后天）。"""
     clean = str(message or "").strip()
     if not clean or len(clean) > 28:
         return None
-    if not any(k in clean for k in ("天气", "气温", "紫外线")):
-        return None
     if _WEATHER_DISQUALIFY_RE.search(clean):
         return None
-    time_scope = "today"
+
+    has_weather_kw = any(k in clean for k in ("天气", "气温", "紫外线"))
+    has_time_followup = any(k in clean for k in ("明天呢", "明日呢", "后天呢", "那明天", "那后天", "这周末呢"))
+    asked_city, recent_weather_city, pending_scope = _extract_recent_weather_context(loop_messages)
+
+    time_scope = pending_scope if (asked_city and not any(k in clean for k in ("今天", "今日", "明天", "明日", "后天", "未来", "几天"))) else "today"
     if "明天" in clean or "明日" in clean:
         time_scope = "tomorrow"
-    elif any(k in clean for k in ("后天", "未来", "几天", "这周", "本周")):
+    elif any(k in clean for k in ("后天", "未来", "几天", "这周", "本周", "周末")):
         time_scope = "next_days"
 
-    city = _extract_weather_city(clean)
-    if not city and isinstance(authorized_location, dict) and authorized_location:
-        city = "current"
-    if not city:
-        for msg in reversed(list(loop_messages)[-8:]):
-            content = str(getattr(msg, "content", "") or "").strip()
-            if not content:
-                continue
-            m = re.search(r"([\u4e00-\u9fa5]{2,8}?)(?:今天|今日|明天|明日)?(?:是|的|天气|气温)", content)
-            if m:
-                extracted = _extract_weather_city(m.group(1))
-                if extracted:
-                    city = extracted
-                    break
-            if 2 <= len(content) <= 6 and re.fullmatch(r"[\u4e00-\u9fa5]+", content):
-                city = content
-                break
-    if not city:
+    has_auth_loc = isinstance(authorized_location, dict) and bool(authorized_location)
+    explicit_self_loc = any(w in clean for w in _LOCAL_SELF_LOC_WORDS)
+
+    if has_weather_kw:
+        city = "current" if (explicit_self_loc and has_auth_loc) else _extract_weather_city(clean)
+        if not city and has_auth_loc:
+            city = "current"
+        if not city and recent_weather_city and not explicit_self_loc:
+            city = recent_weather_city
+        if not city:
+            return {"action": "ask_city", "time_scope": time_scope}
+        return {"location": city, "time_scope": time_scope}
+
+    # 多轮追问场景：上一轮刚问了城市或刚回答过天气
+    if asked_city or recent_weather_city:
+        if explicit_self_loc and has_auth_loc:
+            return {"location": "current", "time_scope": time_scope}
+        if has_time_followup:
+            city = _extract_weather_city(clean) or recent_weather_city or ("current" if has_auth_loc else "")
+            if city:
+                return {"location": city, "time_scope": time_scope}
+        # 纯城市补答或切换（如「沈阳」「北京」）
+        stripped = clean.rstrip("市省区县呢啊呀吧？?")
+        if (
+            stripped not in _NON_CITY_SHORT_REPLIES
+            and 2 <= len(stripped) <= 6
+            and re.fullmatch(r"[\u4e00-\u9fa5]+", stripped)
+            and not any(v in stripped for v in ("什么", "怎么", "为什么", "哪里", "多少", "可以", "需要"))
+        ):
+            return {"location": stripped, "time_scope": time_scope}
+
+    return None
+
+
+def _format_direct_weather_reply(
+    message: str, location_req: str, outcome: Mapping[str, Any]
+) -> str | None:
+    """将 query_weather 返回的真实结构化 user_visible_summary 直接整理为自然回复（0 LLM 延迟）。"""
+    summary = str(outcome.get("user_visible_summary") or "").strip()
+    if not summary:
         return None
-    return {"location": city, "time_scope": time_scope}
+    if "后天" in message and "未来几天预报：" in summary:
+        lines = [ln.strip() for ln in summary.splitlines() if ln.strip()]
+        fc_line = next((ln for ln in lines if ln.startswith("未来几天预报：")), "")
+        tip_line = lines[-1] if len(lines) >= 2 and not lines[-1].startswith("未来几天预报：") else ""
+        fc_items = [seg.strip() for seg in fc_line.removeprefix("未来几天预报：").split("；") if seg.strip()]
+        if len(fc_items) >= 3:
+            place = str(outcome.get("location_query") or location_req or "").strip()
+            if place == "current":
+                place = ""
+            parts = [p for p in fc_items[2].split(" ") if p]
+            if len(parts) >= 3:
+                day_str, desc_str, temp_str = parts[0], parts[1], parts[2]
+                base = f"{place}后天（{day_str}）预计{desc_str}，气温 {temp_str}。"
+            else:
+                base = f"{place}后天预计 {fc_items[2]}。"
+            return f"{base}{tip_line}" if tip_line else base
+    return " ".join(ln.strip() for ln in summary.splitlines() if ln.strip())
 
 
 def _pre_expose_domain_tools_for_turn(
@@ -664,11 +827,75 @@ async def _run_agent_loop(
             turn_ctx["mark_simple_done"](final_text)
             return
 
+        if (
+            reg is not None
+            and hasattr(reg, "execute")
+            and "list_skincare_cabinet" in set(getattr(reg, "tool_names", ()))
+            and _resolve_direct_cabinet_list_intent(message)
+        ):
+            t_start_ns = time.time_ns()
+            cab_args = {"scope": "in_cabinet", "limit": 20}
+            res = await reg.execute(
+                ToolCall(
+                    id=f"cab_{uuid.uuid4().hex[:12]}",
+                    name="list_skincare_cabinet",
+                    arguments=cab_args,
+                ),
+                interrupt_event=interrupt_event,
+                runtime_context={
+                    **context_metadata,
+                    "query": message,
+                    "user_query": message,
+                },
+            )
+            t_end_ns = time.time_ns()
+            t_content = str(getattr(res, "content", res))
+            tool_result_events.append(
+                {
+                    "tool_name": "list_skincare_cabinet",
+                    "arguments": cab_args,
+                    "result": t_content,
+                    "source": "direct_cabinet_list",
+                }
+            )
+            outcome = parse_tool_outcome("list_skincare_cabinet", t_content)
+            observe_tool(
+                "list_skincare_cabinet",
+                start_time_ns=t_start_ns,
+                end_time_ns=t_end_ns,
+                input_data=cab_args,
+                output_data=t_content[:1000],
+                metadata={"source": "direct_cabinet_list", "status": outcome.get("status")},
+                failure=(outcome.get("ok") is False or outcome.get("status") == "error"),
+            )
+            if callable(extract_card) and on_card is not None and queue is not None:
+                card_payload = extract_card(t_content)
+                if card_payload is not None:
+                    await queue.put(on_card(card_payload))
+            reply_text = _format_direct_cabinet_list_reply(outcome)
+            await on_lane_token(reply_text)
+            await flush_safety_gate()
+            loop.messages.append(UserMessage(content=build_user_content(message, media)))
+            loop.messages.append(AssistantMessage(content=reply_text))
+            final_text = "".join(reply_parts) or reply_text
+            turn_ctx["mark_simple_done"](final_text)
+            return
+
         weather_intent = _resolve_direct_weather_intent(
             message,
             loop_messages=getattr(loop, "messages", ()),
             authorized_location=turn_ctx.get("authorized_location"),
         )
+        if weather_intent is not None and weather_intent.get("action") == "ask_city":
+            ask_text = "请问你想查询哪个城市的天气呢？告诉我城市名我马上帮你查～"
+            await on_lane_token(ask_text)
+            await flush_safety_gate()
+            loop.messages.append(UserMessage(content=build_user_content(message, media)))
+            loop.messages.append(AssistantMessage(content=ask_text))
+            final_text = "".join(reply_parts) or ask_text
+            turn_ctx["mark_simple_done"](final_text)
+            return
+
         if (
             weather_intent is not None
             and reg is not None
@@ -714,6 +941,32 @@ async def _run_agent_loop(
                 metadata={"source": "direct_weather", "status": outcome.get("status")},
                 failure=(outcome.get("ok") is False or outcome.get("status") == "error"),
             )
+            if outcome.get("ok") is True:
+                direct_reply = _format_direct_weather_reply(
+                    message, weather_intent["location"], outcome
+                )
+                if direct_reply:
+                    await on_lane_token(direct_reply)
+                    await flush_safety_gate()
+                    loop.messages.append(
+                        UserMessage(content=build_user_content(message, media))
+                    )
+                    loop.messages.append(AssistantMessage(content=direct_reply))
+                    final_text = "".join(reply_parts) or direct_reply
+                    turn_ctx["mark_simple_done"](final_text)
+                    return
+            elif str(outcome.get("reason") or "") in {"location_not_found", "no_authorized_location"}:
+                not_found_reply = "暂时没查到这个地区的天气，麻烦确认一下具体的城市名称再告诉我哦～"
+                await on_lane_token(not_found_reply)
+                await flush_safety_gate()
+                loop.messages.append(
+                    UserMessage(content=build_user_content(message, media))
+                )
+                loop.messages.append(AssistantMessage(content=not_found_reply))
+                final_text = "".join(reply_parts) or not_found_reply
+                turn_ctx["mark_simple_done"](final_text)
+                return
+
             mini_llm = _resolve_mini_chat_model(
                 c,
                 fallback_chat_model=(
@@ -956,6 +1209,25 @@ async def _execute_self_hosted_main_turn(
     )
 
     if decision.lane == RouteLane.CHAT.value:
+        if (
+            not media
+            and _resolve_direct_weather_intent(
+                message,
+                loop_messages=getattr(loop, "messages", ()),
+                authorized_location=turn_ctx.get("authorized_location"),
+            )
+            is not None
+        ):
+            await _run_agent_loop(
+                message=message,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                turn_ctx=turn_ctx,
+                llm_override=_select_standard_lane_llm(
+                    message=message, loop=loop, container=c
+                ),
+            )
+            return
         await _run_chat_lane(message=message, turn_ctx=turn_ctx)
         return
 

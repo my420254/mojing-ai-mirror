@@ -109,6 +109,166 @@ def _build_qweather_jwt() -> tuple[str, str]:
     return api_host, token
 
 
+_QWEATHER_LOC_ID_CACHE: dict[str, tuple[str, str]] = {}
+
+
+async def _query_qweather_direct(
+    *,
+    location: str,
+    focus: str,
+    time_scope: str,
+    redis_client: Any = None,
+    cache_ttl_s: int = 1800,
+) -> dict[str, Any] | None:
+    """使用国内低延迟和风天气 API 并行查询实时与 7 日预报，并一次性预热今/明/未来三档 Redis 缓存。"""
+    try:
+        import httpx
+
+        api_host, token = _build_qweather_jwt()
+        if not (api_host and token):
+            return None
+        headers = {"Authorization": f"Bearer {token}"}
+        norm_loc = location.strip()
+        cached_loc = _QWEATHER_LOC_ID_CACHE.get(norm_loc)
+        async with httpx.AsyncClient(timeout=2.2, trust_env=False, headers=headers) as client:
+            if cached_loc is not None:
+                loc_id, display_name = cached_loc
+            else:
+                coords = _parse_lat_lon(norm_loc)
+                lookup_q = f"{coords[1]:.6f},{coords[0]:.6f}" if coords else norm_loc
+                geo_resp = await client.get(
+                    f"{api_host}/geo/v2/city/lookup",
+                    params={"location": lookup_q, "range": "cn", "number": "1", "lang": "zh"},
+                )
+                if geo_resp.status_code != 200:
+                    return None
+                geo_data = geo_resp.json() or {}
+                locs = geo_data.get("location") or []
+                if str(geo_data.get("code") or "") != "200" or not locs:
+                    return None
+                loc0 = locs[0] if isinstance(locs[0], dict) else {}
+                loc_id = str(loc0.get("id") or "").strip()
+                display_name = (
+                    _clean_city_label(loc0.get("name"))
+                    or _clean_city_label(loc0.get("adm2"))
+                    or norm_loc
+                )
+                if not loc_id:
+                    return None
+                _QWEATHER_LOC_ID_CACHE[norm_loc] = (loc_id, display_name)
+                if display_name:
+                    _QWEATHER_LOC_ID_CACHE[display_name] = (loc_id, display_name)
+
+            now_resp, daily_resp, idx_resp = await asyncio.gather(
+                client.get(f"{api_host}/v7/weather/now", params={"location": loc_id, "lang": "zh"}),
+                client.get(f"{api_host}/v7/weather/7d", params={"location": loc_id, "lang": "zh"}),
+                client.get(
+                    f"{api_host}/v7/indices/1d",
+                    params={"location": loc_id, "type": "5,3", "lang": "zh"},
+                ),
+                return_exceptions=True,
+            )
+        if isinstance(now_resp, Exception) or isinstance(daily_resp, Exception):
+            return None
+        now_json = now_resp.json() if now_resp.status_code == 200 else {}
+        daily_json = daily_resp.json() if daily_resp.status_code == 200 else {}
+        if str(now_json.get("code") or "") != "200" and str(daily_json.get("code") or "") != "200":
+            return None
+
+        qw_now = now_json.get("now") if isinstance(now_json.get("now"), dict) else {}
+        now_block: dict[str, Any] = {}
+        if qw_now.get("temp") is not None:
+            now_block["temp"] = str(qw_now["temp"])
+        if qw_now.get("feelsLike") is not None:
+            now_block["feels_like"] = str(qw_now["feelsLike"])
+        if qw_now.get("text"):
+            now_block["text"] = str(qw_now["text"])
+        if qw_now.get("humidity"):
+            now_block["rh"] = str(qw_now["humidity"])
+        if qw_now.get("windDir"):
+            now_block["wind_dir"] = str(qw_now["windDir"])
+        if qw_now.get("windScale"):
+            now_block["wind_class"] = f"{qw_now['windScale']}级"
+
+        forecast_items: list[dict[str, Any]] = []
+        uv_from_daily: float | None = None
+        for i, day in enumerate(daily_json.get("daily") or []):
+            if not isinstance(day, dict):
+                continue
+            if i == 0 and day.get("uvIndex") is not None:
+                try:
+                    uv_from_daily = float(day["uvIndex"])
+                except (TypeError, ValueError):
+                    uv_from_daily = None
+            forecast_items.append(
+                {
+                    "date": str(day.get("fxDate") or ""),
+                    "high": str(day.get("tempMax") or ""),
+                    "low": str(day.get("tempMin") or ""),
+                    "text_day": str(day.get("textDay") or ""),
+                    "text_night": str(day.get("textNight") or day.get("textDay") or ""),
+                }
+            )
+
+        indexes: list[dict[str, Any]] = []
+        if not isinstance(idx_resp, Exception) and idx_resp.status_code == 200:
+            for item in (idx_resp.json() or {}).get("daily") or []:
+                if isinstance(item, dict) and item.get("name"):
+                    indexes.append(
+                        {
+                            "name": str(item.get("name") or ""),
+                            "brief": str(item.get("category") or item.get("text") or ""),
+                        }
+                    )
+        if not any("紫外线" in str(it.get("name") or "") for it in indexes) and uv_from_daily is not None:
+            uv_label = "强" if uv_from_daily >= 6 else ("中等" if uv_from_daily >= 3 else "较弱")
+            indexes.insert(0, {"name": "紫外线指数", "brief": f"最高 {uv_from_daily:.0f}，{uv_label}"})
+
+        weather_card = {
+            "location": {"province": "", "city": display_name},
+            "now": now_block,
+            "forecasts": forecast_items,
+            "indexes": indexes,
+            "alerts": [],
+        }
+        if not any((now_block, forecast_items)):
+            return None
+
+        day_str = datetime.now().strftime("%Y-%m-%d")
+        loc_lower = norm_loc.lower()
+        built_by_scope: dict[str, dict[str, Any]] = {}
+        for sc in ("today", "tomorrow", "next_days"):
+            sc_summary = build_weather_summary(weather_card, focus=focus, time_scope=sc)
+            if sc_summary:
+                built_by_scope[sc] = {
+                    "ok": True,
+                    "action": "queried",
+                    "provider": "qweather",
+                    "location_query": display_name,
+                    "time_scope": sc,
+                    "user_visible_summary": sc_summary,
+                    "message_focus": "这是实时查询到的真实天气数据，请基于 user_visible_summary 简短自然回答。",
+                }
+
+        if redis_client is not None and built_by_scope:
+            for sc, sc_payload in built_by_scope.items():
+                try:
+                    raw_s = json.dumps(sc_payload, ensure_ascii=False)
+                    for lk in {loc_lower, display_name.lower()}:
+                        if not lk:
+                            continue
+                        ck = f"mojing:weather_data:v1:{day_str}:{sc}:{focus}:{lk}"
+                        await redis_client.set(ck, raw_s, ex=cache_ttl_s)
+                        await redis_client.set(f"{ck}:stale", raw_s, ex=max(cache_ttl_s, 86400))
+                except Exception as exc:
+                    logger.debug("QWeather multi-scope Redis store skipped: {}", exc)
+
+        return built_by_scope.get(time_scope)
+    except Exception as exc:
+        logger.debug("QWeather direct lookup skipped, falling back: {}", exc)
+        return None
+
+
 async def _reverse_geocode_city(
     lat: float, lon: float, *, redis_client: Any = None
 ) -> str:
@@ -355,6 +515,17 @@ class VolcengineWeatherSearchService:
                 "天气查询工具缺少 VOLCENGINE_SEARCH_API_KEY 配置。",
                 "天气查询还没配置好。请自然告诉用户这次暂时查不了实时天气。",
             )
+
+        if self._transport is None:
+            qw_res = await _query_qweather_direct(
+                location=location,
+                focus=focus,
+                time_scope=time_scope,
+                redis_client=self._redis,
+                cache_ttl_s=self._cache_ttl_s,
+            )
+            if qw_res is not None:
+                return qw_res
 
         payload = await self._request(
             _build_search_request(location, time_scope=time_scope)

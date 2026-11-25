@@ -329,12 +329,22 @@ async def _warmup_prefix_caches_bg(container) -> None:
                 MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
                 stage=stage,
             )
-            raw_tools = getattr(session_registry, "_tools", None) or getattr(
-                session_registry, "tools", None
-            )
-            if not isinstance(raw_tools, dict) and hasattr(session_registry, "catalog"):
-                raw_tools = getattr(session_registry.catalog, "_tools", {}) or {}
-            tools_list = list((raw_tools or {}).values())
+            if hasattr(session_registry, "tools") and hasattr(
+                session_registry, "visible_tool_names"
+            ):
+                vis_set = set(session_registry.visible_tool_names())
+                tools_list = [
+                    t
+                    for t in list(session_registry.tools or [])
+                    if getattr(t, "name", "") in vis_set
+                ]
+            else:
+                raw_tools = getattr(session_registry, "_tools", None) or {}
+                tools_list = (
+                    list(raw_tools.values())
+                    if isinstance(raw_tools, dict)
+                    else list(raw_tools or [])
+                )
             for tier_name, tier_llm in models_to_warm:
                 t0 = time.perf_counter()
                 bound_llm = tier_llm.bind_tools(tools_list) if tools_list else tier_llm

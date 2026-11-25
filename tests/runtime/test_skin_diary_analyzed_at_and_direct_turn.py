@@ -347,9 +347,132 @@ def test_direct_weather_fast_path_skips_tool_planning_llm_and_streams_single_rep
 
     assert len(weather_calls) == 1
     assert weather_calls[0]["location"] == "沈阳"
-    assert stream_calls == 1
     assert "沈阳" in done_texts[0]
     assert len(loop.messages) == 2
+
+
+def test_multi_turn_weather_and_no_false_city_and_cabinet_list_zero_llm() -> None:
+    import json
+
+    from Mojing.agent.turn_orchestrator import (
+        _resolve_direct_cabinet_list_intent,
+        _resolve_direct_weather_intent,
+        run_self_hosted_main_turn,
+    )
+    from Mojing.llm.messages import AssistantMessage, UserMessage
+    from Mojing.tools.base import Tool, ToolResult
+    from Mojing.tools.registry import ToolRegistry
+
+    # 1. Must NOT extract "你当前在用" from non-weather assistant message!
+    non_weather_history = [
+        UserMessage(content="我都有什么化妆品"),
+        AssistantMessage(content="你当前在用的化妆品（护肤类）有这些：安热沙防晒乳"),
+    ]
+    ask_intent = _resolve_direct_weather_intent(
+        "今天天气如何",
+        loop_messages=non_weather_history,
+        authorized_location=None,
+    )
+    assert ask_intent == {"action": "ask_city", "time_scope": "today"}
+
+    # 2. Multi-turn city reply ("沈阳") right after assistant asked for city
+    after_ask_history = [
+        *non_weather_history,
+        UserMessage(content="今天天气如何"),
+        AssistantMessage(content="请问你想查询哪个城市的天气呢？告诉我城市名我马上帮你查～"),
+    ]
+    city_followup = _resolve_direct_weather_intent("沈阳", loop_messages=after_ask_history)
+    assert city_followup == {"location": "沈阳", "time_scope": "today"}
+
+    # 3. Multi-turn city switch ("北京") and time switch ("后天呢", "沈阳后天呢") after weather reply
+    after_shenyang_history = [
+        *after_ask_history,
+        UserMessage(content="沈阳"),
+        AssistantMessage(content="沈阳当前多云，气温3℃。今天整体多云，-1~10℃，紫外线较弱。"),
+    ]
+    assert _resolve_direct_weather_intent("北京", loop_messages=after_shenyang_history) == {
+        "location": "北京",
+        "time_scope": "today",
+    }
+    assert _resolve_direct_weather_intent("后天呢", loop_messages=after_shenyang_history) == {
+        "location": "沈阳",
+        "time_scope": "next_days",
+    }
+    assert _resolve_direct_weather_intent("沈阳后天呢", loop_messages=after_shenyang_history) == {
+        "location": "沈阳",
+        "time_scope": "next_days",
+    }
+
+    # 4. Cabinet list intent matches pure inventory queries, NOT usage/matching questions
+    assert _resolve_direct_cabinet_list_intent("我都有什么化妆品") is True
+    assert _resolve_direct_cabinet_list_intent("我化妆柜有什么东西") is True
+    assert _resolve_direct_cabinet_list_intent("我护肤柜里的壬二酸和B5能一起叠涂吗") is False
+
+    # 5. Zero-LLM execution for both weather (with user_visible_summary) and cabinet list
+    class _ForbiddenLLM:
+        def astream(self, *_args: object, **_kwargs: object):
+            raise AssertionError("Zero LLM calls expected when structured tool summary is available")
+
+    class _FastCabinetTool(Tool):
+        name = "list_skincare_cabinet"
+        description = "dummy"
+        parameters = {"type": "object", "properties": {}}
+
+        async def execute(self, **_kwargs: object) -> ToolResult:
+            return ToolResult(
+                content=json.dumps(
+                    {
+                        "ok": True,
+                        "action": "succeeded",
+                        "status": "has_products",
+                        "count": 2,
+                        "products": [
+                            {"brand": "安热沙", "product_name": "水能户外清透防晒乳", "category": "防晒"},
+                            {"brand": "理肤泉", "product_name": "B5多效修复霜", "category": "面霜"},
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                ok=True,
+            )
+
+    reg = ToolRegistry()
+    reg.register(_FastCabinetTool())
+    tokens: list[str] = []
+    done_texts: list[str] = []
+
+    async def _on_tok(t: str) -> None:
+        tokens.append(t)
+
+    async def _noop() -> None:
+        return None
+
+    loop = SimpleNamespace(messages=[], tool_registry=reg, llm=_ForbiddenLLM(), context_builder=None)
+    container = SimpleNamespace(llm=_ForbiddenLLM(), lite_llm=_ForbiddenLLM(), mini_llm=_ForbiddenLLM())
+    turn_ctx = {
+        "container": container,
+        "loop": loop,
+        "media": [],
+        "on_lane_token": _on_tok,
+        "flush_safety_gate": _noop,
+        "reply_parts": tokens,
+        "tool_result_events": [],
+        "mark_simple_done": lambda txt: done_texts.append(txt),
+        "forced_lane": "standard",
+        "obs_meta": {},
+    }
+    asyncio.run(
+        run_self_hosted_main_turn(
+            message="我都有什么化妆品",
+            tenant_key="00000000-0000-0000-0000-000000000001",
+            session_key="main:s1",
+            turn_ctx=turn_ctx,
+        )
+    )
+    assert len(done_texts) == 1
+    assert "安热沙" in done_texts[0]
+    assert "理肤泉" in done_texts[0]
+
 
 
 

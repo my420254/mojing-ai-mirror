@@ -696,8 +696,19 @@ class VolcengineChatModel(LLMProvider):
         from Mojing.infra.llm_obs import observe_prefix_cache
 
         now = time.time()
+        shared_key = "::".join(
+            [
+                lane,
+                "__mojing_stable_prompt__",
+                "__shared__",
+                self.config.model,
+                prefix_hash,
+                tool_hash,
+                str(self.config.thinking),
+            ]
+        )
         async with self._prefix_lock:
-            entry = self._prefix_cache.get(cache_key)
+            entry = self._prefix_cache.get(cache_key) or self._prefix_cache.get(shared_key)
             if entry and entry.expire_at > now and entry.prefix_hash == prefix_hash:
                 observe_prefix_cache(lane, "hit_l1")
                 return entry
