@@ -57,8 +57,10 @@ class PersonalDocIngestWorker:
         max_file_bytes: int = MAX_FILE_BYTES,
         max_pages: int = MAX_PAGES,
         timeout_s: float = INGEST_TIMEOUT_S,
+        safety_ontology_repo: Any | None = None,
     ) -> None:
         self._store = store
+        self._safety_ontology_repo = safety_ontology_repo
         self._concurrency = max(1, int(concurrency))
         self._queue: asyncio.Queue[_IngestJob] = asyncio.Queue(
             maxsize=max(1, int(queue_maxsize))
@@ -118,7 +120,7 @@ class PersonalDocIngestWorker:
         file_path: str | Path,
         doc_name: str | None = None,
         source_type: str = "personal_doc",
-        cleanup_file: bool = False,
+        cleanup_file: bool = True,
     ) -> IngestJobStatus:
         path = Path(file_path)
         self.validate_file(path)
@@ -176,6 +178,28 @@ class PersonalDocIngestWorker:
                         ),
                         timeout=self._timeout_s,
                     )
+                    if self._safety_ontology_repo is not None:
+                        from Mojing.storage.safety_ontology_repo import (
+                            extract_positive_safety_records,
+                        )
+
+                        full_text = str(getattr(parsed, "markdown", "") or getattr(parsed, "text", "") or "") or "\n".join(
+                            str(
+                                getattr(c, "parent_content", "")
+                                or getattr(c, "child_content", "")
+                                or getattr(c, "text", "")
+                                or ""
+                            )
+                            for c in chunks
+                        )
+                        ont_records = extract_positive_safety_records(full_text)
+                        if ont_records:
+                            await self._safety_ontology_repo.upsert_records(
+                                job.tenant_key,
+                                ont_records,
+                                source_type=job.source_type,
+                                source_id=job.doc_id,
+                            )
                     ready = IngestJobStatus(
                         doc_id=job.doc_id,
                         tenant_key=job.tenant_key,
@@ -230,6 +254,12 @@ class PersonalDocIngestWorker:
         deleted = await self._store.delete_tenant_data(
             tenant_key=tenant_key, doc_id=doc_id
         )
+        if self._safety_ontology_repo is not None:
+            await self._safety_ontology_repo.delete_by_source(
+                tenant_key,
+                source_type="personal_doc",
+                source_id=doc_id,
+            )
         if file_path is not None and file_path.exists():
             try:
                 file_path.unlink()
