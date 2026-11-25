@@ -737,12 +737,21 @@ async def _run_main_turn_inner(
                     else 1
                 )
                 for gen in generations:
+                    from Mojing.infra.pii_redactor import (
+                        redact_for_observability,
+                        sanitize_observability_value,
+                    )
+
                     telemetry.trace_generation(
                         langfuse_trace,
                         name="llm",
                         model=str(gen.get("model") or ""),
-                        prompt=gen.get("prompt_summary") or {"user_message": message[:300]},
-                        completion=gen.get("completion_summary") or output[:500],
+                        prompt=sanitize_observability_value(gen.get("prompt_summary"))
+                        or {"user_message": redact_for_observability(message)},
+                        completion=sanitize_observability_value(
+                            gen.get("completion_summary")
+                        )
+                        or redact_for_observability(output),
                         usage={
                             "input_tokens": int(gen.get("input_tokens") or 0),
                             "output_tokens": int(gen.get("output_tokens") or 0),

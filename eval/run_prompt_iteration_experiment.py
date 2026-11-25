@@ -690,5 +690,26 @@ def run_experiment_suite() -> dict[str, Any]:
     return payload
 
 
+def compare_prompt_versions(
+    *,
+    v1_name: str,
+    v1_metrics: dict[str, float],
+    v2_name: str,
+    v2_metrics: dict[str, float],
+) -> dict[str, Any]:
+    """计算两版系统提示词在准确率、TTFT 与 Token 消耗上的离线对比涨跌表。"""
+    keys = sorted(set(v1_metrics) | set(v2_metrics))
+    deltas: dict[str, float] = {}
+    for k in keys:
+        deltas[k] = round(float(v2_metrics.get(k, 0.0)) - float(v1_metrics.get(k, 0.0)), 6)
+    return {
+        "v1_name": v1_name,
+        "v2_name": v2_name,
+        "v1_metrics": dict(v1_metrics),
+        "v2_metrics": dict(v2_metrics),
+        "deltas": deltas,
+    }
+
+
 if __name__ == "__main__":
     run_experiment_suite()

@@ -565,6 +565,11 @@ class MojingTelemetry:
         """在 Root Trace 下挂接 router/retriever/tool 子观测并保留真实起止时间戳。"""
         if not self._enabled or isinstance(trace, _NoopSpan):
             return
+        from Mojing.infra.pii_redactor import sanitize_observability_value
+
+        clean_input = sanitize_observability_value(input_data)
+        clean_output = sanitize_observability_value(output_data)
+        clean_meta = sanitize_observability_value(metadata or {})
         try:
             if hasattr(trace, "start_observation"):
                 with self._propagate_trace_attrs(
@@ -576,9 +581,9 @@ class MojingTelemetry:
                     span = trace.start_observation(
                         name=name,
                         as_type=as_type,
-                        input=input_data,
-                        output=output_data,
-                        metadata=metadata or {},
+                        input=clean_input,
+                        output=clean_output,
+                        metadata=clean_meta,
                         level=level,
                         status_message=status_message,
                     )
@@ -705,18 +710,29 @@ class MojingTelemetry:
         end_time_ns: int | None = None,
         failure: bool = False,
     ) -> None:
-        """记录工具执行。"""
+        """记录工具执行完整入参与返回（不截断，仅脱敏身份凭证与密钥）。"""
+        from Mojing.infra.pii_redactor import (
+            redact_for_observability,
+            sanitize_observability_value,
+        )
+
         meta: dict[str, Any] = {}
         if duration_ms is not None:
             meta["duration_ms"] = duration_ms
+        clean_args = sanitize_observability_value(arguments or {})
+        clean_result = (
+            sanitize_observability_value(result)
+            if isinstance(result, (dict, list))
+            else redact_for_observability(str(result))
+        )
         self.trace_child_span(
             trace,
             name=f"tool:{tool_name}",
             as_type="tool",
             start_time_ns=start_time_ns,
             end_time_ns=end_time_ns,
-            input_data=arguments or {},
-            output_data=str(result)[:1000],
+            input_data=clean_args,
+            output_data=clean_result,
             metadata=meta,
             level="ERROR" if failure else None,
         )

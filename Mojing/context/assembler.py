@@ -813,43 +813,53 @@ class ContextBuilder:
             if self._assembler.last_stats is not None:
                 obs_meta["context_budget"] = self._assembler.last_stats.as_metadata()
         try:
-            from Mojing.infra.llm_obs import record_turn_span
-            from Mojing.infra.pii_redactor import sanitize_outbound_text
+            import hashlib
 
-            section_previews: list[dict[str, Any]] = []
+            from Mojing.infra.llm_obs import record_turn_span
+            from Mojing.infra.pii_redactor import redact_for_observability
+
+            static_prompt_full = redact_for_observability("\n\n".join(stable_parts))
+            static_version = (
+                hashlib.sha256(static_prompt_full.encode("utf-8")).hexdigest()[:12]
+                if static_prompt_full
+                else ""
+            )
+            section_full: list[dict[str, Any]] = []
             for sec in dyn_items:
                 src = str(getattr(sec, "source", "dynamic") or "dynamic")
-                txt = sanitize_outbound_text(str(getattr(sec, "content", sec) or ""))
-                section_previews.append(
+                txt = redact_for_observability(str(getattr(sec, "content", sec) or ""))
+                section_full.append(
                     {
                         "source": src,
                         "chars": len(txt),
-                        "preview": txt[:360],
+                        "content": txt,
                     }
                 )
-            attention_previews = [
+            attention_full = [
                 {
                     "source": h.source,
                     "placement": h.placement,
-                    "preview": sanitize_outbound_text(h.content)[:240],
+                    "content": redact_for_observability(h.content),
                 }
                 for h in hints
             ]
             record_turn_span(
-                name="context_assemble",
+                name="context_assembly",
                 as_type="chain",
                 start_time_ns=t_build_start_ns,
                 end_time_ns=time.time_ns(),
                 duration_ms=build_ms,
                 input_data={
-                    "query": sanitize_outbound_text(q)[:200],
+                    "query": redact_for_observability(q),
                     "history_messages": len(history),
                     "active_skills": list(self._active_scene_skills.keys()),
                 },
                 output_data={
+                    "static_system_prompt": static_prompt_full,
+                    "static_prompt_version": static_version,
                     "stable_prefix_chars": sum(len(p) for p in stable_parts),
-                    "dynamic_sections": section_previews,
-                    "attention_hints": attention_previews,
+                    "dynamic_sections": section_full,
+                    "attention_hints": attention_full,
                 },
                 metadata={
                     "build_ms": build_ms,

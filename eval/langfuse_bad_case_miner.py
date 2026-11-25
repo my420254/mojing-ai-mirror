@@ -329,6 +329,32 @@ def mine_bad_cases(
     return mined
 
 
+def export_bad_cases_to_golden_format(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """将已挖掘或待复核的异常 Trace 导出为标准黄金回归用例结构（不修改冻结黄金集文件）。"""
+    from Mojing.infra.pii_redactor import redact_for_observability, sanitize_observability_value
+
+    exported: list[dict[str, Any]] = []
+    for item in records:
+        tid = str(item.get("trace_id") or "").strip()
+        if not tid:
+            continue
+        user_input = redact_for_observability(str(item.get("user_input") or item.get("input") or ""))
+        assistant_output = redact_for_observability(str(item.get("assistant_output") or item.get("output") or ""))
+        exported.append(
+            {
+                "case_id": f"prod_{tid}",
+                "source_trace_id": tid,
+                "severity": str(item.get("severity") or "P1_DEGRADED"),
+                "reasons": list(item.get("reasons") or []),
+                "user_input": user_input,
+                "baseline_assistant_output": assistant_output,
+                "context_summary": sanitize_observability_value(item.get("context_summary") or {}),
+                "tool_calls": list(item.get("tool_calls") or []),
+            }
+        )
+    return exported
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Mine Bad Cases from Langfuse into Annotation Queue & Regression Dataset")
     parser.add_argument("--hours", type=int, default=48, help="Lookback window in hours (default: 48)")
@@ -336,6 +362,7 @@ def main() -> None:
     parser.add_argument("--include-latency", action="store_true", help="Also include P2 pure TTFT SLA misses")
     parser.add_argument("--dry-run", action="store_true", help="Only print mined bad cases without mutating Langfuse")
     parser.add_argument("--out-json", type=str, default="", help="Optional path to save mined bad cases JSON")
+    parser.add_argument("--export-golden-json", type=str, default="", help="Optional path to export regression cases JSON")
     args = parser.parse_args()
 
     mined = mine_bad_cases(
@@ -346,6 +373,11 @@ def main() -> None:
     )
     if args.out_json:
         Path(args.out_json).write_text(json.dumps(mined, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.export_golden_json:
+        Path(args.export_golden_json).write_text(
+            json.dumps(export_bad_cases_to_golden_format(mined), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":

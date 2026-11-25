@@ -408,28 +408,73 @@ def _extract_message_preview(content: Any, limit: int = 300) -> str:
     return sanitize_outbound_text(str(content or ""))[:limit]
 
 
-def _summarize_messages_for_trace(messages: Sequence[Message]) -> dict[str, Any]:
-    """构造可观测性追踪用的脱敏结构化输入摘要，包含本轮动态上下文与本轮工具回执（不混淆历史旧工具结果）。"""
+def _summarize_messages_for_trace(
+    messages: Sequence[Message],
+    *,
+    visible_tools: Sequence[Any] | None = None,
+) -> dict[str, Any]:
+    """构造可观测性全景输入载荷：完整保留静态提示词（含版本 hash）、动态上下文、消息序列与本轮可见工具，仅脱敏身份凭证与密钥。"""
+    import hashlib
+
+    from Mojing.infra.pii_redactor import (
+        redact_for_observability,
+        sanitize_observability_value,
+    )
+
     last_user_idx = -1
     last_user = ""
     system_chars = 0
+    static_parts: list[str] = []
     dynamic_tail_parts: list[str] = []
+    serialized_messages: list[dict[str, Any]] = []
+
     for idx, msg in enumerate(messages):
+        role = type(msg).__name__.removesuffix("Message").lower()
         if isinstance(msg, SystemMessage):
             raw_sys = str(msg.content or "")
             system_chars += len(raw_sys)
             scope = str(
                 (getattr(msg, "additional_kwargs", None) or {}).get("cache_scope") or ""
             )
+            redacted_sys = redact_for_observability(raw_sys)
             if scope == "dynamic_tail" or (
                 not scope and len(raw_sys) < 6000 and idx > 0
             ):
-                dynamic_tail_parts.append(sanitize_outbound_text(raw_sys)[:600])
+                dynamic_tail_parts.append(redacted_sys)
+            else:
+                static_parts.append(redacted_sys)
+            serialized_messages.append({"role": "system", "scope": scope or "static", "content": redacted_sys})
         elif isinstance(msg, UserMessage):
             last_user_idx = idx
-            last_user = _extract_message_preview(msg.content, limit=300)
+            redacted_user = sanitize_observability_value(msg.content)
+            last_user = redacted_user if isinstance(redacted_user, str) else json.dumps(redacted_user, ensure_ascii=False)
+            serialized_messages.append({"role": "user", "content": redacted_user})
+        elif isinstance(msg, ToolResultMessage):
+            serialized_messages.append(
+                {
+                    "role": "tool",
+                    "name": str(getattr(msg, "name", "") or "tool"),
+                    "content": redact_for_observability(str(msg.content or "")),
+                }
+            )
+        else:
+            entry: dict[str, Any] = {
+                "role": role,
+                "content": sanitize_observability_value(msg.content),
+            }
+            tcs = getattr(msg, "tool_calls", None)
+            if tcs:
+                entry["tool_calls"] = sanitize_observability_value(
+                    [
+                        {
+                            "name": getattr(tc, "name", None) or (tc.get("name") if isinstance(tc, dict) else ""),
+                            "args": getattr(tc, "args", None) if not isinstance(tc, dict) else tc.get("args"),
+                        }
+                        for tc in tcs
+                    ]
+                )
+            serialized_messages.append(entry)
 
-    # 只提取最后一个 UserMessage 之后的 ToolResultMessage，避免把上一轮的旧工具结果误标到当前轮！
     current_turn_tool_results: list[dict[str, str]] = []
     if last_user_idx >= 0:
         for msg in messages[last_user_idx + 1 :]:
@@ -437,22 +482,39 @@ def _summarize_messages_for_trace(messages: Sequence[Message]) -> dict[str, Any]
                 current_turn_tool_results.append(
                     {
                         "tool": str(getattr(msg, "name", "") or "tool"),
-                        "preview": _extract_message_preview(msg.content, limit=360),
+                        "content": redact_for_observability(str(msg.content or "")),
                     }
                 )
 
-    tail_roles = [type(msg).__name__ for msg in messages[-6:]]
+    static_full = "\n---\n".join(static_parts)
+    static_version = (
+        hashlib.sha256(static_full.encode("utf-8")).hexdigest()[:12]
+        if static_full
+        else ""
+    )
+    tool_names: list[str] = []
+    for item in visible_tools or ():
+        if isinstance(item, dict):
+            fn = item.get("function") if isinstance(item.get("function"), dict) else {}
+            name = str(fn.get("name") or item.get("name") or "").strip()
+        else:
+            name = str(getattr(item, "name", "") or "").strip()
+        if name:
+            tool_names.append(name)
+
     summary: dict[str, Any] = {
         "message_count": len(messages),
         "system_prompt_chars": system_chars,
-        "tail_roles": tail_roles,
+        "static_system_prompt": static_full,
+        "static_prompt_version": static_version,
+        "dynamic_context": "\n---\n".join(dynamic_tail_parts),
+        "messages": serialized_messages,
+        "visible_tools": tool_names,
     }
     if last_user:
         summary["last_user_message"] = last_user
-    if dynamic_tail_parts:
-        summary["dynamic_context_preview"] = "\n---\n".join(dynamic_tail_parts)[:1500]
     if current_turn_tool_results:
-        summary["current_turn_tool_results"] = current_turn_tool_results[-3:]
+        summary["current_turn_tool_results"] = current_turn_tool_results
     return summary
 
 
@@ -914,19 +976,20 @@ class VolcengineChatModel(LLMProvider):
                         "total_tokens": inp + out,
                         "cached_tokens": cached,
                     }
+                    from Mojing.infra.pii_redactor import redact_for_observability
                     from Mojing.runtime.telemetry import emit_generation_observed
 
                     end_ns = time.time_ns()
-                    text_preview = "".join(out_text_parts).strip()[:500]
-                    if out_tool_names and text_preview:
+                    full_text = redact_for_observability("".join(out_text_parts).strip())
+                    if out_tool_names and full_text:
                         completion_summary: Any = {
-                            "text": text_preview,
+                            "text": full_text,
                             "tool_calls": out_tool_names,
                         }
                     elif out_tool_names:
                         completion_summary = {"tool_calls": out_tool_names}
                     else:
-                        completion_summary = text_preview
+                        completion_summary = full_text
 
                     emit_generation_observed(
                         ttft_seconds=(first_token_at - t_start)
@@ -942,7 +1005,9 @@ class VolcengineChatModel(LLMProvider):
                         duration_ms=round(
                             max(0.0, (end_ns - t_start_ns) / 1_000_000.0), 2
                         ),
-                        prompt_summary=_summarize_messages_for_trace(messages),
+                        prompt_summary=_summarize_messages_for_trace(
+                            messages, visible_tools=tools
+                        ),
                         completion_summary=completion_summary,
                     )
 

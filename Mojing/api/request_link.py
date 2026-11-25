@@ -188,7 +188,7 @@ def resolve_active_trace_id(explicit: str | None = None) -> str:
         link_tid = str(link.trace_id or "").strip()
         if link_tid:
             return link_tid
-    return make_trace_id()
+    return uuid.uuid4().hex
 
 
 def mask_identifier(value: str | None) -> str:
