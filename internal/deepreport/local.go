@@ -173,9 +173,10 @@ func (h *Handler) localDetail(ctx context.Context, userID, reportID string) (*de
 		page, _ = h.stable.RewriteValue(ctx, userID, page).(map[string]any)
 	}
 	ensureOverviewSignalImage(page, skinImg)
+	rawSummary := cmp.Or(upstreamText(report, "summary", "result_summary"), summary)
 	return &detail{
 		ReportID:     cmp.Or(upstreamText(report, "reportId", "report_id", "task_id"), reportID),
-		Summary:      cmp.Or(upstreamText(report, "summary", "result_summary"), summary),
+		Summary:      cleanLocalReportSummary(rawSummary, report, simpleFrom(report).SignalNames),
 		Content:      content,
 		ReadStatus:   readStatus,
 		CreateTime:   cmp.Or(upstreamText(report, "createTime", "created_at", "updated_at"), createdAt),
