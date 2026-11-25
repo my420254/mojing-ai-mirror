@@ -92,7 +92,8 @@ def filter_expired_user_memory(
     now: datetime | None = None,
     has_realtime_location: bool = False,
 ) -> str:
-    """过滤已过期的易变临时事实(''expires_at=...'')，并在存在实时 GPS 定位时屏蔽陈旧的历史城市记录。"""
+    """过滤已过期的易变临时事实(''expires_at=...'')与任何历史城市/经纬度记录（零位置记忆污染）。"""
+    del has_realtime_location
     if not user_md:
         return ""
     now_utc = (
@@ -107,7 +108,7 @@ def filter_expired_user_memory(
             continue
         if _RAW_GPS_COORD_PAT.search(line):
             continue
-        if has_realtime_location and _HISTORICAL_CITY_LINE_PAT.match(line):
+        if _HISTORICAL_CITY_LINE_PAT.match(line):
             continue
         kept.append(line)
     return "\n".join(kept).strip()

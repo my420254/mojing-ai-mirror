@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,6 +24,21 @@ from Mojing.memory.exact_records import is_exact_record_topic, merge_exact_fact
 from Mojing.storage.memory_repo import AgentMemory
 
 _DEFAULT_WARM_SUMMARY_MAX_TOKENS = 450
+_LOCATION_KEY_PAT = re.compile(
+    r"(?:所在城市|常住城市|当前城市|居住地|所在地|定位城市|user_location|location|city|latitude|longitude|经纬度)",
+    re.IGNORECASE,
+)
+_LOCATION_CONTENT_PAT = re.compile(
+    r"(?:所在城市|常住城市|定位城市|经纬度|\b-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_location_memory_entry(key: str, content: str) -> bool:
+    return bool(
+        _LOCATION_KEY_PAT.search(str(key or ""))
+        or _LOCATION_CONTENT_PAT.search(str(content or ""))
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +130,10 @@ class MemoryKeeper:
             return MemoryWriteOutcome(
                 status="rejected", key=clean_key, reason="empty_key_or_content"
             )
+        if _is_location_memory_entry(clean_key, clean_content):
+            return MemoryWriteOutcome(
+                status="rejected", key=clean_key, reason="location_memory_forbidden"
+            )
 
         meta = dict(metadata or {})
         meta.setdefault("writer", writer)
@@ -192,6 +212,10 @@ class MemoryKeeper:
         if not clean_key or not addition:
             return MemoryWriteOutcome(
                 status="rejected", key=clean_key, reason="empty_append_fact"
+            )
+        if _is_location_memory_entry(clean_key, addition):
+            return MemoryWriteOutcome(
+                status="rejected", key=clean_key, reason="location_memory_forbidden"
             )
         async with self._lock_for(self._tenant_key, self._source, clean_key):
             existing = await self._find_active_by_key(clean_key)
