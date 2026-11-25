@@ -94,3 +94,18 @@ func assertLocalFailure(t *testing.T, rec *httptest.ResponseRecorder, upstreamHi
 		t.Fatalf("code=%d, want -1 (INTERNAL_ERROR)", body.Code)
 	}
 }
+
+func TestResolveLocalDiaryAnalyzedAtUpgradesDateOnlyToCreatedAt(t *testing.T) {
+	if got := resolveLocalDiaryAnalyzedAt("2026-11-25", "2026-11-25 18:34:12"); got != "2026-11-25 18:34:12" {
+		t.Fatalf("got %q, want 2026-11-25 18:34:12", got)
+	}
+	if got := resolveLocalDiaryAnalyzedAt("", "2026-11-25 18:34:12"); got != "2026-11-25 18:34:12" {
+		t.Fatalf("got %q, want 2026-11-25 18:34:12", got)
+	}
+	if got := resolveLocalDiaryAnalyzedAt("2026-11-25 00:00:00", "2026-11-25 18:34:12"); got != "2026-11-25 18:34:12" {
+		t.Fatalf("got %q, want 2026-11-25 18:34:12", got)
+	}
+	if got := resolveLocalDiaryAnalyzedAt("2026-11-25 09:15:30", "2026-11-25 18:34:12"); got != "2026-11-25 09:15:30" {
+		t.Fatalf("got %q, want 2026-11-25 09:15:30", got)
+	}
+}

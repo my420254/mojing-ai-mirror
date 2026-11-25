@@ -3,6 +3,7 @@ package skindiary
 import (
 	"cmp"
 	"context"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -10,6 +11,19 @@ import (
 
 	"mojing-backend/internal/httpx"
 )
+
+func resolveLocalDiaryAnalyzedAt(rawAnalyzedAt, dbCreatedAtShanghai string) string {
+	raw := strings.TrimSpace(rawAnalyzedAt)
+	created := strings.TrimSpace(dbCreatedAtShanghai)
+	if raw == "" {
+		return created
+	}
+	// 历史或本地落盘的 payload_json 若只写了 YYYY-MM-DD（或 00:00:00），用真实入库北京时间补齐时分秒，避免前端显示 00:00
+	if created != "" && (len(raw) == 10 || strings.HasSuffix(raw, "00:00:00")) {
+		return created
+	}
+	return raw
+}
 
 // WithStore attaches a local PostgreSQL pool. Once attached, diary reads use
 // backend.skin_diaries only.
@@ -32,7 +46,7 @@ func (h *Handler) localList(ctx context.Context, userID string, limit, offset in
 		return &history{List: []*diary{}, Total: 0}, true, nil
 	}
 	rows, err := h.pool.Query(ctx, `
-		SELECT diary_id, payload_json::text
+		SELECT diary_id, payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
 		FROM backend.skin_diaries
 		WHERE user_id = $1::uuid AND deleted = false
 		ORDER BY created_at DESC
@@ -44,13 +58,14 @@ func (h *Handler) localList(ctx context.Context, userID string, limit, offset in
 
 	list := make([]*diary, 0, limit)
 	for rows.Next() {
-		var diaryID, payloadText string
-		if err := rows.Scan(&diaryID, &payloadText); err != nil {
+		var diaryID, payloadText, createdAtShanghai string
+		if err := rows.Scan(&diaryID, &payloadText, &createdAtShanghai); err != nil {
 			return nil, false, err
 		}
 		if d := fromRecord(gjson.Parse(payloadText)); d != nil {
 			d.ID = cmp.Or(d.ID, diaryID)
 			d.ContentID = cmp.Or(d.ContentID, diaryID)
+			d.AnalyzedAt = resolveLocalDiaryAnalyzedAt(d.AnalyzedAt, createdAtShanghai)
 			list = append(list, h.withStableImages(ctx, userID, d))
 		}
 	}
@@ -61,12 +76,12 @@ func (h *Handler) localDetail(ctx context.Context, userID, diaryID string) (*dia
 	if h.pool == nil {
 		return nil, false, nil
 	}
-	var payloadText string
+	var payloadText, createdAtShanghai string
 	err := h.pool.QueryRow(ctx, `
-		SELECT payload_json::text
+		SELECT payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
 		FROM backend.skin_diaries
 		WHERE user_id = $1::uuid AND deleted = false AND (diary_id = $2 OR task_id = $2)
-		ORDER BY created_at DESC LIMIT 1`, userID, diaryID).Scan(&payloadText)
+		ORDER BY created_at DESC LIMIT 1`, userID, diaryID).Scan(&payloadText, &createdAtShanghai)
 	if err == pgx.ErrNoRows {
 		return nil, false, nil
 	}
@@ -77,6 +92,7 @@ func (h *Handler) localDetail(ctx context.Context, userID, diaryID string) (*dia
 	if d == nil {
 		return nil, false, httpx.NotFound(contentNotFound)
 	}
+	d.AnalyzedAt = resolveLocalDiaryAnalyzedAt(d.AnalyzedAt, createdAtShanghai)
 	return h.withStableImages(ctx, userID, d), true, nil
 }
 
@@ -84,13 +100,13 @@ func (h *Handler) localByRequest(ctx context.Context, userID string, q byRequest
 	if h.pool == nil {
 		return nil, false, nil
 	}
-	var payloadText string
+	var payloadText, createdAtShanghai string
 	err := h.pool.QueryRow(ctx, `
-		SELECT payload_json::text
+		SELECT payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
 		FROM backend.skin_diaries
 		WHERE user_id = $1::uuid AND deleted = false
 		  AND (task_id = $2 OR (session_id = $3 AND message_id = $4))
-		ORDER BY created_at DESC LIMIT 1`, userID, q.TaskID, q.SessionID, q.MessageID).Scan(&payloadText)
+		ORDER BY created_at DESC LIMIT 1`, userID, q.TaskID, q.SessionID, q.MessageID).Scan(&payloadText, &createdAtShanghai)
 	if err == pgx.ErrNoRows {
 		return nil, false, nil
 	}
@@ -101,5 +117,6 @@ func (h *Handler) localByRequest(ctx context.Context, userID string, q byRequest
 	if d == nil {
 		return nil, false, httpx.NotFound(contentNotFound)
 	}
+	d.AnalyzedAt = resolveLocalDiaryAnalyzedAt(d.AnalyzedAt, createdAtShanghai)
 	return h.withStableImages(ctx, userID, d), true, nil
 }

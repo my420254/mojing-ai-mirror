@@ -147,3 +147,36 @@ func TestDetailPopulatesSkinImageURLAndOverviewSignal(t *testing.T) {
 		t.Fatalf("overview.signal=%#v", sig)
 	}
 }
+
+func TestNormalizeLocalSimpleReportCleansMarkdownSummaryAndShanghaiTime(t *testing.T) {
+	rawJSON := `{
+		"report_id": "rep-md-1",
+		"summary": "# 杨小镜个人护肤方案报告 ## 一、肤况总览 | 信号名称 | 分布区域 | 核心机制 | |:---|:---|:---| | 雀斑 | 鼻子、左面颊 | 遗传+紫外线协同 [^1][^2] |",
+		"created_at": "2026-11-25T09:57:58.684749Z",
+		"signal_names": ["雀斑", "PIH黑痘印", "摩擦暗沉"],
+		"overview_json": {
+			"introText": "魔镜已经记录下你的五维肌肤能量，整体状态稳稳在线。"
+		}
+	}`
+	s := normalizeLocalSimpleReport("rep-md-1", rawJSON, "2026-11-25 17:59:51")
+	if s.CreateTime != "2026-11-25 17:57:58" {
+		t.Fatalf("CreateTime=%q, want 2026-11-25 17:57:58", s.CreateTime)
+	}
+	for _, bad := range []string{"#", "|", ":---", "[^1]", "信号名称"} {
+		if contains := (len(s.Summary) > 0 && containsSubstr(s.Summary, bad)); contains {
+			t.Fatalf("Summary still contains markdown noise %q: %q", bad, s.Summary)
+		}
+	}
+	if !containsSubstr(s.Summary, "雀斑") {
+		t.Fatalf("Summary should mention key signal, got %q", s.Summary)
+	}
+}
+
+func containsSubstr(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}

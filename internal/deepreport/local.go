@@ -3,12 +3,96 @@ package deepreport
 import (
 	"cmp"
 	"context"
+	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tidwall/gjson"
 )
+
+var (
+	shanghaiZone       = time.FixedZone("Asia/Shanghai", 8*3600)
+	reSummaryHeading   = regexp.MustCompile(`#{1,6}\s*`)
+	reSummaryFootnote  = regexp.MustCompile(`\[\^\d+\]`)
+	reSummaryTableHead = regexp.MustCompile(`\|\s*信号名称\s*\|\s*分布区域\s*\|\s*核心机制\s*\|`)
+	reSummaryTableSep  = regexp.MustCompile(`\|[-:\s|]+\|`)
+	reSummarySpaces    = regexp.MustCompile(`\s+`)
+)
+
+func formatLocalReportCreateTime(rawCreateTime, dbCreatedAtShanghai string) string {
+	raw := strings.TrimSpace(rawCreateTime)
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05"} {
+		if layout == "2006-01-02 15:04:05" {
+			if t, err := time.ParseInLocation(layout, raw, shanghaiZone); err == nil {
+				return t.Format("2006-01-02 15:04:05")
+			}
+			continue
+		}
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t.In(shanghaiZone).Format("2006-01-02 15:04:05")
+		}
+	}
+	if strings.TrimSpace(dbCreatedAtShanghai) != "" {
+		return strings.TrimSpace(dbCreatedAtShanghai)
+	}
+	return raw
+}
+
+func cleanLocalReportSummary(rawSummary string, doc gjson.Result, sigNames []string) string {
+	raw := strings.TrimSpace(rawSummary)
+	hasMarkdownNoise := strings.Contains(raw, "#") || strings.Contains(raw, "|") || strings.Contains(raw, "[^")
+	if !hasMarkdownNoise && raw != "" {
+		return raw
+	}
+	intro := strings.TrimSpace(doc.Get("overview_json.introText").String())
+	if intro == "" {
+		intro = strings.TrimSpace(doc.Get("pageData.overview.introText").String())
+	}
+	filteredSigs := make([]string, 0, 3)
+	for _, name := range sigNames {
+		n := strings.TrimSpace(name)
+		if n == "" || n == "大美女" || n == "大帅哥" {
+			continue
+		}
+		filteredSigs = append(filteredSigs, n)
+		if len(filteredSigs) >= 3 {
+			break
+		}
+	}
+	if intro != "" {
+		if len(filteredSigs) > 0 {
+			return intro + " 重点关注：" + strings.Join(filteredSigs, "、")
+		}
+		return intro
+	}
+	cleaned := reSummaryFootnote.ReplaceAllString(raw, "")
+	cleaned = reSummaryTableHead.ReplaceAllString(cleaned, " ")
+	cleaned = reSummaryTableSep.ReplaceAllString(cleaned, " ")
+	cleaned = reSummaryHeading.ReplaceAllString(cleaned, "")
+	cleaned = strings.ReplaceAll(cleaned, "|", " ")
+	cleaned = strings.NewReplacer("**", "", "__", "", "`", "").Replace(cleaned)
+	cleaned = strings.TrimSpace(reSummarySpaces.ReplaceAllString(cleaned, " "))
+	if cleaned == "" {
+		return "已完成五维肤质评估、成因解析与分阶护理方案。"
+	}
+	if utf8.RuneCountInString(cleaned) > 80 {
+		runes := []rune(cleaned)
+		return string(runes[:80]) + "…"
+	}
+	return cleaned
+}
+
+func normalizeLocalSimpleReport(reportID, payloadText, dbCreatedAtShanghai string) *simple {
+	doc := gjson.Parse(payloadText)
+	s := simpleFrom(doc)
+	s.ReportID = cmp.Or(s.ReportID, reportID)
+	s.CreateTime = formatLocalReportCreateTime(s.CreateTime, dbCreatedAtShanghai)
+	s.Summary = cleanLocalReportSummary(s.Summary, doc, s.SignalNames)
+	return s
+}
 
 // WithStore attaches a local PostgreSQL pool. Once attached, report reads use
 // backend.deep_reports only.
@@ -31,7 +115,7 @@ func (h *Handler) localList(ctx context.Context, userID string, limit, offset in
 		return &listModel{Reports: []*simple{}, Limit: limit, Offset: offset, Total: 0}, true, nil
 	}
 	rows, err := h.pool.Query(ctx, `
-		SELECT report_id, payload_json::text
+		SELECT report_id, payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
 		FROM backend.deep_reports
 		WHERE user_id = $1::uuid AND deleted = false
 		ORDER BY created_at DESC
@@ -43,12 +127,11 @@ func (h *Handler) localList(ctx context.Context, userID string, limit, offset in
 
 	out := &listModel{Reports: make([]*simple, 0, limit), Limit: limit, Offset: offset, Total: total}
 	for rows.Next() {
-		var reportID, payloadText string
-		if err := rows.Scan(&reportID, &payloadText); err != nil {
+		var reportID, payloadText, createdAtShanghai string
+		if err := rows.Scan(&reportID, &payloadText, &createdAtShanghai); err != nil {
 			return nil, false, err
 		}
-		s := simpleFrom(gjson.Parse(payloadText))
-		s.ReportID = cmp.Or(s.ReportID, reportID)
+		s := normalizeLocalSimpleReport(reportID, payloadText, createdAtShanghai)
 		if h.stable != nil && s.SkinImageURL != "" {
 			urls := []string{s.SkinImageURL}
 			h.stable.Rewrite(ctx, userID, urls)
