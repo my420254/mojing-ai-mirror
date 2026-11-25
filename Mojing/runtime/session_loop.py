@@ -92,7 +92,7 @@ class MojingSessionLoop:
         llm: LLMProvider | Any,
         tool_registry: Any,
         *,
-        max_iterations: int = 10,
+        max_iterations: int = 7,
         context_builder: Any | None = None,
         tool_lifecycle: Any | None = None,
         messages: list[Message] | None = None,
@@ -495,6 +495,7 @@ class MojingSessionLoop:
                     prepared_calls.append((t_name, t_id, t_args, "dupe"))
                     continue
                 if tool_call_counts.get(t_name, 0) >= _MAX_CALLS_PER_TOOL_PER_TURN:
+                    all_dupes_this_iter = False
                     prepared_calls.append((t_name, t_id, t_args, "cap"))
                     continue
                 all_dupes_this_iter = False

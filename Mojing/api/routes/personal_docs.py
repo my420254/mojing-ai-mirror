@@ -46,7 +46,11 @@ def _get_store_and_worker(
         request.app.state, "ingest_worker", None
     )
     if worker is None:
-        worker = PersonalDocIngestWorker(store)
+        from Mojing.storage.safety_ontology_repo import SafetyOntologyRepo
+
+        worker = PersonalDocIngestWorker(
+            store, safety_ontology_repo=SafetyOntologyRepo(db)
+        )
         request.app.state.ingest_worker = worker
     return store, worker
 

@@ -92,13 +92,32 @@ class SkinDiaryServiceClient:
             return _failure("dependency_missing", "httpx is required")
 
         try:
+            from Mojing.infra.circuit_breaker import (
+                CircuitBreaker,
+                CircuitBreakerOpenException,
+            )
+
+            breaker = getattr(self, "_circuit_breaker", None)
+            if breaker is None:
+                breaker = CircuitBreaker(name="skin_diary")
+                self._circuit_breaker = breaker
+
             client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
             if self._transport is not None:
                 client_kwargs["transport"] = self._transport
-            async with httpx.AsyncClient(**client_kwargs) as client:
-                response = await client.get(f"{self._base_url}/service-contents/by-request", params=params)
-                response.raise_for_status()
-                payload = response.json()
+
+            async def _fetch() -> Any:
+                async with httpx.AsyncClient(**client_kwargs) as client:
+                    response = await client.get(
+                        f"{self._base_url}/service-contents/by-request", params=params
+                    )
+                    response.raise_for_status()
+                    return response.json()
+
+            payload = await breaker.call(_fetch)
+        except CircuitBreakerOpenException:
+            logger.warning("SkinDiary circuit open: task_id={}", clean_task_id)
+            return _failure("circuit_open", "SkinDiary service circuit breaker is open")
         except (httpx.TimeoutException, httpx.HTTPStatusError, httpx.RequestError, ValueError) as exc:
             if isinstance(exc, httpx.TimeoutException):
                 return _failure("timeout", "SkinDiary service query timed out")
@@ -122,7 +141,8 @@ class SkinDiaryServiceClient:
             LIMIT 1
         """
         try:
-            async with self._db.acquire() as conn:
+            acq = getattr(self._db, "acquire_readonly", None) or self._db.acquire
+            async with acq() as conn:
                 row = await conn.fetchrow(sql, task_id, user_id)
         except Exception as exc:
             logger.warning("PG skin_diaries lookup failed: {}", exc)

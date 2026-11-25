@@ -68,6 +68,7 @@ class DeepResearchTool(Tool):
     args_schema = DeepResearchArgs
 
     needs_followup = True
+    should_defer = True
     execution_mode = "durable"
     tool_category = "async_task"
     durable_action = "submitted"

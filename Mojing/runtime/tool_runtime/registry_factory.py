@@ -90,12 +90,17 @@ class MojingToolRegistryFactory:
         无状态基础工具跨请求直接复用；有状态上下文工具必须通过工厂函数现用现建，
         以确保每位租户的每轮请求拥有严格隔离的服务端上下文绑定。
         """
+        from Mojing.tools.catalog import ToolExposureState
+
         capabilities = capabilities or AgentCapabilities()
+        effective_exposure = (
+            exposure_state if exposure_state is not None else ToolExposureState()
+        )
         registry = ToolRegistry(
             runtime_services=runtime_services or self._base_registry.runtime_services,
             tool_lifecycle=tool_lifecycle,
             invocation_store=invocation_store or self._tool_invocation_store,
-            exposure_state=exposure_state,
+            exposure_state=effective_exposure,
             availability_state=availability_state,
             tool_cache=getattr(self._base_registry, "tool_cache", None),
         )

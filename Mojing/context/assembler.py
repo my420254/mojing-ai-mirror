@@ -149,6 +149,7 @@ class ContextBudgetPolicy:
     max_warm_sub_bucket_tokens: int = 900
     warm_sub_bucket_caps: dict[str, int] = field(
         default_factory=lambda: {
+            "safety_ontology": 500,
             "current_time": 120,
             "authorized_user_location": 240,
             "skincare_cabinet_warm": 500,
@@ -160,6 +161,7 @@ class ContextBudgetPolicy:
     )
     warm_priority_order: tuple[str, ...] = (
         "leak_canary",
+        "safety_ontology",
         "current_time",
         "authorized_user_location",
         "skincare_cabinet_warm",

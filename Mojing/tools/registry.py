@@ -253,10 +253,22 @@ class ToolRegistry:
            让大模型能看到错误提示,并进行自我修正(Self-Correction)。
         """
         eligible_names = self.eligible_tool_names()
-        # 校验工具是否在允许派发的白名单内
+        # 校验工具是否在允许派发的白名单内，且当前轮次已暴露
         tool = (
             self._catalog.get(call.name) if call.name in set(eligible_names) else None
         )
+        if (
+            tool is not None
+            and self._exposure_state is not None
+            and not self._exposure_state.is_visible(call.name, self._catalog)
+        ):
+            return ToolResult(
+                content=(
+                    f"Error: Tool '{call.name}' is deferred and not unlocked in this turn. "
+                    "Call load_skill first to unlock it."
+                ),
+                ok=False,
+            )
         is_safe = False
         if tool is not None:
             try:

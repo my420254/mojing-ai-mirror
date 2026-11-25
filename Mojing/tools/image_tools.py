@@ -112,6 +112,7 @@ class AnalyzeImageTool(Tool):
     args_schema = AnalyzeImageArgs
 
     needs_followup = True
+    should_defer = True
     execution_mode = "durable"
     durable_action = "submitted"
     tool_category = "async_task"

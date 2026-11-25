@@ -11,6 +11,7 @@ from loguru import logger
 from Mojing.infra.user_read_cache import (
     get_or_load_cabinet_scope,
     invalidate_cached_cabinet,
+    set_cached_cabinet_scope,
 )
 from Mojing.services._pg_helpers import is_uuid as _is_uuid
 from Mojing.services._pg_helpers import parse_json_dict, parse_json_list
@@ -335,6 +336,8 @@ class SkincareCabinetServiceClient:
                 "limit": str(fetch_limit),
             },
         )
+        if payload is None:
+            return []
         products = _dict(payload).get("products")
         if not isinstance(products, list) or not products:
             items = []
@@ -678,15 +681,34 @@ class SkincareCabinetServiceClient:
 
         url = f"{self._base_url}{path}"
         try:
+            from Mojing.infra.circuit_breaker import (
+                CircuitBreaker,
+                CircuitBreakerOpenException,
+            )
+
+            breaker = getattr(self, "_circuit_breaker", None)
+            if breaker is None:
+                breaker = CircuitBreaker(name="skincare_cabinet")
+                self._circuit_breaker = breaker
+
             client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
             if self._transport is not None:
                 client_kwargs["transport"] = self._transport
-            async with httpx.AsyncClient(**client_kwargs) as client:
-                response = await client.request(method, url, params=params, json=json)
-                if allow_not_found and response.status_code == 404:
-                    return None
-                response.raise_for_status()
-                payload = response.json()
+
+            async def _fetch() -> Any:
+                async with httpx.AsyncClient(**client_kwargs) as client:
+                    response = await client.request(method, url, params=params, json=json)
+                    if allow_not_found and response.status_code == 404:
+                        return None
+                    response.raise_for_status()
+                    return response.json()
+
+            payload = await breaker.call(_fetch)
+            if payload is None:
+                return None
+        except CircuitBreakerOpenException:
+            logger.warning("SkinVault circuit open: method={} path={}", method, path)
+            return None
         except httpx.TimeoutException:
             logger.warning("SkinVault service timeout: method={} path={}", method, path)
             return None

@@ -57,6 +57,7 @@ class GenerateSkinDiaryTool(Tool):
     args_schema = GenerateSkinDiaryArgs
 
     needs_followup = True
+    should_defer = True
     execution_mode = "durable"
     durable_action = "submitted"
     tool_category = "async_task"

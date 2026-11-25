@@ -140,68 +140,6 @@ async def recognize_cabinet_product(
         },
     )
 
-    product_id = f"prod_{uuid4().hex[:10]}"
-    brand = res.brand.strip()
-    product_name = res.product_name.strip()
-    spec = res.spec.strip()
-    category = res.category.strip() or "其他"
-    efficacy = [x.strip() for x in res.efficacy_tags if str(x).strip()][:5]
-    ingredients = [x.strip() for x in res.core_ingredients if str(x).strip()][:6]
-    risks = [
-        {"name": r.name.strip(), "desc": r.desc.strip()}
-        for r in res.risk_ingredients
-        if r.name.strip()
-    ]
-
-    container = getattr(request.app.state, "container", None)
-    db = getattr(container, "db", None) if container is not None else None
-    if db is not None:
-        try:
-            async with db.acquire() as conn:
-                await conn.execute(
-                    """
-                    INSERT INTO backend.skincare_cabinet_products (
-                        product_id, user_id, brand, product_name, spec, category,
-                        usage_status, usage_status_source, identity_status, in_cabinet,
-                        efficacy_tags_json, core_ingredients_json, payload_json
-                    )
-                    VALUES (
-                        $1, $2::uuid, $3, $4, $5, $6,
-                        'using', 'ai_inferred', 'candidate', FALSE,
-                        $7::jsonb, $8::jsonb, $9::jsonb
-                    )
-                    """,
-                    product_id,
-                    user_id,
-                    brand,
-                    product_name,
-                    spec,
-                    category,
-                    json.dumps(efficacy, ensure_ascii=False),
-                    json.dumps(ingredients, ensure_ascii=False),
-                    json.dumps({"risk_ingredients": risks}, ensure_ascii=False),
-                )
-        except Exception as exc:
-            logger.warning("cabinet recognize PG insert failed: {}", exc)
-            return JSONResponse(
-                status_code=500,
-                content={"ok": False, "msg": "保存识别结果失败，请重试"},
-            )
-
-    return JSONResponse(
-        status_code=200,
-        content=_serialize_cabinet_draft(
-            product_id=product_id,
-            brand=brand,
-            product_name=product_name,
-            spec=spec,
-            category=category,
-            efficacy=efficacy,
-            ingredients=ingredients,
-            risks=risks,
-        ),
-    )
-
 
 def _format_barcode_url(barcode: str) -> str:
     template = os.getenv("BARCODE_LOOKUP_API_URL", "").strip() or DEFAULT_BARCODE_LOOKUP_URL

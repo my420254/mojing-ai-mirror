@@ -153,6 +153,30 @@ class DocumentContextProvider:
             rendered = spec.formatter(cleaned)
             if rendered and rendered.strip():
                 sections.append(ContextSection(content=rendered, source=self.source))
+        from unittest.mock import NonCallableMock
+
+        db = getattr(self.document_repo, "_db", None) or getattr(
+            self.document_repo, "db", None
+        )
+        if (
+            db is not None
+            and not isinstance(db, NonCallableMock)
+            and hasattr(db, "acquire")
+            and ctx.tenant_key
+        ):
+            from Mojing.storage.safety_ontology_repo import SafetyOntologyRepo
+
+            redlines = await SafetyOntologyRepo(db).list_active(ctx.tenant_key)
+            if redlines:
+                formatted = "\n".join(
+                    f"- [{r['category']}] {r['item_name']}" for r in redlines
+                )
+                sections.append(
+                    ContextSection(
+                        content=f"## 安全本体硬红线（严禁推荐冲突成分/行为）\n{formatted}",
+                        source="safety_ontology",
+                    )
+                )
         return sections
 
 

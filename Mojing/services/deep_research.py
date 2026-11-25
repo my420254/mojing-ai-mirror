@@ -92,17 +92,36 @@ class DeepResearchServiceClient:
             return None
 
         try:
+            from Mojing.infra.circuit_breaker import (
+                CircuitBreaker,
+                CircuitBreakerOpenException,
+            )
+
+            breaker = getattr(self, "_circuit_breaker", None)
+            if breaker is None:
+                breaker = CircuitBreaker(name="deep_research")
+                self._circuit_breaker = breaker
+
             client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
             if self._transport is not None:
                 client_kwargs["transport"] = self._transport
-            async with httpx.AsyncClient(**client_kwargs) as client:
-                response = await client.get(
-                    f"{self._base_url}/api/deep-report/selected-content", params=params
-                )
-                if response.status_code == 404:
-                    return None
-                response.raise_for_status()
-                payload = response.json()
+
+            async def _fetch() -> dict[str, Any] | None:
+                async with httpx.AsyncClient(**client_kwargs) as client:
+                    response = await client.get(
+                        f"{self._base_url}/api/deep-report/selected-content", params=params
+                    )
+                    if response.status_code == 404:
+                        return None
+                    response.raise_for_status()
+                    return response.json()
+
+            payload = await breaker.call(_fetch)
+            if payload is None:
+                return None
+        except CircuitBreakerOpenException:
+            logger.warning("DeepResearch circuit open: task_id={}", clean_task_id)
+            return None
         except (
             httpx.TimeoutException,
             httpx.HTTPStatusError,
@@ -129,7 +148,8 @@ class DeepResearchServiceClient:
             LIMIT 1
         """
         try:
-            async with self._db.acquire() as conn:
+            acq = getattr(self._db, "acquire_readonly", None) or self._db.acquire
+            async with acq() as conn:
                 row = await conn.fetchrow(sql, task_id, user_id)
         except Exception as exc:
             logger.warning("PG deep_reports lookup failed: {}", exc)

@@ -168,7 +168,7 @@ async def _run_turn(
     budget_token = None
     if turn_budget is None:
         max_turn_tokens = max(
-            16384, int(os.getenv("MOJING_TURN_TOKEN_BUDGET", "131072"))
+            16384, int(os.getenv("MOJING_TURN_TOKEN_BUDGET", "24576"))
         )
         turn_budget = TurnTokenBudget(max_tokens=max_turn_tokens)
         budget_token = set_current_turn_budget(turn_budget)
@@ -552,12 +552,14 @@ async def _run_main_turn_inner(
         if user_corrected:
             observe_ab_tool_event(exp_name, var_name, "user_correction")
 
+    from Mojing.infra.pii_redactor import redact_for_observability
+
     telemetry = get_telemetry()
     langfuse_trace = telemetry.start_trace(
         trace_id=turn_trace_id,
         session_id=session_key,
         user_id=tenant_key,
-        input_text=message,
+        input_text=redact_for_observability(message),
         prompt_surface=capabilities.prompt_surface,
         metadata={"ab_variants": ab_variants},
     )
@@ -784,7 +786,7 @@ async def _run_main_turn_inner(
                     )
                 telemetry.finish_trace(
                     langfuse_trace,
-                    output_text=output,
+                    output_text=redact_for_observability(output) if isinstance(output, str) else output,
                     error=error,
                     metadata={
                         "outcome": outcome,

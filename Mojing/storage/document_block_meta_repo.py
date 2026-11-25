@@ -14,3 +14,6 @@ class DocumentBlockMetaRepository:
 
     async def upsert_block(self, **_kwargs: Any) -> None:
         return None
+
+    async def upsert_block_meta(self, **_kwargs: Any) -> None:
+        return None

@@ -1,24 +1,24 @@
 {
   "passed": 11,
   "total": 11,
-  "elapsed_s": 4.918,
+  "elapsed_s": 3.356,
   "results": [
     {
       "domain": "PostgreSQL",
       "name": "连接与 agent_sessions 查询",
       "passed": true,
-      "latency_ms": 5.85,
-      "detail": "db=Mojing agent_sessions=32",
+      "latency_ms": 5.56,
+      "detail": "db=Mojing agent_sessions=36",
       "metrics": {
         "database": "Mojing",
-        "session_rows": 32
+        "session_rows": 36
       }
     },
     {
       "domain": "Redis",
       "name": "PING + SET NX EX 分布式锁互斥",
       "passed": true,
-      "latency_ms": 9.68,
+      "latency_ms": 11.56,
       "detail": "pong=True, first_nx=True, second_nx=None",
       "metrics": {
         "first_nx": true,
@@ -29,7 +29,7 @@
       "domain": "Redis",
       "name": "日配额 fail-closed + 第8/9次临界拦截",
       "passed": true,
-      "latency_ms": 8.16,
+      "latency_ms": 9.67,
       "detail": "no_redis_allowed=False, 8_ok=True, 9th_allowed=False",
       "metrics": {
         "no_redis_reason": "skin_analysis_quota_redis_unconfigured",
@@ -40,7 +40,7 @@
       "domain": "三级缓存",
       "name": "ToolResultCache (Redis 读写)",
       "passed": true,
-      "latency_ms": 2.12,
+      "latency_ms": 1.97,
       "detail": "hit=True",
       "metrics": {
         "hit": true
@@ -50,7 +50,7 @@
       "domain": "三级缓存",
       "name": "TimeScopedSemanticCache",
       "passed": true,
-      "latency_ms": 478.75,
+      "latency_ms": 433.75,
       "detail": "mode=exact_scoped sim=1.0",
       "metrics": {
         "hit": true,
@@ -61,7 +61,7 @@
       "domain": "工具幂等与门禁",
       "name": "TurnDuplicateToolCallGate 第2次拦截 ok=False",
       "passed": true,
-      "latency_ms": 2.45,
+      "latency_ms": 2.09,
       "detail": "d1=True d2_allowed=False d2_ok=False",
       "metrics": {
         "d2_reason": "duplicate_tool_invocation_in_turn"
@@ -71,7 +71,7 @@
       "domain": "工具幂等与门禁",
       "name": "verify_turn_factuality + 出域 PII/URL 脱敏",
       "passed": true,
-      "latency_ms": 5.77,
+      "latency_ms": 6.27,
       "detail": "factuality_caught=True pii_masked=True priv_blocked=True",
       "metrics": {}
     },
@@ -79,7 +79,7 @@
       "domain": "三层记忆",
       "name": "ContextCompressor 4段锚点压缩",
       "passed": true,
-      "latency_ms": 0.88,
+      "latency_ms": 0.85,
       "detail": "changed=True dropped=10 tokens=258->43 mode=extractive_anchored",
       "metrics": {
         "summary_len": 108,
@@ -90,7 +90,7 @@
       "domain": "RAG 检索",
       "name": "SkinVaultRetriever 混合检索",
       "passed": true,
-      "latency_ms": 321.11,
+      "latency_ms": 375.51,
       "detail": "query='敏感肌屏障受损可以用烟酰胺吗' hits=3",
       "metrics": {
         "hits": 3

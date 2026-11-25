@@ -162,18 +162,26 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
         )
 
     if ctx.get("message_type") == "user_message" and ctx.get("authorized_location") is None:
-        from Mojing.services.ip_geo import resolve_ip_city_location
+        import re as _re
 
-        meta_ip = str((ctx.get("metadata") or {}).get("client_ip") or "").strip()
-        xff_ip = str(request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-        xri_ip = str(request.headers.get("X-Real-IP") or "").strip()
-        peer_ip = str(getattr(request.client, "host", "") or "").strip()
-        client_ip = meta_ip or xff_ip or xri_ip or peer_ip
-        if client_ip:
-            redis_client = getattr(c, "redis", None) if c is not None else None
-            ip_loc = await resolve_ip_city_location(client_ip, redis_client=redis_client)
-            if ip_loc is not None:
-                ctx["authorized_location"] = ip_loc
+        _msg_text = str(ctx.get("message") or "")
+        if _re.search(
+            r"天气|气温|温度|下雨|晴天|阴天|防晒|紫外线|uv|湿度|空气质量|穿衣|外出|出行",
+            _msg_text,
+            _re.IGNORECASE,
+        ):
+            from Mojing.services.ip_geo import resolve_ip_city_location
+
+            meta_ip = str((ctx.get("metadata") or {}).get("client_ip") or "").strip()
+            xff_ip = str(request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            xri_ip = str(request.headers.get("X-Real-IP") or "").strip()
+            peer_ip = str(getattr(request.client, "host", "") or "").strip()
+            client_ip = meta_ip or xff_ip or xri_ip or peer_ip
+            if client_ip:
+                redis_client = getattr(c, "redis_client", None) if c is not None else None
+                ip_loc = await resolve_ip_city_location(client_ip, redis_client=redis_client)
+                if ip_loc is not None:
+                    ctx["authorized_location"] = ip_loc
 
     ingress = _get_main_session_ingress(c)
     if ctx["message_type"] == "system_activation":

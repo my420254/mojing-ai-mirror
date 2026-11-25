@@ -136,6 +136,7 @@ class DeviceCommandTool(Tool):
     )
     args_schema = DeviceCommandArgs
     needs_followup = True
+    should_defer = True
     tool_category = "sync_write"
 
     def __init__(

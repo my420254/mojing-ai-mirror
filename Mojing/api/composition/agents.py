@@ -129,11 +129,15 @@ def build_agents(infra: InfrastructureBundle) -> AgentBundle:
             lambda _: ListSkincareCabinetTool(
                 cabinet_repo=infra.skincare_cabinet_service
             ),
-            lambda _: MutateSkincareCabinetTool(
-                cabinet_repo=infra.skincare_cabinet_service,
-                db=infra.db,
-                image_repo=infra.image_repo,
-                runtime_task_repo=infra.runtime_task_repo,
+            lambda _: _with_quota(
+                MutateSkincareCabinetTool(
+                    cabinet_repo=infra.skincare_cabinet_service,
+                    db=infra.db,
+                    image_repo=infra.image_repo,
+                    runtime_task_repo=infra.runtime_task_repo,
+                    runtime_services=getattr(infra, "runtime", None),
+                ),
+                infra,
             ),
             lambda _: QueryWeatherTool(
                 weather_service=infra.weather_service, mcp_hub=mcp_hub

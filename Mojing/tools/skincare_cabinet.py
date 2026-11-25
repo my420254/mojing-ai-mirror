@@ -1497,9 +1497,18 @@ class MutateSkincareCabinetArgs(BaseModel):
     product_id: str = Field(default="", description="已有产品 ID。")
     new_brand: str = Field(default="", description="替换后的新品牌。")
     new_product_name: str = Field(default="", description="替换后的新产品名。")
+    old_product_name: str = Field(default="", description="旧产品名称。")
+    spec: str = Field(default="", description="产品规格。")
+    category: str = Field(default="", description="产品品类。")
+    reason: str = Field(default="", description="删除或替换原因。")
     usage_status: str | None = Field(default=None, description="使用状态。")
     tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
     session_key: Annotated[str, InjectedToolArg] = Field(default="")
+    origin_session_key: Annotated[str, InjectedToolArg] = Field(default="")
+    prompt_surface: Annotated[str, InjectedToolArg] = Field(default="")
+    user_confirmed: Annotated[bool, InjectedToolArg] = Field(default=False)
+    media: Annotated[list[str], InjectedToolArg] = Field(default_factory=list)
+    side_effect_buffer: Annotated[Any, InjectedToolArg] = Field(default=None)
 
 
 class MutateSkincareCabinetTool(Tool):
@@ -1523,9 +1532,12 @@ class MutateSkincareCabinetTool(Tool):
         db: Any | None = None,
         image_repo: Any | None = None,
         runtime_task_repo: Any | None = None,
+        runtime_services: Any | None = None,
+        quota_service: Any | None = None,
     ) -> None:
         self._cabinet_repo = cabinet_repo
         self._db = db
+        self._runtime_services = runtime_services
         self._confirm_tool = ConfirmSkincareCabinetRecordTool(cabinet_repo=cabinet_repo)
         self._delete_tool = DeleteSkincareCabinetProductTool(
             cabinet_repo=cabinet_repo, db=db
@@ -1540,6 +1552,8 @@ class MutateSkincareCabinetTool(Tool):
             if image_repo is not None
             else None
         )
+        if self._research_tool is not None and quota_service is not None:
+            self._research_tool._quota_service = quota_service
 
     async def execute(
         self,
@@ -1550,9 +1564,18 @@ class MutateSkincareCabinetTool(Tool):
         product_id: str = "",
         new_brand: str = "",
         new_product_name: str = "",
+        old_product_name: str = "",
+        spec: str = "",
+        category: str = "",
+        reason: str = "",
         usage_status: str | None = None,
         tenant_key: str = "",
         session_key: str = "",
+        origin_session_key: str = "",
+        prompt_surface: str = "",
+        user_confirmed: bool = False,
+        media: list[str] | None = None,
+        side_effect_buffer: Any | None = None,
         **kwargs: Any,
     ) -> ToolResult:
         act = str(action or "").strip().lower()
@@ -1562,6 +1585,7 @@ class MutateSkincareCabinetTool(Tool):
                 usage_status=usage_status,
                 tenant_key=tenant_key,
                 session_key=session_key,
+                side_effect_buffer=side_effect_buffer,
                 **kwargs,
             )
         if act == "delete":
@@ -1569,17 +1593,30 @@ class MutateSkincareCabinetTool(Tool):
                 product_id=product_id,
                 brand=brand,
                 product_name=product_name,
+                reason=reason or "用户要求移出护肤柜",
                 tenant_key=tenant_key,
                 session_key=session_key,
+                origin_session_key=origin_session_key,
+                prompt_surface=prompt_surface,
+                user_confirmed=user_confirmed,
+                side_effect_buffer=side_effect_buffer,
                 **kwargs,
             )
         if act == "replace":
             return await self._replace_tool.execute(
                 old_product_id=product_id,
+                old_product_name=old_product_name,
                 new_brand=new_brand,
                 new_product_name=new_product_name,
+                spec=spec,
+                category=category or "护肤品",
+                reason=reason or "更换新护肤品",
                 tenant_key=tenant_key,
                 session_key=session_key,
+                origin_session_key=origin_session_key,
+                prompt_surface=prompt_surface,
+                user_confirmed=user_confirmed,
+                side_effect_buffer=side_effect_buffer,
                 **kwargs,
             )
         if act == "research_and_add":
@@ -1591,21 +1628,37 @@ class MutateSkincareCabinetTool(Tool):
                     ),
                     ok=False,
                 )
+            if self._runtime_services is None or not hasattr(
+                self._runtime_services, "submit_task"
+            ):
+                return ToolResult(
+                    content=json.dumps(
+                        {"ok": False, "error": "runtime_services_unavailable"},
+                        ensure_ascii=False,
+                    ),
+                    ok=False,
+                )
+            quota_svc = getattr(self, "_quota_service", None)
+            if quota_svc is not None and self._research_tool._quota_service is None:
+                self._research_tool._quota_service = quota_svc
             prepared = await self._research_tool.prepare_task(
                 brand=brand,
                 product_name=product_name,
                 usage_status=usage_status,
                 tenant_key=tenant_key,
                 session_key=session_key,
+                origin_session_key=origin_session_key,
+                media=media,
                 **kwargs,
             )
             if isinstance(prepared, ToolResult):
                 return prepared
+            await self._runtime_services.submit_task(prepared)
             return json_tool_result(
                 {
                     "ok": True,
-                    "action": "queued",
-                    "status": "accepted",
+                    "action": "submitted",
+                    "status": "submitted",
                     "task_id": prepared.task_id,
                     "message_focus": f"已提交【{brand} {product_name}】的成分调研任务。",
                 }

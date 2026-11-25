@@ -450,6 +450,8 @@ class ManageReminderArgs(BaseModel):
     job_id: str | None = Field(default=None, description="提醒 ID（action=delete 时必填）。")
     tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
     session_key: Annotated[str, InjectedToolArg] = Field(default="")
+    user_confirmed: Annotated[bool, InjectedToolArg] = Field(default=False)
+    prompt_surface: Annotated[str, InjectedToolArg] = Field(default="")
 
 
 class ManageReminderTool(Tool):
@@ -487,6 +489,8 @@ class ManageReminderTool(Tool):
         job_id: str | None = None,
         tenant_key: str = "",
         session_key: str = "",
+        user_confirmed: bool = False,
+        prompt_surface: str = "",
         **kwargs: Any,
     ) -> ToolResult:
         act = str(action or "").strip().lower()
@@ -497,10 +501,17 @@ class ManageReminderTool(Tool):
                 job_id=str(job_id or ""), tenant_key=tenant_key, **kwargs
             )
         if act == "create":
+            mode_map = {
+                "delay": "interval",
+                "interval": "interval",
+                "cron": "cron",
+                "once": "once",
+            }
+            mode = mode_map.get(str(schedule_type or "delay").strip().lower(), "interval")
             return await self._create_tool.execute(
                 task=str(task or ""),
-                schedule_type=schedule_type or "delay",
-                delay_seconds=delay_seconds,
+                mode=mode,
+                interval_s=delay_seconds,
                 cron_expr=cron_expr,
                 run_at=run_at,
                 tenant_key=tenant_key,

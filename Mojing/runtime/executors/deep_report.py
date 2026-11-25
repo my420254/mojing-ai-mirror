@@ -498,10 +498,11 @@ async def _persist_completed_deep_report(
     skin_img = str(
         detail_data.get("skin_image_url") or fallback_image_url or ""
     ).strip()
+    raw_score = detail_data.get("overall_score")
     try:
-        overall_score = int(detail_data.get("overall_score") or 82)
+        overall_score = int(raw_score) if raw_score is not None and str(raw_score).strip() != "" else None
     except (TypeError, ValueError):
-        overall_score = 82
+        overall_score = None
 
     payload = dict(detail_data)
     payload.setdefault("report_id", report_id)

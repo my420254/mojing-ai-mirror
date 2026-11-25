@@ -28,9 +28,7 @@ from Mojing.tools.base import Tool, ToolResult
 SKILL_UNLOCK_TOOLS: dict[str, tuple[str, ...]] = {
     "skincare_cabinet": ("mutate_skincare_cabinet", "analyze_image", "unload_skill"),
     "deep_report.offer": ("deep_research", "analyze_image", "unload_skill"),
-    "deep_report": ("deep_research", "analyze_image", "unload_skill"),
     "skin_diary.offer_refresh": ("generate_skin_diary", "analyze_image", "unload_skill"),
-    "skin_diary": ("generate_skin_diary", "analyze_image", "unload_skill"),
     "device_connection_help": ("device_command", "device_status", "unload_skill"),
     "reminder": ("manage_reminder", "unload_skill"),
     "memory": ("remember", "unload_skill"),
