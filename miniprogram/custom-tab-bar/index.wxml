@@ -20,17 +20,26 @@
   <view
     class="hub-tabs__item {{selected === 2 ? 'hub-tabs__item--on' : ''}}"
     bindtap="switchTab"
-    data-path="/pages/skincare-cabinet/index"
+    data-path="/pages/deep-report-tab/index"
     data-index="2"
+  >
+    <text class="hub-tabs__glyph">◈</text>
+    <text class="hub-tabs__label">报告</text>
+  </view>
+  <view
+    class="hub-tabs__item {{selected === 3 ? 'hub-tabs__item--on' : ''}}"
+    bindtap="switchTab"
+    data-path="/pages/skincare-cabinet/index"
+    data-index="3"
   >
     <text class="hub-tabs__glyph">▦</text>
     <text class="hub-tabs__label">护肤</text>
   </view>
   <view
-    class="hub-tabs__item {{selected === 3 ? 'hub-tabs__item--on' : ''}}"
+    class="hub-tabs__item {{selected === 4 ? 'hub-tabs__item--on' : ''}}"
     bindtap="switchTab"
     data-path="/pages/profile/index"
-    data-index="3"
+    data-index="4"
   >
     <text class="hub-tabs__glyph">○</text>
     <text class="hub-tabs__label">我的</text>

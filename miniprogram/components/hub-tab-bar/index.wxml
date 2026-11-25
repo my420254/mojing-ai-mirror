@@ -18,13 +18,21 @@
   <view
     class="hub-tabs__item {{selected === 2 ? 'hub-tabs__item--on' : ''}}"
     bindtap="onTap"
+    data-path="/pages/deep-report-tab/index"
+  >
+    <text class="hub-tabs__glyph">◈</text>
+    <text class="hub-tabs__label">报告</text>
+  </view>
+  <view
+    class="hub-tabs__item {{selected === 3 ? 'hub-tabs__item--on' : ''}}"
+    bindtap="onTap"
     data-path="/pages/skincare-cabinet/index"
   >
     <text class="hub-tabs__glyph">▦</text>
     <text class="hub-tabs__label">护肤</text>
   </view>
   <view
-    class="hub-tabs__item {{selected === 3 ? 'hub-tabs__item--on' : ''}}"
+    class="hub-tabs__item {{selected === 4 ? 'hub-tabs__item--on' : ''}}"
     bindtap="onTap"
     data-path="/pages/profile/index"
   >

@@ -7,6 +7,7 @@ import {
 
 const HUB_TAB_AGENT_PATH = '/pages/chat-detail/index'
 const HUB_TAB_SKIN_PATH = '/pages/skin-diary/index'
+const HUB_TAB_REPORT_PATH = '/pages/deep-report-tab/index'
 const HUB_TAB_CARE_PATH = '/pages/skincare-cabinet/index'
 const HUB_TAB_ME_PATH = '/pages/profile/index'
 
@@ -15,8 +16,9 @@ const HUB_TAB_CARE_LOGIN_TOAST = '登录后可使用护肤柜'
 export function hubTabSelectedForRoute(route: string): number {
   const r = route || ''
   if (r.startsWith('pages/skin-diary') || r.startsWith('/pages/skin-diary')) return 1
-  if (r.startsWith('pages/skincare-cabinet') || r.startsWith('/pages/skincare-cabinet')) return 2
-  if (r.startsWith('pages/profile') || r.startsWith('/pages/profile')) return 3
+  if (r.startsWith('pages/deep-report-tab') || r.startsWith('/pages/deep-report-tab')) return 2
+  if (r.startsWith('pages/skincare-cabinet') || r.startsWith('/pages/skincare-cabinet')) return 3
+  if (r.startsWith('pages/profile') || r.startsWith('/pages/profile')) return 4
   if (r.startsWith('pages/wiki') || r.startsWith('/pages/wiki')) return -1
   return 0
 }
@@ -44,6 +46,12 @@ export function switchHubTab(path: string, opt?: { stayOnAgent?: boolean }): boo
     rememberSkinDiaryReturnTabRoute(currentPage?.route || '')
     markSkinDiaryTabBarResetPending()
     setNextPageTrigger('tab_bar.skin_diary', 'page.skin_diary_home')
+    wx.switchTab({ url: target })
+    return true
+  }
+
+  if (target === HUB_TAB_REPORT_PATH) {
+    setNextPageTrigger('tab_bar.deep_report', 'page.deep_report_tab')
     wx.switchTab({ url: target })
     return true
   }

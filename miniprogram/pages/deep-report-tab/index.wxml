@@ -1,0 +1,47 @@
+<view class="report-tab">
+  <view class="report-tab__status" style="height: {{statusBarHeight}}px;"></view>
+
+  <view class="report-tab__header">
+    <text class="report-tab__title">深度报告</text>
+    <view wx:if="{{loggedIn}}" class="report-tab__history-btn" bindtap="handleOpenHistory">
+      <text class="report-tab__history-text">历史报告</text>
+    </view>
+  </view>
+
+  <view class="report-tab__body">
+    <view wx:if="{{!loggedIn}}" class="report-tab__card report-tab__card--empty">
+      <text class="report-tab__card-title">登录后查看深度肌肤报告</text>
+      <text class="report-tab__card-sub">包含五维肤质评估、成分配方解读与成长追踪趋势。</text>
+      <button class="report-tab__cta" bindtap="handleGoLogin">去登录</button>
+    </view>
+
+    <view wx:elif="{{loading}}" class="report-tab__card report-tab__card--empty">
+      <text class="report-tab__card-sub">正在同步深度报告状态…</text>
+    </view>
+
+    <block wx:else>
+      <view wx:if="{{activeTask}}" class="report-tab__card report-tab__card--progress" bindtap="handleOpenProgress">
+        <view class="report-tab__badge">生成中 · {{activeTask.progress}}%</view>
+        <text class="report-tab__card-title">{{activeTask.stageName}}</text>
+        <text class="report-tab__card-sub">点击查看实时生成阶段与进度详情</text>
+        <button class="report-tab__cta" catchtap="handleOpenProgress">查看实时进度</button>
+      </view>
+
+      <view wx:if="{{latestReport}}" class="report-tab__card report-tab__card--latest" bindtap="handleOpenLatestReport">
+        <view class="report-tab__badge report-tab__badge--ready">最新深度报告</view>
+        <text class="report-tab__card-title">{{latestReport.summary || '综合肤质深度分析报告'}}</text>
+        <text wx:if="{{latestReport.createTime}}" class="report-tab__card-sub">生成时间：{{latestReport.createTime}}</text>
+        <view class="report-tab__actions">
+          <button class="report-tab__cta" catchtap="handleOpenLatestReport">查看完整报告</button>
+          <button class="report-tab__ghost" catchtap="handleOpenHistory">历史列表</button>
+        </view>
+      </view>
+
+      <view wx:if="{{!activeTask && !latestReport}}" class="report-tab__card report-tab__card--empty">
+        <text class="report-tab__card-title">还没有深度报告</text>
+        <text class="report-tab__card-sub">回到魔镜精灵发送清晰正脸自拍并说“生成深度报告”，完成后即可在此随时查阅。</text>
+        <button class="report-tab__cta" bindtap="handleGoAgent">去和魔镜精灵生成</button>
+      </view>
+    </block>
+  </view>
+</view>

@@ -30,6 +30,7 @@
     "pages/skin-diary/detail/index",
     "pages/skin-diary/task/index",
     "pages/skin-diary/index",
+    "pages/deep-report-tab/index",
     "package-scan/pages/scan/index",
     "package-profile/pages/settings/index",
     "package-profile/pages/nickname-edit/index",
@@ -42,10 +43,10 @@
     "custom": true,
     "list": [
       { "pagePath": "pages/chat-detail/index", "text": "Agent" },
-      { "pagePath": "pages/skin-diary/index", "text": "肌肤日记" },
-      { "pagePath": "pages/profile/index", "text": "精灵服务" },
-      { "pagePath": "pages/skincare-cabinet/index", "text": "护肤柜" },
-      { "pagePath": "pages/skincare-cabinet/product-list/index", "text": "全部产品" }
+      { "pagePath": "pages/skin-diary/index", "text": "肌肤" },
+      { "pagePath": "pages/deep-report-tab/index", "text": "报告" },
+      { "pagePath": "pages/skincare-cabinet/index", "text": "护肤" },
+      { "pagePath": "pages/profile/index", "text": "我的" }
     ]
   },
   "networkTimeout": {

@@ -11,12 +11,13 @@ const RETURN_TAB_ROUTE_BY_KEY: Partial<Record<TabBarRouteKey, string>> = {
   cabinet: '/pages/skincare-cabinet/index',
 }
 
-export type TabBarRouteKey = 'chat' | 'profile' | 'wiki' | 'cabinet' | 'skindiary'
+export type TabBarRouteKey = 'chat' | 'profile' | 'wiki' | 'cabinet' | 'skindiary' | 'report'
 
 /** 从页面 route 推断 TabBarRouteKey */
 function tabBarRouteFromPageRoute(route: string): TabBarRouteKey {
   const r = route || ''
   if (r.startsWith('pages/skin-diary/')) return 'skindiary'
+  if (r.startsWith('pages/deep-report-tab/')) return 'report'
   if (r.startsWith('pages/profile/')) return 'profile'
   if (r.startsWith('pages/wiki/')) return 'wiki'
   if (r.startsWith('pages/skincare-cabinet/')) return 'cabinet'
@@ -79,8 +80,9 @@ function computeTabBarSelected(
   route: TabBarRouteKey,
 ): number {
   if (route === 'skindiary') return 1
-  if (route === 'cabinet') return 2
-  if (route === 'profile') return 3
+  if (route === 'report') return 2
+  if (route === 'cabinet') return 3
+  if (route === 'profile') return 4
   if (route === 'wiki') return -1
   return 0
 }
