@@ -140,7 +140,7 @@ test('chunked WeChat response is not replayed from success.res.data', async () =
   delete global.wx
 })
 
-test('sendMessageStream sends HTTP request immediately without waiting for slow wx.getLocation', async () => {
+test('G-LOC-01: non-weather chat never calls wx.getLocation, and weather chat only calls it silently when pre-authorized', async () => {
   const { ChatApi } = loadChatApi()
   let requestSent = false
   let locationRequested = false
@@ -148,9 +148,11 @@ test('sendMessageStream sends HTTP request immediately without waiting for slow 
   let chunkHandler
 
   global.wx = {
+    getSetting({ success }) {
+      success({ authSetting: { 'scope.userLocation': false } })
+    },
     getLocation() {
       locationRequested = true
-      // Intentionally never calls success/fail during this request.
     },
     request(options) {
       requestSent = true
@@ -164,18 +166,45 @@ test('sendMessageStream sends HTTP request immediately without waiting for slow 
     },
   }
 
+  // 1. Non-weather chat: 0 wx.getLocation calls
   const raw = event('chunk', '立即发出') + event('done')
   const pending = ChatApi.sendMessageStream(
-    { sessionId: 'session-1', messageType: 'text', content: 'hello' },
+    { sessionId: 'session-1', messageType: 'text', content: '我最近脸颊泛红怎么办' },
     { onData() {}, onDone() {} },
   )
 
-  assert.equal(locationRequested, true)
+  assert.equal(locationRequested, false)
   assert.equal(requestSent, true)
   chunkHandler({ data: bytes(raw) })
   requestOptions.success({ statusCode: 200, data: bytes(raw) })
   await pending
+
+  // 2. Weather chat without scope.userLocation: still 0 wx.getLocation calls
+  requestSent = false
+  const pendingWeatherUnauth = ChatApi.sendMessageStream(
+    { sessionId: 'session-1', messageType: 'text', content: '今天紫外线强吗' },
+    { onData() {}, onDone() {} },
+  )
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(locationRequested, false)
+  assert.equal(requestSent, true)
+  chunkHandler({ data: bytes(raw) })
+  requestOptions.success({ statusCode: 200, data: bytes(raw) })
+  await pendingWeatherUnauth
+
+  // 3. Weather chat with pre-authorized scope.userLocation: calls wx.getLocation without blocking HTTP
+  requestSent = false
+  global.wx.getSetting = ({ success }) => {
+    success({ authSetting: { 'scope.userLocation': true } })
+  }
+  const pendingWeatherAuth = ChatApi.sendMessageStream(
+    { sessionId: 'session-1', messageType: 'text', content: '今天天气怎么样' },
+    { onData() {}, onDone() {} },
+  )
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(locationRequested, true)
   delete global.wx
+  await Promise.race([pendingWeatherAuth.catch(() => {}), new Promise((r) => setTimeout(r, 20))])
 })
 
 test('SSE handles CRLF frames, keepalive comments, split UTF-8 multi-byte emoji chunks, and partial tail', async () => {

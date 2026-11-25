@@ -712,7 +712,7 @@ function getFreshCachedUserLocation(): UserLocationReqVO | null | undefined {
   return cachedUserLocation
 }
 
-/**向微信要当前位置 定位失败或用户拒绝授权时返回 undefined，聊天继续发送。 */
+/**仅在系统权限已授予 scope.userLocation 时静默读取当前位置；未授权或不支持时绝不弹窗讨要。 */
 export function getAuthorizedUserLocation(): Promise<UserLocationReqVO | undefined> {
   if (typeof wx === 'undefined' || typeof wx.getLocation !== 'function') {
     return Promise.resolve(undefined)
@@ -720,29 +720,50 @@ export function getAuthorizedUserLocation(): Promise<UserLocationReqVO | undefin
   if (pendingUserLocationPromise) {
     return pendingUserLocationPromise
   }
-  pendingUserLocationPromise = new Promise<UserLocationReqVO | undefined>((resolve) => {
-    wx.getLocation({
-      type: 'wgs84',
-      success(result) {
-        const loc = normalizeUserLocation({
-          latitude: Number(result.latitude),
-          longitude: Number(result.longitude),
-          coordinateType: 'wgs84',
-        })
-        cachedUserLocation = loc || null
-        cachedUserLocationAt = Date.now()
-        resolve(loc)
-      },
-      fail() {
-        cachedUserLocation = null
-        cachedUserLocationAt = Date.now()
-        resolve(undefined)
-      },
+  const readLocation = () =>
+    new Promise<UserLocationReqVO | undefined>((resolve) => {
+      wx.getLocation({
+        type: 'wgs84',
+        success(result) {
+          const loc = normalizeUserLocation({
+            latitude: Number(result.latitude),
+            longitude: Number(result.longitude),
+            coordinateType: 'wgs84',
+          })
+          cachedUserLocation = loc || null
+          cachedUserLocationAt = Date.now()
+          resolve(loc)
+        },
+        fail() {
+          cachedUserLocation = null
+          cachedUserLocationAt = Date.now()
+          resolve(undefined)
+        },
+      })
     })
-  }).finally(() => {
-    pendingUserLocationPromise = null
-  })
-  return pendingUserLocationPromise
+
+  if (typeof wx.getSetting === 'function') {
+    pendingUserLocationPromise = new Promise<UserLocationReqVO | undefined>((resolve) => {
+      wx.getSetting({
+        success(res) {
+          if (res?.authSetting?.['scope.userLocation'] === true) {
+            void readLocation().then(resolve)
+            return
+          }
+          resolve(undefined)
+        },
+        fail() {
+          resolve(undefined)
+        },
+      })
+    }).finally(() => {
+      pendingUserLocationPromise = null
+    })
+    return pendingUserLocationPromise
+  }
+
+  // 若运行环境无 getSetting，绝不盲目调用 wx.getLocation 以防弹窗
+  return Promise.resolve(undefined)
 }
 
 export const ChatApi = {
@@ -962,16 +983,15 @@ export const ChatApi = {
     }
     if (payload.userLocation === undefined && typeof wx !== 'undefined' && typeof wx.getLocation === 'function') {
       const text = String(payload.content || '').trim()
-      const isWeatherQuery = /(?:天气|气温|几度|紫外线|下雨|温度)/.test(text)
+      const isWeatherQuery = /(?:天气|气温|几度|紫外线|下雨|温度|防晒)/.test(text)
       const cachedLocation = getFreshCachedUserLocation()
       if (cachedLocation !== undefined) {
         return ChatApi.sendMessageStream({ ...payload, userLocation: cachedLocation ?? null }, handlers)
       }
       if (!isWeatherQuery) {
-        void getAuthorizedUserLocation()
         return ChatApi.sendMessageStream({ ...payload, userLocation: null }, handlers)
       }
-      // 问天气且尚未缓存定位时，即时获取实时定位（最多等 1.5s），避免首轮无定位、次轮才带定位导致不一致
+      // 仅在问及天气且尚未缓存定位时，静默检查已授权定位（最多等 1.5s），未授权绝不弹窗
       return Promise.race([
         getAuthorizedUserLocation(),
         new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 1500)),
