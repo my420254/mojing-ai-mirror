@@ -567,12 +567,12 @@
         </view>
         <text class="feature-guide__item-arrow">去录入 ›</text>
       </view>
-      <view class="feature-guide__item" bindtap="onGuideGoSkinCamera">
+      <view class="feature-guide__item" bindtap="onGuideDiaryTap">
         <view class="feature-guide__item-main">
           <text class="feature-guide__item-title">✨ 生成今日肌肤日记</text>
-          <text class="feature-guide__item-desc">需先拍 1 张清晰正脸自拍，再让魔镜生成</text>
+          <text class="feature-guide__item-desc">{{guideHasTodayPhoto ? '今日已完成自拍检测，点击立即生成肌肤日记' : '需先拍 1 张清晰正脸自拍，再让魔镜生成'}}</text>
         </view>
-        <text class="feature-guide__item-arrow">去拍照 ›</text>
+        <text class="feature-guide__item-arrow">{{guideHasTodayPhoto ? '去生成 ›' : '去拍照 ›'}}</text>
       </view>
       <view class="feature-guide__item" bindtap="onGuideGoDeepReport">
         <view class="feature-guide__item-main">

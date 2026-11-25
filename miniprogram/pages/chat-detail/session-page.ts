@@ -497,6 +497,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     /** 3.3：由对话 Tab 自动进入，返回时跳过一次自动打开 */
     fromHub: false,
     showFeatureGuide: false,
+    guideHasTodayPhoto: false,
     isHubTab: false,
     hubRelationCopy: HUB_RELATION_COPY,
     hubDeviceStatus: 'unbound' as HubDeviceStatus,
@@ -2379,7 +2380,37 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   toggleFeatureGuide() {
-    this.setData({ showFeatureGuide: !this.data.showFeatureGuide })
+    const nextShow = !this.data.showFeatureGuide
+    this.setData({ showFeatureGuide: nextShow })
+    if (nextShow) {
+      void this._refreshGuideTodayPhotoStatus()
+    }
+  },
+
+  async _refreshGuideTodayPhotoStatus() {
+    try {
+      const res = await TaskApi.list({ showLoading: false, showError: false })
+      const now = new Date()
+      const todayPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const tasks = res.code === 0 && Array.isArray(res.data) ? res.data : []
+      const hasTodayPhoto = tasks.some(
+        (task) =>
+          task?.taskType === 'image_analysis' &&
+          task?.status === 'completed' &&
+          String(task?.createdAt || '').slice(0, 10) === todayPrefix,
+      )
+      this.setData({ guideHasTodayPhoto: hasTodayPhoto })
+    } catch (err) {
+      console.warn('[chat-detail] refresh guide photo status failed', err)
+    }
+  },
+
+  onGuideDiaryTap() {
+    if (this.data.guideHasTodayPhoto) {
+      this.onGuideTryPrompt({ currentTarget: { dataset: { prompt: '做今日的肌肤日记' } } })
+      return
+    }
+    this.onGuideGoSkinCamera()
   },
 
   dismissFeatureGuide() {

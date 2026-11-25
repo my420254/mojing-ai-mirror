@@ -331,3 +331,97 @@ test('generation-progress-controller: active task with progressPercent anchors c
   assert.equal(progressUiCalls[0].cards[0].progress, 22)
   assert.equal(displayMod.readDeepReportDisplayProgress(storageKey), 22)
 })
+
+test('generation-progress-controller: tapping progress button opens progress page instead of jumping to skin-diary tab', async () => {
+  const navigatedUrls = []
+  const switchedTabs = []
+  const wx = {
+    getStorageSync() { return '' },
+    setStorageSync() {},
+    navigateTo(opts) { navigatedUrls.push(opts.url) },
+    switchTab(opts) { switchedTabs.push(opts.url) },
+    showToast() {},
+    showLoading() {},
+    hideLoading() {},
+  }
+
+  const gpCtrl = loadTsModule(
+    'miniprogram/pages/chat-detail/controllers/generation-progress-controller.ts',
+    {
+      globals: { wx },
+      mocks: {
+        'miniprogram/utils/behavior-tracker.ts': {
+          setNextPageTrigger() {},
+          trackAction() {},
+        },
+        'miniprogram/utils/request.ts': {
+          getAccessToken: () => 'tok-1',
+        },
+        'miniprogram/api/task.ts': {
+          __esModule: true,
+          default: {
+            async getResult() {
+              return { code: 0, data: { taskId: 't-diary-1', contentId: 'd-1' } }
+            },
+          },
+          TaskApi: {
+            async getResult() {
+              return { code: 0, data: { taskId: 't-diary-1', contentId: 'd-1' } }
+            },
+          },
+        },
+        'miniprogram/api/skin-diary.ts': {
+          __esModule: true,
+          default: {
+            async listHistory() {
+              return { code: 0, data: { records: [{ id: 'd-1' }] } }
+            },
+            async getLatest() {
+              return { code: 0, data: { id: 'd-1' } }
+            },
+          },
+        },
+      },
+    },
+  )
+
+  const card = {
+    kind: 'skin-diary',
+    taskId: 't-diary-1',
+    reportId: 'd-1',
+    status: 'completed',
+    label: '已完成',
+    interactive: true,
+  }
+
+  const makeHost = () => ({
+    _generationProgressNavigating: false,
+    data: {
+      fromHub: true,
+      generationProgressCards: [card],
+    },
+    setData() {},
+    _resolveProgressCardFromTap() { return card },
+    _rememberHubCardReturn() {},
+    _forgetHubTempReturn() {},
+    _agentReturnQuery() { return '&from=agent' },
+  })
+
+  // 1. Button with data-action="progress" must open generation-progress page, NOT switchTab to skin-diary
+  const host1 = makeHost()
+  gpCtrl.handleGenerationProgressTap(host1, {
+    currentTarget: { dataset: { kind: 'skin-diary', action: 'progress' } },
+  })
+  assert.equal(navigatedUrls.length, 1)
+  assert.match(navigatedUrls[0], /^\/pages\/generation-progress\/index\?kind=skin-diary/)
+  assert.equal(switchedTabs.length, 0)
+
+  // 2. Default card tap (no action="progress") on completed skin-diary switches to skin-diary tab
+  const host2 = makeHost()
+  gpCtrl.handleGenerationProgressTap(host2, {
+    currentTarget: { dataset: { kind: 'skin-diary' } },
+  })
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(switchedTabs.length, 1)
+  assert.equal(switchedTabs[0], '/pages/skin-diary/index')
+})

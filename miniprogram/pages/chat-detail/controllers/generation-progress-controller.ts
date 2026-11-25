@@ -1206,11 +1206,12 @@ export function handleGenerationProgressTap(
     }
     return
   }
-  if (kind === 'deep-report' && card?.status === 'completed') {
+  const tapAction = String(e?.currentTarget?.dataset?.action || '').trim()
+  if (kind === 'deep-report' && card?.status === 'completed' && tapAction !== 'progress') {
     void openCompletedDeepReport(host, card)
     return
   }
-  if (kind === 'skin-diary' && card?.status === 'completed') {
+  if (kind === 'skin-diary' && card?.status === 'completed' && tapAction !== 'progress') {
     void openCompletedSkinDiary(host, card)
     return
   }
