@@ -6,6 +6,7 @@ package deepreport
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"net/url"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-resty/resty/v2"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tidwall/gjson"
 
@@ -321,10 +323,13 @@ func (h *Handler) submitRegenerate(ctx context.Context, userID, _ string, report
 			return "", httpx.Business("今天的深度报告和一次重新生成都已经用过了，请打开已有报告。")
 		}
 		if sourceImg == "" {
-			_ = h.pool.QueryRow(ctx, `
+			err := h.pool.QueryRow(ctx, `
 				SELECT image_url FROM backend.skin_analyses
 				WHERE user_id = $1::uuid AND deleted = FALSE AND image_url <> ''
 				ORDER BY created_at DESC LIMIT 1`, userID).Scan(&sourceImg)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return "", httpx.Business("测肤记录查询失败，请稍后再试")
+			}
 		}
 		if strings.TrimSpace(sourceImg) == "" {
 			return "", httpx.Business("请先拍一张清晰的正面自拍，再重新生成深度报告。")

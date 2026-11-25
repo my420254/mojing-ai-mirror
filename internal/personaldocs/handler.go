@@ -138,7 +138,9 @@ func (h *Handler) forwardJSON(
 	}
 	var parsed map[string]any
 	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &parsed)
+		if err := json.Unmarshal(raw, &parsed); err != nil && resp.StatusCode < 400 {
+			return nil, httpx.Internal("PERSONAL_DOCS_DECODE_FAILED")
+		}
 	}
 	if resp.StatusCode >= 400 {
 		detail := "PERSONAL_DOCS_REQUEST_FAILED"

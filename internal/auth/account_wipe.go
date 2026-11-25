@@ -255,7 +255,7 @@ func (a *Authenticator) wipeBackendUserTx(ctx context.Context, userID string, bo
 		stmt string
 	}{
 		{"dashboard.app_behavior_events", `delete from dashboard.app_behavior_events where user_id = $1::uuid`},
-		{"backend.user_safety_ontology", `delete from backend.user_safety_ontology where user_id::text = $1`},
+		{"agent.user_safety_ontology", `delete from agent.user_safety_ontology where user_id::text = $1`},
 	}
 	for _, opt := range optionalTables {
 		var reg *string
