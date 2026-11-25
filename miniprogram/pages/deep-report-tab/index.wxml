@@ -16,6 +16,15 @@
       <text class="report-tab__card-sub">正在同步深度报告状态…</text>
     </view>
 
+    <view wx:elif="{{error}}" class="report-tab__card report-tab__card--empty">
+      <text class="report-tab__card-title">暂时无法加载报告</text>
+      <text class="report-tab__card-sub">{{error}}</text>
+      <view class="report-tab__actions">
+        <button class="report-tab__cta" bindtap="handleRetry">重新加载</button>
+        <button class="report-tab__ghost" bindtap="handleOpenHistory">历史列表</button>
+      </view>
+    </view>
+
     <block wx:else>
       <view wx:if="{{activeTask}}" class="report-tab__card report-tab__card--progress" bindtap="handleOpenProgress">
         <view class="report-tab__badge">生成中 · {{activeTask.progress}}%</view>

@@ -1,0 +1,68 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { createRequire } = require('node:module')
+const path = require('node:path')
+const fs = require('node:fs')
+const ts = require('typescript')
+
+function loadTsModule(relPath) {
+  const abs = path.resolve(__dirname, '..', relPath)
+  const src = fs.readFileSync(abs, 'utf8')
+  const { outputText } = ts.transpileModule(src, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+    },
+  })
+  const mod = { exports: {} }
+  const localRequire = createRequire(abs)
+  const fn = new Function('require', 'module', 'exports', outputText)
+  fn(localRequire, mod, mod.exports)
+  return mod.exports
+}
+
+test('cleanReportPreview strips markdown table, headings, bold, links, quotes, lists, and footnotes', () => {
+  const view = loadTsModule('miniprogram/utils/deep-report-tab-view.ts')
+  const raw = '# 杨小镜护肤方案报告\n## 一、肤况总览\n> **核心结论**：查看[详情](https://x.com) `vc`\n- 日光性黑子[^1] | 左面颊\n---'
+  const preview = view.cleanReportPreview(raw)
+  assert.equal(preview.includes('#'), false)
+  assert.equal(preview.includes('|'), false)
+  assert.equal(preview.includes('---'), false)
+  assert.equal(preview.includes('[^1]'), false)
+  assert.equal(preview.includes('**'), false)
+  assert.equal(preview.includes('`'), false)
+  assert.equal(preview.includes('https://'), false)
+  assert.ok(preview.includes('日光性黑子'))
+  assert.ok(preview.includes('详情'))
+})
+
+test('formatReportTime formats ISO timestamps and handles empty/whitespace cleanly', () => {
+  const view = loadTsModule('miniprogram/utils/deep-report-tab-view.ts')
+  const out = view.formatReportTime('2026-11-25T06:57:17.854327Z')
+  assert.match(out, /^2026年11月25日 \d{2}:\d{2}$/)
+  assert.equal(view.formatReportTime(''), '')
+  assert.equal(view.formatReportTime('   '), '')
+})
+
+test('isDeepReportTaskSuperseded handles both ISO and Asia/Shanghai space-separated backend timestamps', () => {
+  const view = loadTsModule('miniprogram/utils/deep-report-tab-view.ts')
+  // 14:40:00+08:00 == 06:40:00Z < 06:57:17Z -> superseded
+  assert.equal(
+    view.isDeepReportTaskSuperseded('2026-11-25 14:40:00', '2026-11-25T06:57:17Z'),
+    true,
+  )
+  // 15:05:00+08:00 == 07:05:00Z > 06:57:17Z -> still active
+  assert.equal(
+    view.isDeepReportTaskSuperseded('2026-11-25 15:05:00', '2026-11-25T06:57:17Z'),
+    false,
+  )
+})
+
+test('deep-report-tab header does not render capsule-colliding history button', () => {
+  const wxml = fs.readFileSync(
+    path.resolve(__dirname, '..', 'miniprogram/pages/deep-report-tab/index.wxml'),
+    'utf8',
+  )
+  assert.equal(wxml.includes('report-tab__history-btn'), false)
+})

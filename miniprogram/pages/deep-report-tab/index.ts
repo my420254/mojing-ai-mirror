@@ -1,5 +1,9 @@
-import dayjs = require('dayjs')
 import { DeepReportApi, DeepReportService } from '../../api/deep-report'
+import {
+  cleanReportPreview,
+  formatReportTime,
+  isDeepReportTaskSuperseded,
+} from '../../utils/deep-report-tab-view'
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { getSafeWindowInfo } from '../../utils/window-metrics'
@@ -17,24 +21,6 @@ interface LatestReportView {
   title: string
   preview: string
   formattedTime: string
-}
-
-function cleanReportPreview(raw?: string): string {
-  const text = String(raw || '')
-    .replace(/\[\^\d+\]/g, '')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/\|[-:\s|]+\|/g, ' ')
-    .replace(/\|/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (!text) return '已完成五维肤质评估、成因解析与分阶护理方案。'
-  return text.length > 72 ? `${text.slice(0, 72)}…` : text
-}
-
-function formatReportTime(raw?: string): string {
-  if (!raw) return ''
-  const parsed = dayjs(raw)
-  return parsed.isValid() ? parsed.format('YYYY年M月D日 HH:mm') : raw
 }
 
 Page({
@@ -72,13 +58,16 @@ Page({
     this.setData({ loading: true, loggedIn: true, error: '' })
     try {
       const [progressRes, latest] = await Promise.all([
-        DeepReportApi.getProgress({ showLoading: false, showError: false }).catch(() => null),
-        DeepReportService.getLatestReport().catch(() => null),
+        DeepReportApi.getProgress({ showLoading: false, showError: false }).catch((err: unknown) => {
+          console.warn('[deep-report-tab] getProgress failed', err)
+          return null
+        }),
+        DeepReportService.getLatestReport(),
       ])
       const task = progressRes?.code === 0 ? progressRes.data : null
-      const taskCreatedMs = task?.createdAt ? new Date(task.createdAt).getTime() : 0
-      const latestCreatedMs = latest?.createTime ? new Date(latest.createTime).getTime() : 0
-      const isTaskSuperseded = Boolean(latest && taskCreatedMs > 0 && latestCreatedMs >= taskCreatedMs)
+      const isTaskSuperseded = Boolean(
+        latest && isDeepReportTaskSuperseded(task?.createdAt, latest.createTime),
+      )
       const activeTask: ActiveProgressSummary | null =
         !isTaskSuperseded && task && (task.status === 'requested' || task.status === 'accepted' || task.status === 'progress')
           ? {
@@ -106,12 +95,17 @@ Page({
         latestReport,
         error: '',
       })
-    } catch {
+    } catch (err) {
+      console.warn('[deep-report-tab] refreshTabState failed', err)
       this.setData({
         loading: false,
         error: '报告状态加载失败，请稍后重试',
       })
     }
+  },
+
+  handleRetry() {
+    void this._refreshTabState()
   },
 
   handleOpenProgress() {

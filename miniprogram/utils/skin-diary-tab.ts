@@ -33,8 +33,8 @@ export function rememberSkinDiaryReturnTabRoute(pageRoute: string): void {
   const returnRoute = RETURN_TAB_ROUTE_BY_KEY[routeKey] ?? DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE
   try {
     wx.setStorageSync(RETURN_TAB_ROUTE_STORAGE_KEY, returnRoute)
-  } catch {
-    /* ignore */
+  } catch (err) {
+    console.warn('[skin-diary-tab] remember return route failed', err)
   }
 }
 
@@ -49,8 +49,8 @@ export function consumeSkinDiaryReturnTabRoute(): string {
       returnRoute = stored
     }
     wx.removeStorageSync(RETURN_TAB_ROUTE_STORAGE_KEY)
-  } catch {
-    /* ignore */
+  } catch (err) {
+    console.warn('[skin-diary-tab] consume return route failed', err)
   }
   return returnRoute
 }
