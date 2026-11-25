@@ -116,7 +116,7 @@ class TestRouterPrefixCacheAndProvidersBoundaries(unittest.IsolatedAsyncioTestCa
         self.assertEqual(classify_turn_intent("你好呀"), RouteLane.CHAT)
         self.assertEqual(classify_turn_intent("打开护肤光"), RouteLane.STANDARD)
         self.assertEqual(classify_turn_intent("查一下我护肤柜还有多少防晒"), RouteLane.STANDARD)
-        self.assertEqual(classify_turn_intent("帮我看看", media=["https://x/face.jpg"]), RouteLane.HARD)
+        self.assertEqual(classify_turn_intent("帮我看看", media=["https://x/face.jpg"]), RouteLane.STANDARD)
 
         # Follow-up short turn after assistant question routes cleanly to tool-capable STANDARD/HARD
         short_followup = await classify_turn_intent_with_context(
@@ -125,13 +125,13 @@ class TestRouterPrefixCacheAndProvidersBoundaries(unittest.IsolatedAsyncioTestCa
         )
         self.assertIn(short_followup, {RouteLane.STANDARD, RouteLane.HARD})
 
-        # Router failure MUST fail open to tool-capable HARD lane
+        # Router failure MUST fail open to tool-capable STANDARD/HARD lane
         with patch("Mojing.agent.semantic_router.LocalSemanticRouter._encode_single", side_effect=RuntimeError("onnx down")):
             out = await classify_turn_intent_with_context(
                 "我最近换季脸颊老是起皮紧绷，白天还有点泛红刺痛该怎么调整护理顺序？",
                 recent_history=[],
             )
-            self.assertEqual(out, RouteLane.HARD)
+            self.assertIn(out, {RouteLane.STANDARD, RouteLane.HARD})
 
 
 if __name__ == "__main__":

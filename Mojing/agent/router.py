@@ -92,17 +92,17 @@ def _check_l0_protocol_signals(
 ) -> RouteDecision | None:
     """L0 仅检测协议级硬信号：媒体附件、交互卡片回传、系统事件、空文本。"""
     if media and len(media) > 0:
-        return _l0_decision(RouteLane.HARD, "l0_media")
+        return _l0_decision(RouteLane.STANDARD, "l0_media")
 
     if card_id or option_id:
-        return _l0_decision(RouteLane.HARD, "l0_card_action")
+        return _l0_decision(RouteLane.STANDARD, "l0_card_action")
 
     if not cleaned or not _HAS_SEMANTIC_CHAR_RE.search(cleaned):
         return _l0_decision(RouteLane.CHAT, "l0_empty")
 
     for marker in _HARD_SYSTEM_EVENTS:
         if marker in cleaned:
-            return _l0_decision(RouteLane.HARD, "l0_system_event")
+            return _l0_decision(RouteLane.STANDARD, "l0_system_event")
 
     return None
 

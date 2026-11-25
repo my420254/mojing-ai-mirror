@@ -417,19 +417,6 @@ class LocalSemanticRouter:
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
             # 安全门控：最高分是 HARD 直接归 HARD；其余快路径必须同时越过绝对置信度与分差双阈值
-            if top1_lane == LANE_HARD:
-                return SemanticRouteResult(
-                    lane=LANE_HARD,
-                    source="l1_semantic",
-                    top1_lane=top1_lane,
-                    top1_prob=round(top1_prob, 4),
-                    top2_lane=top2_lane,
-                    top2_prob=round(top2_prob, 4),
-                    margin=round(margin, 4),
-                    probs={k: round(v, 4) for k, v in probs.items()},
-                    latency_ms=round(elapsed_ms, 3),
-                )
-
             if top1_prob >= p_abs and margin >= p_margin:
                 return SemanticRouteResult(
                     lane=top1_lane,
@@ -443,16 +430,8 @@ class LocalSemanticRouter:
                     latency_ms=round(elapsed_ms, 3),
                 )
 
-            gray_lane = (
-                LANE_STANDARD
-                if {top1_lane, top2_lane} <= {LANE_CHAT, LANE_STANDARD}
-                else LANE_HARD
-            )
-            gray_source = (
-                "l1_gray_standard"
-                if gray_lane == LANE_STANDARD
-                else "l1_gray_fail_open"
-            )
+            gray_lane = LANE_STANDARD
+            gray_source = "l1_gray_standard"
             return SemanticRouteResult(
                 lane=gray_lane,
                 source=gray_source,
@@ -467,16 +446,16 @@ class LocalSemanticRouter:
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             err_msg = f"{type(exc).__name__}: {exc}"
-            logger.error("语义路由器异常，执行 Fail-Open 回退 HARD: {}", err_msg)
+            logger.error("语义路由器异常，执行 Fail-Open 回退 STANDARD: {}", err_msg)
             return SemanticRouteResult(
-                lane=LANE_HARD,
+                lane=LANE_STANDARD,
                 source="l1_error_fail_open",
-                top1_lane=LANE_HARD,
+                top1_lane=LANE_STANDARD,
                 top1_prob=0.0,
-                top2_lane=LANE_HARD,
+                top2_lane=LANE_STANDARD,
                 top2_prob=0.0,
                 margin=0.0,
-                probs={lane: (1.0 if lane == LANE_HARD else 0.0) for lane in VALID_LANES},
+                probs={lane: (1.0 if lane == LANE_STANDARD else 0.0) for lane in VALID_LANES},
                 latency_ms=round(elapsed_ms, 3),
                 error=err_msg,
             )
