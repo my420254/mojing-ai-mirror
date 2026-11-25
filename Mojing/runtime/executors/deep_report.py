@@ -495,6 +495,34 @@ async def _ensure_external_skin_analysis(
     return live_sa_task_id
 
 
+def _clean_deep_report_summary(
+    raw_summary: str,
+    *,
+    overview_json: dict[str, Any] | None = None,
+    signal_names: list[Any] | None = None,
+) -> str:
+    raw = str(raw_summary or "").strip()
+    if raw and "#" not in raw and "|" not in raw and "[^" not in raw:
+        return raw
+    intro = str((overview_json or {}).get("introText") or "").strip()
+    sigs = [
+        str(s).strip()
+        for s in (signal_names or [])
+        if str(s).strip() and str(s).strip() not in {"大美女", "大帅哥"}
+    ][:3]
+    if intro:
+        return f"{intro} 重点关注：{'、'.join(sigs)}" if sigs else intro
+    cleaned = re.sub(r"\[\^\d+\]", "", raw)
+    cleaned = re.sub(r"\|\s*信号名称\s*\|\s*分布区域\s*\|\s*核心机制\s*\|", " ", cleaned)
+    cleaned = re.sub(r"\|[-:\s|]+\|", " ", cleaned)
+    cleaned = re.sub(r"#{1,6}\s*", "", cleaned)
+    cleaned = cleaned.replace("|", " ").replace("**", "").replace("`", "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        return "已完成五维肤质评估、成因解析与分阶护理方案。"
+    return f"{cleaned[:80]}…" if len(cleaned) > 80 else cleaned
+
+
 async def _persist_completed_deep_report(
     db: Any,
     *,
@@ -527,7 +555,11 @@ async def _persist_completed_deep_report(
         else []
     )
     title = str(detail_data.get("title") or "深度皮肤研究报告").strip()
-    summary = str(detail_data.get("summary") or "深度报告已完成生成").strip()
+    summary = _clean_deep_report_summary(
+        str(detail_data.get("summary") or ""),
+        overview_json=ov,
+        signal_names=sig_names,
+    )
     markdown = str(detail_data.get("report_markdown") or "").strip()
     skin_img = str(
         detail_data.get("skin_image_url") or fallback_image_url or ""
@@ -539,6 +571,7 @@ async def _persist_completed_deep_report(
         overall_score = None
 
     payload = dict(detail_data)
+    payload["summary"] = summary
     payload.setdefault("report_id", report_id)
     payload.setdefault("task_id", task_id)
     payload.setdefault("skin_image_url", skin_img)

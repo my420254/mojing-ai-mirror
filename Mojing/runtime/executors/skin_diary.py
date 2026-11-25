@@ -96,6 +96,7 @@ async def _execute_external_skin_diary(
     db = getattr(runtime_task_repo, "_db", None)
 
     latest_image_url = ""
+    detected_at_dt: datetime | None = None
     if db is not None and hasattr(db, "acquire") and is_uuid(tenant_key):
         try:
             async with db.acquire() as conn:
@@ -142,6 +143,10 @@ async def _execute_external_skin_diary(
             newer_photo = isinstance(ma_ts, datetime) and (
                 not isinstance(sa_ts, datetime) or ma_ts > sa_ts
             )
+            if newer_photo and isinstance(ma_ts, datetime):
+                detected_at_dt = ma_ts
+            elif isinstance(sa_ts, datetime):
+                detected_at_dt = sa_ts
             if (
                 newer_photo
                 and hasattr(ma_row, "get")
@@ -305,6 +310,17 @@ async def _execute_external_skin_diary(
         chips=chips,
     )
 
+    sh_tz = ZoneInfo("Asia/Shanghai")
+    if isinstance(detected_at_dt, datetime):
+        eff_dt = (
+            detected_at_dt.astimezone(sh_tz)
+            if detected_at_dt.tzinfo is not None
+            else detected_at_dt.replace(tzinfo=sh_tz)
+        )
+    else:
+        eff_dt = datetime.now(sh_tz)
+    analyzed_at_str = eff_dt.strftime("%Y-%m-%d %H:%M:%S")
+
     diary_content = {
         "id": diary_id,
         "contentId": diary_id,
@@ -312,7 +328,7 @@ async def _execute_external_skin_diary(
         "task_id": task.task_id,
         "source_task_id": source_task_id,
         "date": diary_date,
-        "analyzedAt": diary_date,
+        "analyzedAt": analyzed_at_str,
         "isYesterday": False,
         "title": f"{diary_date} 肌肤日常护肤日志",
         "state": state_val,

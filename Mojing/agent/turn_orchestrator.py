@@ -13,6 +13,7 @@ import json
 import os
 import re
 import time
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -39,6 +40,7 @@ from Mojing.runtime.session_loop import (
     ToolResultEvent,
     build_user_content,
 )
+from Mojing.context.types import ToolCall
 from Mojing.tools.weather import (
     reset_turn_authorized_location,
     set_turn_authorized_location,
@@ -386,6 +388,116 @@ async def _run_chat_lane(
     turn_ctx["mark_simple_done"](final_text)
 
 
+_DIRECT_TASK_DISQUALIFY_MARKERS = (
+    "?",
+    "？",
+    "吗",
+    "呢",
+    "啥",
+    "什么",
+    "怎么",
+    "为啥",
+    "为什么",
+    "哪里",
+    "哪儿",
+    "意思",
+    "解读",
+    "解释",
+    "对比",
+    "别",
+    "不要",
+    "不用",
+    "取消",
+    "看",
+    "查",
+)
+_DIRECT_TASK_REFRESH_VERBS = ("重新生成", "再生成", "再来一版", "刷新", "重做")
+_DIRECT_TASK_CREATE_VERBS = ("生成", "做", "来一份", "出一份", "弄一份", "开始")
+
+
+def _resolve_direct_async_task_intent(
+    message: str,
+) -> tuple[str, dict[str, Any]] | None:
+    """识别无歧义的「生成/刷新肌肤日记」或「生成/刷新深度报告」直连任务指令。"""
+    clean = str(message or "").strip()
+    if not clean or len(clean) > 32:
+        return None
+    if any(m in clean for m in _DIRECT_TASK_DISQUALIFY_MARKERS):
+        return None
+    is_refresh = any(v in clean for v in _DIRECT_TASK_REFRESH_VERBS)
+    is_create = any(v in clean for v in _DIRECT_TASK_CREATE_VERBS)
+    if not (is_refresh or is_create):
+        return None
+    if "肌肤日记" in clean or "护肤日记" in clean:
+        args = {"regeneration_reason": "用户明确要求重新生成肌肤日记"} if is_refresh else {}
+        return ("generate_skin_diary", args)
+    if "深度报告" in clean or "深度肌肤报告" in clean or "深度分析报告" in clean:
+        return ("deep_research", {})
+    return None
+
+
+def _direct_async_task_reply(tool_name: str, outcome: Mapping[str, Any]) -> str:
+    """代码常量门禁/提交状态回复（资格门禁与状态引导由代码常量给出，不走二次模型改写）。"""
+    status = str(outcome.get("status") or "").strip().lower()
+    if outcome.get("ok") is False or status in {"failed", "error"}:
+        return _TOOL_FALLBACK_COPY.get(tool_name, "当前操作暂时未能提交成功，请稍后再试。")
+    action = str(outcome.get("action") or "").strip().lower()
+    reason = str(outcome.get("reason") or "").strip().lower()
+    phase = str(outcome.get("phase") or "").strip().lower()
+    if tool_name == "generate_skin_diary":
+        if action == "submitted":
+            return "已经帮你提交今日肌肤日记的生成任务，预计 3 分钟内完成，你可以在下方「肌肤日记」卡片查看实时进度哦。"
+        if reason == "existing_diary_requires_refresh_intent":
+            return "今天已经为你生成过一份肌肤日记啦，可以直接点击底部「肌肤」查看今日护肤安排；如果想重新生成，跟我说「刷新今日肌肤日记」就可以哦。"
+        if reason in {
+            "skin_diary_generation_running",
+            "already_submitted_in_window",
+            "already_submitted_in_turn",
+        } or phase == "in_progress":
+            return "你的今日肌肤日记正在后台生成中，稍等片刻就能在卡片或底部「肌肤」页查看啦。"
+        if reason == "missing_image_analysis":
+            return "今天还没有清晰正脸测肤照，还不能生成今日肌肤日记哦～先拍一张光线充足的清晰正脸自拍发给我，测完肤况后我马上帮你生成。"
+        return _TOOL_FALLBACK_COPY["generate_skin_diary"]
+
+    if action == "submitted":
+        return "已经帮你提交深度肌肤报告的生成任务，预计 5 分钟内完成，你可以在下方卡片或底部「报告」页查看实时进度哦。"
+    if reason == "deep_report_already_today":
+        return "今天已经为你生成过一份深度肌肤报告啦～你可以直接点击底部「报告」查看最新报告；如果想重新生成一版，跟我说「重新生成深度报告」就可以哦。"
+    if reason in {
+        "deep_report_running",
+        "already_submitted_in_window",
+        "already_submitted_in_turn",
+    } or phase == "in_progress":
+        return "你的深度肌肤报告正在生成中，可以点击卡片或底部「报告」页查看实时进度哦。"
+    if reason == "image_analysis_running":
+        return "你的面部自拍还在基础分析中，等几秒钟分析完成后再跟我说「生成深度报告」就可以啦。"
+    if reason == "need_fresh_photo":
+        return "生成深度报告需要使用 24 小时内的清晰正脸照哦～先拍一张光线充足的清晰正脸自拍发给我，之后就能为你生成专属深度报告啦。"
+    if reason == "minor_consent_required":
+        return str(outcome.get("message_focus") or "当前账号未完成未成年人监护授权，暂无法生成深度报告。")
+    return _TOOL_FALLBACK_COPY["deep_research"]
+
+
+def _pre_expose_domain_tools_for_turn(
+    message: str, media: Sequence[str] | None, loop: Any
+) -> None:
+    """对明确涉及肌肤日记/深度报告/护肤柜变更的单轮请求直接解锁对应工具，省去 load_skill 中转轮次。"""
+    reg = getattr(loop, "tool_registry", None)
+    exp = getattr(reg, "exposure_state", None) if reg is not None else None
+    if exp is None or not hasattr(exp, "expose"):
+        return
+    text = str(message or "")
+    to_expose: list[str] = []
+    if "肌肤日记" in text or "护肤日记" in text:
+        to_expose.append("generate_skin_diary")
+    if "深度报告" in text or "深度肌肤报告" in text or "深度分析报告" in text:
+        to_expose.append("deep_research")
+    if media or any(k in text for k in ("护肤柜", "化妆柜", "入柜", "录入", "加到", "添加")):
+        to_expose.extend(["mutate_skincare_cabinet", "analyze_image"])
+    if to_expose:
+        exp.expose(*to_expose)
+
+
 async def _run_agent_loop(
     *,
     message: str,
@@ -431,6 +543,72 @@ async def _run_agent_loop(
         "side_effect_buffer": turn_ctx.get("side_effect_buffer"),
         "turn_obs_meta": turn_ctx.get("obs_meta"),
     }
+
+    if (
+        not media
+        and not turn_ctx.get("card_id")
+        and not turn_ctx.get("option_id")
+    ):
+        direct_intent = _resolve_direct_async_task_intent(message)
+        reg = getattr(loop, "tool_registry", None)
+        if (
+            direct_intent is not None
+            and reg is not None
+            and hasattr(reg, "execute")
+            and direct_intent[0] in set(getattr(reg, "tool_names", ()))
+        ):
+            t_name, t_args = direct_intent
+            exp = getattr(reg, "exposure_state", None)
+            if exp is not None and hasattr(exp, "expose"):
+                exp.expose(t_name)
+            t_start_ns = time.time_ns()
+            res = await reg.execute(
+                ToolCall(
+                    id=f"direct_{uuid.uuid4().hex[:12]}",
+                    name=t_name,
+                    arguments=t_args,
+                ),
+                interrupt_event=interrupt_event,
+                runtime_context={
+                    **context_metadata,
+                    "query": message,
+                    "user_query": message,
+                },
+            )
+            t_end_ns = time.time_ns()
+            t_content = str(getattr(res, "content", res))
+            tool_result_events.append(
+                {
+                    "tool_name": t_name,
+                    "arguments": t_args,
+                    "result": t_content,
+                    "source": "direct_async_task",
+                }
+            )
+            outcome = parse_tool_outcome(t_name, t_content)
+            observe_tool(
+                t_name,
+                start_time_ns=t_start_ns,
+                end_time_ns=t_end_ns,
+                input_data=t_args,
+                output_data=t_content[:1000],
+                metadata={"source": "direct_async_task", "status": outcome.get("status")},
+                failure=(outcome.get("ok") is False or outcome.get("status") == "error"),
+            )
+            if callable(extract_card) and on_card is not None and queue is not None:
+                card_payload = extract_card(t_content)
+                if card_payload is not None:
+                    await queue.put(on_card(card_payload))
+            reply_text = _direct_async_task_reply(t_name, outcome)
+            await on_lane_token(reply_text)
+            await flush_safety_gate()
+            loop.messages.append(UserMessage(content=build_user_content(message, media)))
+            loop.messages.append(AssistantMessage(content=reply_text))
+            final_text = "".join(reply_parts) or reply_text
+            turn_ctx["mark_simple_done"](final_text)
+            return
+
+    _pre_expose_domain_tools_for_turn(message, media, loop)
 
     turn_outcomes: list[dict[str, Any]] = []
     buffered_after_failure: list[str] = []
