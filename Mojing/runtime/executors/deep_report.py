@@ -108,22 +108,54 @@ async def _update_backend_task(
     failure_message: str | None = None,
     result_summary: str | None = None,
 ) -> None:
-    """Single-Writer 边界收口：Python Executor 严禁直写 backend.backend_tasks / backend.chat_messages，仅维护自身 agent_runtime_tasks 心跳，进度与终态统一经 Kafka 由 mojing-worker 单点落账。"""
-    del status, stage, progress_percent, content_id, failure_code, failure_message, result_summary
-    if db is None or not hasattr(db, "acquire") or not task_id:
-        return
-    try:
-        async with db.acquire() as conn:
-            await conn.execute(
-                """
-                UPDATE agent.agent_runtime_tasks
-                SET updated_at = NOW()
-                WHERE task_id = $1 AND deleted = FALSE
-                """,
+    """Single-Writer 边界收口：Python Executor 严禁直写 backend.backend_tasks / backend.chat_messages，仅维护自身 agent_runtime_tasks 心跳，并通过 Go 后端 /internal/agent/tasks/{task_id}/progress 投影进度。"""
+    del content_id, failure_code, failure_message, result_summary
+    if db is not None and hasattr(db, "acquire") and task_id:
+        try:
+            async with db.acquire() as conn:
+                await conn.execute(
+                    """
+                    UPDATE agent.agent_runtime_tasks
+                    SET updated_at = NOW()
+                    WHERE task_id = $1 AND deleted = FALSE
+                    """,
+                    task_id,
+                )
+        except Exception as exc:
+            logger.debug("executor.deep_research agent_runtime_tasks touch skipped: {}", exc)
+
+    backend_base = (
+        str(
+            os.getenv("BACKEND_API_BASE_URL")
+            or os.getenv("MOJING_BACKEND_BASE_URL")
+            or ""
+        )
+        .strip()
+        .rstrip("/")
+    )
+    if backend_base and task_id and (status or stage or progress_percent is not None):
+        try:
+            from Mojing.config import make_backend_agent_projection_token
+
+            token = make_backend_agent_projection_token()
+            headers = {"Authorization": f"Bearer {token}"} if token else {}
+            body = {
+                "status": str(status or "progress"),
+                "stage": str(stage or ""),
+                "progress_percent": int(progress_percent or 0),
+            }
+            async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
+                await client.post(
+                    f"{backend_base}/internal/agent/tasks/{task_id}/progress",
+                    json=body,
+                    headers=headers,
+                )
+        except Exception as exc:
+            logger.debug(
+                "executor.deep_research progress projection skipped: task_id={} err={}",
                 task_id,
+                exc,
             )
-    except Exception as exc:
-        logger.debug("executor.deep_research agent_runtime_tasks touch skipped: {}", exc)
 
 
 def _is_expired_presigned_url(url: str) -> bool:
@@ -418,7 +450,7 @@ async def _ensure_external_skin_analysis(
                         image_url, is_partial_face, payload_json
                     ) VALUES (
                         $1, $2::uuid, $3, $4, $5,
-                        $6, $7, $8, '[]'::jsonb, '[]'::jsonb,
+                        COALESCE($6, 0), $7, $8, '[]'::jsonb, '[]'::jsonb,
                         $9, FALSE, $10::jsonb
                     )
                     ON CONFLICT (analysis_id) DO UPDATE SET
