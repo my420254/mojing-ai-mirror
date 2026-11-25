@@ -214,24 +214,8 @@ class PgTokenLedger:
     async def ensure_schema(self) -> None:
         if self._db is None or not hasattr(self._db, "acquire"):
             return
-        sql = """
-        CREATE SCHEMA IF NOT EXISTS agent;
-        CREATE TABLE IF NOT EXISTS agent.token_ledger (
-            ledger_id TEXT PRIMARY KEY,
-            tenant_key TEXT NOT NULL,
-            task_id TEXT NOT NULL DEFAULT '',
-            task_type TEXT NOT NULL,
-            model_name TEXT NOT NULL DEFAULT '',
-            prompt_tokens INT NOT NULL DEFAULT 0,
-            completion_tokens INT NOT NULL DEFAULT 0,
-            cost_amount DOUBLE PRECISION NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE INDEX IF NOT EXISTS idx_token_ledger_tenant_created
-            ON agent.token_ledger (tenant_key, created_at DESC);
-        """
-        async with self._db.acquire() as conn:
-            await conn.execute(sql)
+        # DDL 100% 归口 Go mojing-migrate 管理，Python 运行期仅做只读连通性校验。
+        return
 
     async def record(
         self,

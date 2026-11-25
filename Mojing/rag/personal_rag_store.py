@@ -32,54 +32,7 @@ from Mojing.rag.zh_tokenizer import (
     tokenize_for_tsvector,
 )
 
-_DDL_STATEMENTS = (
-    "CREATE EXTENSION IF NOT EXISTS vector;",
-    "CREATE EXTENSION IF NOT EXISTS pg_trgm;",
-    f"""
-    CREATE TABLE IF NOT EXISTS agent.personal_rag_chunks (
-        chunk_id TEXT PRIMARY KEY,
-        tenant_key TEXT NOT NULL,
-        source_type TEXT NOT NULL,
-        doc_id TEXT NOT NULL,
-        doc_name TEXT NOT NULL DEFAULT '',
-        parent_id TEXT NOT NULL,
-        section_path TEXT NOT NULL DEFAULT '',
-        chunk_type TEXT NOT NULL DEFAULT 'text',
-        child_content TEXT NOT NULL,
-        parent_content TEXT NOT NULL,
-        metadata_json JSONB NOT NULL DEFAULT '{{}}'::jsonb,
-        embedding vector({EMBED_DIMS}),
-        search_tsv tsvector,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    );
-    """,
-    "ALTER TABLE agent.personal_rag_chunks ADD COLUMN IF NOT EXISTS search_tsv tsvector;",
-    """
-    CREATE INDEX IF NOT EXISTS idx_personal_rag_tenant_source
-    ON agent.personal_rag_chunks (tenant_key, source_type, updated_at DESC);
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_personal_rag_embedding_hnsw
-    ON agent.personal_rag_chunks USING hnsw (embedding vector_cosine_ops);
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_personal_rag_tsv_gin
-    ON agent.personal_rag_chunks USING gin (search_tsv);
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_personal_rag_trgm_gin
-    ON agent.personal_rag_chunks USING gin (child_content gin_trgm_ops);
-    """,
-    """
-    UPDATE agent.personal_rag_chunks
-    SET search_tsv = to_tsvector(
-        'simple',
-        coalesce(doc_name, '') || ' ' || coalesce(section_path, '') || ' ' || child_content
-    )
-    WHERE search_tsv IS NULL;
-    """,
-)
+_DDL_STATEMENTS: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

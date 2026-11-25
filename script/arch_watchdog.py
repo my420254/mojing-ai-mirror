@@ -911,10 +911,7 @@ RATCHET_BASELINE: dict[tuple[str, str], RatchetEntry] = _build_ratchet_baseline(
     [
         # --- 第 3 类：越界直写前台账本表（工单 04 已 100% 清零，零豁免）---
         # --- 第 2 类：业务运行期私自 DDL 建表/建索引（工单 10 强制 100% 清零）---
-        ("mojing_agent/Mojing/infra/daily_quota_ledger.py", RULE_RUNTIME_DDL, 2, "issue-10"),
-        ("mojing_agent/Mojing/rag/personal_rag_store.py", RULE_RUNTIME_DDL, 6, "issue-10"),
-        ("mojing_agent/Mojing/storage/document_block_meta_repo.py", RULE_RUNTIME_DDL, 2, "issue-10"),
-        ("mojing_agent/Mojing/storage/postgres_database.py", RULE_RUNTIME_DDL, 58, "issue-10"),
+        # Issue 10: runtime_ddl 已全部清零，仅保留其余受控棘轮项
         # --- 第 1 类：Python 存量宽泛静默 except（只减不增棘轮，随触达工单收紧清退）---
         ("mojing_agent/Mojing/agent/background/cold_path.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
         ("mojing_agent/Mojing/agent/turn_orchestrator.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-03/issue-07"),

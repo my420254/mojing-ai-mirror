@@ -375,7 +375,6 @@ async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
             async with conn.transaction():
                 for candidate_table, col_expr in (
                     ("agent.personal_rag_chunks", "tenant_key = $1"),
-                    ("agent.agent_document_block_meta", "user_id = $1"),
                 ):
                     reg = await conn.fetchval("SELECT to_regclass($1)", candidate_table)
                     if reg is not None:
@@ -388,10 +387,6 @@ async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
                                 deleted_rag_chunks = int(str(res_tag or "").split()[-1])
                             except (ValueError, IndexError):
                                 deleted_rag_chunks = 0
-                await conn.execute(
-                    "DELETE FROM agent.agent_document_versions WHERE tenant_key = $1 OR user_id = $1",
-                    tenant_key,
-                )
                 await conn.execute(
                     "DELETE FROM agent.agent_documents WHERE tenant_key = $1 OR user_id = $1",
                     tenant_key,
@@ -429,15 +424,7 @@ async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
                     tenant_key,
                 )
                 await conn.execute(
-                    "DELETE FROM agent.agent_runtime_task_events WHERE user_id = $1",
-                    tenant_key,
-                )
-                await conn.execute(
                     "DELETE FROM agent.agent_runtime_tasks WHERE tenant_key = $1 OR user_id = $1",
-                    tenant_key,
-                )
-                await conn.execute(
-                    "DELETE FROM agent.agent_subagent_artifacts WHERE user_id = $1",
                     tenant_key,
                 )
                 await conn.execute(
@@ -448,19 +435,9 @@ async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
                     "DELETE FROM agent.agent_cron_jobs WHERE user_id = $1",
                     tenant_key,
                 )
-                await conn.execute(
-                    "DELETE FROM agent.agent_action_usage WHERE user_id = $1",
-                    tenant_key,
-                )
-                await conn.execute(
-                    "DELETE FROM agent.agent_user_state WHERE tenant_key = $1 OR user_id = $1",
-                    tenant_key,
-                )
-                # 兼容后续安全本体表与前缀缓存表（若已存在则一并清空，严禁运行时建表）
+                # 兼容安全本体表（若已存在则一并清空，严禁运行时建表）
                 for candidate_table, col_expr in (
-                    ("agent.user_safety_ontology", "tenant_key = $1 OR user_id = $1"),
-                    ("agent.safety_ontology_records", "tenant_key = $1 OR user_id = $1"),
-                    ("agent.agent_llm_prefix_caches", "tenant_key = $1"),
+                    ("agent.user_safety_ontology", "user_id = $1"),
                 ):
                     reg = await conn.fetchval("SELECT to_regclass($1)", candidate_table)
                     if reg is not None:

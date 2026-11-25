@@ -187,26 +187,8 @@ class DocumentRepository:
             return []
         task_ids = task_ids[:50]
         limit = max(1, min(int(limit or 20), 100))
-        async with self._db.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT version_id, document_id AS doc_id, COALESCE(tenant_key, user_id) AS tenant_key,
-                       doc_type, doc_name, version AS version_no, content_hash,
-                       change_summary, change_source, source_task_id,
-                       session_id AS session_key, trace_id, message_seq_start,
-                       message_seq_end, operator_id, created_at
-                FROM agent.agent_document_versions
-                WHERE user_id = $1
-                  AND source_task_id = ANY($2::text[])
-                  AND deleted = false
-                ORDER BY created_at DESC, version DESC
-                LIMIT $3
-                """,
-                tenant_key,
-                task_ids,
-                limit,
-            )
-        return [_format_version_row(dict(row)) for row in rows]
+        del tenant_key, task_ids, limit
+        return []
 
     async def list_recent_versions_for_session(
         self,
@@ -215,32 +197,9 @@ class DocumentRepository:
         session_key: str,
         limit: int = 10,
     ) -> list[dict[str, Any]]:
-        """查询与指定会话近期关联的文档变更版本记录列表。"""
-        tenant_key = str(tenant_key or "").strip()
-        session_key = str(session_key or "").strip()
-        if not tenant_key or not session_key:
-            return []
-        limit = max(1, min(int(limit or 10), 50))
-        async with self._db.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT version_id, document_id AS doc_id, COALESCE(tenant_key, user_id) AS tenant_key,
-                       doc_type, doc_name, version AS version_no, content_hash,
-                       change_summary, change_source, source_task_id,
-                       session_id AS session_key, trace_id, message_seq_start,
-                       message_seq_end, operator_id, created_at
-                FROM agent.agent_document_versions
-                WHERE user_id = $1
-                  AND session_id = $2
-                  AND deleted = false
-                ORDER BY created_at DESC, version DESC
-                LIMIT $3
-                """,
-                tenant_key,
-                session_key,
-                limit,
-            )
-        return [_format_version_row(dict(row)) for row in rows]
+        """版本快照黑洞表已下线，返回空列表。"""
+        del tenant_key, session_key, limit
+        return []
 
     async def set(
         self,
@@ -354,39 +313,7 @@ class DocumentRepository:
                     _trim(meta.source_task_id, 64),
                     json.dumps(metadata, ensure_ascii=False, default=str),
                 )
-                await conn.execute(
-                    """
-                    INSERT INTO agent.agent_document_versions
-                        (version_id, document_id, user_id, tenant_key, doc_type, doc_name,
-                         version, content_markdown, content_hash, change_summary,
-                         change_source, source_task_id, session_id, trace_id,
-                         message_seq_start, message_seq_end, operator_id,
-                         created_at, updated_at, deleted)
-                    VALUES
-                        ($1, $2, $3, $3, $4, $5,
-                         $6, $7, $8, $9,
-                         $10, $11, $12, $13,
-                         $14, $15, $16,
-                         now(), now(), false)
-                    ON CONFLICT (version_id) DO NOTHING
-                    """,
-                    f"{document_id}:{next_version}",
-                    document_id,
-                    tenant_key,
-                    doc_type,
-                    doc_name,
-                    next_version,
-                    content,
-                    content_hash,
-                    _trim(meta.change_summary, 512),
-                    _trim(meta.change_source, 64),
-                    _trim(meta.source_task_id, 64),
-                    _trim(meta.session_key, 256),
-                    _trim(meta.trace_id, 64),
-                    meta.message_seq_start,
-                    meta.message_seq_end,
-                    _trim(meta.operator_id, 255),
-                )
+                # 文档版本快照黑洞表已在 Ticket 10 下线，不再写黑洞表。
 
 
 def _trim(value: str | None, limit: int) -> str | None:

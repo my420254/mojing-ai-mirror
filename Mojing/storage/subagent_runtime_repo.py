@@ -176,34 +176,8 @@ class SubagentRuntimeRepository:
                     "source_refs": artifact.source_refs,
                     "metadata": metadata,
                 }
-                await conn.execute(
-                    """
-                    INSERT INTO agent.agent_subagent_artifacts
-                        (artifact_id, run_id, user_id, artifact_type, title,
-                         content_text, content_json, object_ref,
-                         created_at, updated_at, deleted)
-                    VALUES
-                        ($1, $2, $3, $4, $5,
-                         $6, $7::jsonb, $8,
-                         $9, $10, false)
-                    ON CONFLICT (artifact_id) DO UPDATE SET
-                        content_text=EXCLUDED.content_text,
-                        content_json=EXCLUDED.content_json,
-                        object_ref=EXCLUDED.object_ref,
-                        updated_at=EXCLUDED.updated_at,
-                        deleted=false
-                    """,
-                    artifact.artifact_id,
-                    artifact.run_id,
-                    tenant_key,
-                    artifact.artifact_type,
-                    artifact.key,
-                    artifact.content,
-                    _json_or_none(content_json) or "{}",
-                    metadata.get("object_ref"),
-                    _dt_pg(artifact.created_at_ms),
-                    _dt_pg(artifact.updated_at_ms),
-                )
+                # 子智能体产物黑洞表已在 Ticket 10 下线，不再写黑洞表。
+                del content_json
 
     async def _pg_output_json(self, run_id: str) -> dict[str, Any]:
         async with self._db.acquire() as conn:

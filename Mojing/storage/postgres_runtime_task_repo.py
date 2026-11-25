@@ -628,36 +628,6 @@ class PostgresRuntimeTaskRepository:
                 list(statuses),
             )
 
-            for r in rows:
-                try:
-                    await conn.execute(
-                        """
-                        INSERT INTO agent.agent_runtime_task_events
-                            (event_id, task_id, user_id, event_type, from_status, to_status,
-                             external_status, external_service, external_task_id, trace_id,
-                             error_message, created_at, updated_at, deleted)
-                        VALUES
-                            ($1, $2, $3, 'timeout', $4, 'failed',
-                             'failed', $5, $6, $7,
-                             $8, now(), now(), false)
-                        ON CONFLICT (event_id) DO NOTHING
-                        """,
-                        f"{r['task_id']}:timeout:{datetime.now(UTC).timestamp()}",
-                        r["task_id"],
-                        r["user_id"] or "",
-                        r["status"],
-                        r["external_service"],
-                        r["external_task_id"],
-                        r["trace_id"],
-                        error_message[:2000],
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "fail_stale_tasks record event error for task {}: {}",
-                        r["task_id"],
-                        exc,
-                    )
-
             return len(task_ids)
 
     async def get(self, task_id: str) -> RuntimeTaskRecord | None:
@@ -1103,42 +1073,5 @@ class PostgresRuntimeTaskRepository:
         trace_id: str | None = None,
         error_message: str | None = None,
     ) -> None:
-        row = await conn.fetchrow(
-            """
-            SELECT user_id, status, external_service, external_task_id, trace_id
-            FROM agent.agent_runtime_tasks
-            WHERE task_id = $1
-            """,
-            task_id,
-        )
-        if not row:
-            return
-        await conn.execute(
-            """
-            INSERT INTO agent.agent_runtime_task_events
-                (event_id, task_id, user_id, event_type, from_status, to_status,
-                 external_status, external_service, external_task_id, trace_id,
-                 error_message, created_at, updated_at, deleted)
-            VALUES
-                ($1, $2, $3, 'status_changed', $4, $5,
-                 $5, $6, $7, $8,
-                 $9, now(), now(), false)
-            ON CONFLICT (event_id) DO NOTHING
-            """,
-            f"{task_id}:{to_status}:{datetime.now(UTC).timestamp()}",
-            task_id,
-            user_id or row["user_id"] or "",
-            row["status"],
-            to_status,
-            row["external_service"],
-            external_task_id or row["external_task_id"],
-            trace_id or row["trace_id"],
-            error_message,
-        )
-
-
-def _rows_changed(status: Any) -> bool:
-    try:
-        return int(str(status).rsplit(" ", 1)[-1]) > 0
-    except (TypeError, ValueError):
-        return True
+        del conn, task_id, to_status, user_id, external_task_id, trace_id, error_message
+        return None

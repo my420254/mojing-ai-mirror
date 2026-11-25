@@ -224,6 +224,9 @@ async def build_infrastructure() -> InfrastructureBundle:
             weather_service.set_redis_client(redis_client)
             document_repo.set_redis_client(redis_client)
             skincare_cabinet_service.set_redis_client(redis_client)
+            llm_cache_repo._redis = redis_client
+            tenant_state_repo._redis = redis_client
+            action_usage_repo._redis = redis_client
             session_guard = SessionGuard(redis_client, scope_locks=task_scope_locks)
             tool_cache = ToolResultCache(redis_client)
             if (
