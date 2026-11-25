@@ -162,9 +162,8 @@ class DeepReportGate:
                 reason="deep_report_already_today",
                 phase="already_available",
                 message_focus=(
-                    "今天已经有一份深度报告。请打开已有报告继续解释；"
-                    "只有用户明确说重新生成、再来一版或刷新时，才可以再生成一次。"
-                    "不要说已经开始生成新报告。"
+                    "今天已经为你生成过一份深度肌肤报告啦～你可以直接点击底部「报告」查看最新报告；"
+                    "如果想重新生成一版，跟我说「重新生成深度报告」就可以哦。"
                 ),
                 facts={"capability": "deep_report"},
             )
