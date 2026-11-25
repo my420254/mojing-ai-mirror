@@ -169,3 +169,21 @@ func (s store) insertRetry(ctx context.Context, userID, originalID, retryID stri
 		on conflict (task_id) do nothing`, retryID, originalID, userID)
 	return err
 }
+
+func (s store) updateProgress(ctx context.Context, taskID, status, stage string, progressPercent int) (string, error) {
+	var userID string
+	err := s.db.QueryRow(ctx, `update backend.backend_tasks
+		set status = case
+				when status in ('completed', 'failed', 'cancelled') then status
+				else coalesce(nullif($2, ''), status)
+			end,
+			stage = coalesce(nullif($3, ''), stage),
+			progress_percent = greatest(coalesce(progress_percent, 0), $4),
+			updated_at = now()
+		where task_id = $1 and deleted = false
+		returning user_id::text`, taskID, status, stage, progressPercent).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errNotFound
+	}
+	return userID, err
+}

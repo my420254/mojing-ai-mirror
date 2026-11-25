@@ -164,6 +164,7 @@ func run(logger *slog.Logger) error {
 		publisher, cfg.Location, logger)
 	taskSvc.Register(app)
 	taskSvc.RegisterJourney(authedAPI)
+	taskSvc.RegisterAgent(groups.Agent)
 
 	// 7. 装配外部内容/算法上游代理（测肤、肌肤日记、深度报告、护肤品库、拍照处理等）。
 	ext := cfg.External

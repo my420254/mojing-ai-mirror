@@ -49,6 +49,51 @@ func (s *Service) RegisterJourney(g *gin.RouterGroup) {
 	g.POST("/agent/journey/event", s.journeyEvent)
 }
 
+// RegisterAgent 将供 mojing_agent 回调的内部任务进度投影接口挂载到 /internal/agent 路由组。
+func (s *Service) RegisterAgent(g *gin.RouterGroup) {
+	g.POST("/tasks/:task_id/progress", s.projectProgress)
+}
+
+type progressProjectionBody struct {
+	Status          string `json:"status"`
+	Stage           string `json:"stage"`
+	ProgressPercent int    `json:"progress_percent"`
+}
+
+func (s *Service) projectProgress(c *gin.Context) {
+	taskID := strings.TrimSpace(c.Param("task_id"))
+	if taskID == "" {
+		httpx.AgentJSON(c, nil, httpx.InvalidParameter("task_id is required"))
+		return
+	}
+	var body progressProjectionBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		httpx.AgentJSON(c, nil, httpx.BindError(err))
+		return
+	}
+	if body.ProgressPercent < 0 || body.ProgressPercent > 100 {
+		httpx.AgentJSON(c, nil, httpx.InvalidParameter("progress_percent must be between 0 and 100"))
+		return
+	}
+	if s.store.db == nil {
+		httpx.AgentJSON(c, nil, httpx.Unavailable("POSTGRES_UNAVAILABLE"))
+		return
+	}
+	userID, err := s.store.updateProgress(c.Request.Context(), taskID, body.Status, body.Stage, body.ProgressPercent)
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			httpx.AgentJSON(c, nil, httpx.NotFound("TASK_NOT_FOUND"))
+			return
+		}
+		httpx.AgentJSON(c, nil, err)
+		return
+	}
+	if userID != "" {
+		s.publish(c.Request.Context(), userID, taskID)
+	}
+	httpx.AgentJSON(c, gin.H{"ok": true, "task_id": taskID}, nil)
+}
+
 // journeyEvent 接收小程序端上报的用户旅程埋点/状态事件，透传给 mojing_agent 记录。
 func (s *Service) journeyEvent(c *gin.Context) {
 	var body struct {
