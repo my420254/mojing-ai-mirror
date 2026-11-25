@@ -91,3 +91,18 @@ func TestServiceModelSyncsStaleTaskCard(t *testing.T) {
 		t.Fatalf("primary_action=%#v", actObj)
 	}
 }
+
+func TestTaskTypeFilterAliasesIncludesSkinDiaryGeneration(t *testing.T) {
+	clause, args := buildTaskTypeWhereClause("skin_diary")
+	if clause != ` and task_type in ('skin_diary', 'skin_diary_generation')` || len(args) != 0 {
+		t.Fatalf("skin_diary clause=%q args=%v", clause, args)
+	}
+	clause2, args2 := buildTaskTypeWhereClause("skin_diary_generation")
+	if clause2 != ` and task_type in ('skin_diary', 'skin_diary_generation')` || len(args2) != 0 {
+		t.Fatalf("skin_diary_generation clause=%q args=%v", clause2, args2)
+	}
+	clause3, args3 := buildTaskTypeWhereClause("deep_report")
+	if clause3 != ` and task_type in ('deep_report', 'deep_research')` || len(args3) != 0 {
+		t.Fatalf("deep_report clause=%q args=%v", clause3, args3)
+	}
+}

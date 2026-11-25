@@ -59,19 +59,29 @@ type listFilter struct {
 	Limit, Offset            int
 }
 
+func buildTaskTypeWhereClause(rawTaskType string) (string, []any) {
+	t := strings.TrimSpace(rawTaskType)
+	if t == "" {
+		return "", nil
+	}
+	if t == "deep_report" || t == "deep_research" {
+		return ` and task_type in ('deep_report', 'deep_research')`, nil
+	}
+	if t == "skin_diary" || t == "skin_diary_generation" {
+		return ` and task_type in ('skin_diary', 'skin_diary_generation')`, nil
+	}
+	return ` and task_type = $2`, []any{t}
+}
+
 // list 分页查询用户的未软删除任务列表，并返回总条数 total。
-// 兼容性说明：当查询参数 task_type 为 "deep_report" 或 "deep_research" 时，
-// 统一按 IN ('deep_report', 'deep_research') 查询，兼容历史新旧任务类型命名。
+// 兼容性说明：当查询参数 task_type 为 "deep_report"/"deep_research" 或 "skin_diary"/"skin_diary_generation" 时，
+// 统一按 IN (...) 查询，兼容历史新旧任务类型命名。
 func (s store) list(ctx context.Context, f listFilter) ([]record, int, error) {
 	where := `user_id = $1 and deleted = false`
 	args := []any{f.UserID}
-	if t := strings.TrimSpace(f.TaskType); t != "" {
-		if t == "deep_report" || t == "deep_research" {
-			where += ` and task_type in ('deep_report', 'deep_research')`
-		} else {
-			args = append(args, t)
-			where += ` and task_type = $` + strconv.Itoa(len(args))
-		}
+	if clause, extraArgs := buildTaskTypeWhereClause(f.TaskType); clause != "" {
+		where += clause
+		args = append(args, extraArgs...)
 	}
 	if st := strings.TrimSpace(f.Status); st != "" {
 		args = append(args, st)
