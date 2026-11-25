@@ -709,11 +709,11 @@ export function handleLocalPrivateMockRequest<T = unknown>(
       summary: '整体肤质健康强韧，屏障功能极佳，抗老与控油维度表现优异。建议持续做好基础防晒与夜间修护。',
       hasOverview: true,
       radarDimensions: [
-        { name: '水润度', score: 85, level: '良好' },
-        { name: '控油度', score: 80, level: '正常' },
-        { name: '平滑度', score: 88, level: '优秀' },
-        { name: '敏感度', score: 92, level: '健康' },
-        { name: '紧致度', score: 84, level: '良好' },
+        { name: '匀净度', score: 85, level: '良好' },
+        { name: '水油平衡', score: 80, level: '正常' },
+        { name: '纹理细腻度', score: 88, level: '优秀' },
+        { name: '紧致抗老度', score: 92, level: '健康' },
+        { name: '屏障健康度', score: 84, level: '良好' },
       ],
     }
     if (u.includes('/growth-chart')) {

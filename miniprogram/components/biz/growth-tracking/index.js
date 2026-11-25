@@ -18,7 +18,7 @@ const LEVEL_COLORS = { '超棒': '#7faf96', '稳定': '#5a9bb8', '需留意': '#
 const CHART_LINE_COLOR = '#cf89a3'
 
 // 维度切换 tabs：顺序锁定，与五维基准状态保持一致
-const DIM_TABS = ['综合', '匀净度', '水油平衡', '纹理细腻', '紧致抗老', '健康度']
+const DIM_TABS = ['综合', '匀净度', '水油平衡', '纹理细腻度', '紧致抗老度', '屏障健康度']
 
 // 命中检测半径（CSS 像素）
 const HIT_RADIUS = 24
