@@ -153,22 +153,6 @@ async def _update_task_progress(
                 step_name,
                 f"[{percent}%] {stage_label}",
             )
-            await conn.execute(
-                """
-                UPDATE backend.backend_tasks
-                SET progress_percent = $2,
-                    stage_code = $3,
-                    stage_name = $4,
-                    status = CASE WHEN $2 >= 100 THEN 'succeeded' ELSE 'running' END,
-                    updated_at = NOW()
-                WHERE task_id = $1 AND user_id = $5::uuid
-                """,
-                task_id,
-                percent,
-                step_name,
-                stage_label,
-                user_id,
-            )
     except Exception as exc:
         logger.debug("deep_research progress update skipped: {}", exc)
 

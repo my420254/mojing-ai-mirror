@@ -7,11 +7,37 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import random
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 from loguru import logger
+
+_T = TypeVar("_T")
+
+class _AsyncSingleFlightGroup:
+    """同进程异步防击穿合并锁：同一键并发回源仅执行一次 loader，并隔离单个调用方取消。"""
+
+    def __init__(self) -> None:
+        self._inflight: dict[str, asyncio.Task[Any]] = {}
+
+    async def do(self, key: str, loader: Callable[[], Awaitable[_T]]) -> _T:
+        task = self._inflight.get(key)
+        if task is None:
+            task = asyncio.create_task(loader())
+            self._inflight[key] = task
+
+            def _cleanup(done: asyncio.Task[Any], k: str = key) -> None:
+                if self._inflight.get(k) is done:
+                    self._inflight.pop(k, None)
+
+            task.add_done_callback(_cleanup)
+        return await asyncio.shield(task)
+
+
+_CACHE_SINGLEFLIGHT = _AsyncSingleFlightGroup()
 
 DOC_CACHE_TTL_SECONDS = 600
 DOC_CACHE_JITTER_SECONDS = 60
@@ -238,3 +264,61 @@ async def invalidate_cached_cabinet(
         await redis_client.delete(*keys)
     except Exception as exc:
         logger.warning("Redis 护肤柜缓存批量失效失败: user_id={} err={}", clean_uid, exc)
+
+
+async def get_or_load_document(
+    redis_client: Any | None,
+    tenant_key: str,
+    doc_name: str,
+    loader: Callable[[], Awaitable[str | None]],
+) -> str | None:
+    """带同进程 singleflight 合并锁、60s 空值哨兵与 Redis 断连降级的文档读取入口。"""
+    clean_tenant = str(tenant_key or "").strip()
+    clean_doc = str(doc_name or "").strip()
+    if not clean_tenant or not clean_doc:
+        return None
+    hit, cached = await get_cached_document(redis_client, clean_tenant, clean_doc)
+    if hit:
+        return cached
+    key = document_cache_key(clean_tenant, clean_doc)
+
+    async def _load_and_fill() -> str | None:
+        hit_inner, cached_inner = await get_cached_document(
+            redis_client, clean_tenant, clean_doc
+        )
+        if hit_inner:
+            return cached_inner
+        content = await loader()
+        await set_cached_document(redis_client, clean_tenant, clean_doc, content)
+        return content
+
+    return await _CACHE_SINGLEFLIGHT.do(f"doc:{key}", _load_and_fill)
+
+
+async def get_or_load_cabinet_scope(
+    redis_client: Any | None,
+    user_id: str,
+    scope: str,
+    loader: Callable[[], Awaitable[list[dict[str, Any]]]],
+) -> list[dict[str, Any]]:
+    """带同进程 singleflight 合并锁、随机抖动 TTL 与 Redis 断连降级的护肤柜范围读取入口。"""
+    clean_uid = str(user_id or "").strip()
+    clean_scope = str(scope or "in_cabinet").strip()
+    if not clean_uid:
+        return []
+    cached = await get_cached_cabinet_scope(redis_client, clean_uid, clean_scope)
+    if cached is not None:
+        return cached
+    key = cabinet_scope_cache_key(clean_uid, clean_scope)
+
+    async def _load_and_fill() -> list[dict[str, Any]]:
+        cached_inner = await get_cached_cabinet_scope(
+            redis_client, clean_uid, clean_scope
+        )
+        if cached_inner is not None:
+            return cached_inner
+        items = await loader()
+        await set_cached_cabinet_scope(redis_client, clean_uid, clean_scope, items)
+        return items
+
+    return await _CACHE_SINGLEFLIGHT.do(f"cabinet:{key}", _load_and_fill)

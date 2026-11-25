@@ -22,9 +22,8 @@ from typing import Any
 
 from Mojing.infra.json_utils import parse_json_dict as _parse_json
 from Mojing.infra.user_read_cache import (
-    get_cached_document,
+    get_or_load_document,
     invalidate_cached_document,
-    set_cached_document,
 )
 from Mojing.storage.database import Database
 
@@ -114,32 +113,33 @@ class DocumentRepository:
         self._redis = redis_client
 
     async def get(self, tenant_key: str, doc_name: str) -> str | None:
-        """按 Cache-Aside 策略读取文档正文，命中 Redis 时免查 PostgreSQL，未命中回源并回填。"""
-        hit, cached = await get_cached_document(self._redis, tenant_key, doc_name)
-        if hit:
-            return cached
-        ctx = (
-            self._db.acquire_readonly(tenant_key=tenant_key)
-            if hasattr(self._db, "acquire_readonly")
-            else self._db.acquire()
-        )
-        async with ctx as conn:
-            row = await conn.fetchrow(
-                """
-                SELECT content_markdown
-                FROM agent.agent_documents
-                WHERE user_id = $1
-                  AND document_name = $2
-                  AND deleted = false
-                ORDER BY updated_at DESC
-                LIMIT 1
-                """,
-                tenant_key,
-                doc_name,
+        """按 Cache-Aside + Singleflight 策略读取文档正文，命中 Redis 时免查 PostgreSQL，未命中合并回源并回填。"""
+
+        async def _load_from_pg() -> str | None:
+            ctx = (
+                self._db.acquire_readonly(tenant_key=tenant_key)
+                if hasattr(self._db, "acquire_readonly")
+                else self._db.acquire()
             )
-        content = row["content_markdown"] if row else None
-        await set_cached_document(self._redis, tenant_key, doc_name, content)
-        return content
+            async with ctx as conn:
+                row = await conn.fetchrow(
+                    """
+                    SELECT content_markdown
+                    FROM agent.agent_documents
+                    WHERE user_id = $1
+                      AND document_name = $2
+                      AND deleted = false
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    tenant_key,
+                    doc_name,
+                )
+            return row["content_markdown"] if row else None
+
+        return await get_or_load_document(
+            self._redis, tenant_key, doc_name, _load_from_pg
+        )
 
     async def get_metadata(
         self, tenant_key: str, doc_name: str

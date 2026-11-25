@@ -166,17 +166,9 @@ def test_deep_report_syncs_progress_and_auto_submits_skin_analysis() -> None:
 
     assert result.status == "succeeded"
     assert result.details["report_id"] == "rep-live-1"
-
-    backend_task_updates = [
-        args for sql, args in db.calls if "UPDATE backend.backend_tasks" in sql
-    ]
-    statuses = [a[1] for a in backend_task_updates]
-    progresses = [a[3] for a in backend_task_updates]
-    assert "progress" in statuses
-    assert statuses[-1] == "completed"
-    assert 55 in progresses
-    assert progresses[-1] == 100
-    assert backend_task_updates[-1][4] == "rep-live-1"
+    # Ticket 04: Python 不再直写 backend.backend_tasks，仅更新 agent.agent_runtime_tasks 并由事件链路同步状态
+    assert not any("UPDATE backend.backend_tasks" in sql for sql, _ in db.calls)
+    assert any("UPDATE agent.agent_runtime_tasks" in sql for sql, _ in db.calls)
     assert any("INSERT INTO backend.skin_analyses" in sql for sql, _ in db.calls)
     assert any("INSERT INTO backend.deep_reports" in sql for sql, _ in db.calls)
 
@@ -219,11 +211,7 @@ def test_deep_report_marks_backend_task_failed_on_external_error() -> None:
 
     assert result.status == "failed"
     assert result.error == "SOURCE_MISSING"
-    backend_task_updates = [
-        args for sql, args in db.calls if "UPDATE backend.backend_tasks" in sql
-    ]
-    assert backend_task_updates[-1][1] == "failed"
-    assert backend_task_updates[-1][5] == "SOURCE_MISSING"
+    assert not any("UPDATE backend.backend_tasks" in sql for sql, _ in db.calls)
 
 
 class _FakeCabinetRepo:
@@ -853,7 +841,7 @@ def test_deep_report_completion_activation_and_card_sync_called_cleanly() -> Non
 
     assert res.status == "succeeded"
     assert len(activation_enqueued) == 1
-    assert any("UPDATE backend.chat_messages" in sql for sql, _ in db.calls)
+    assert not any("UPDATE backend.chat_messages" in sql for sql, _ in db.calls)
 
 
 

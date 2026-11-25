@@ -108,74 +108,12 @@ async def _update_backend_task(
     failure_message: str | None = None,
     result_summary: str | None = None,
 ) -> None:
-    """尽力同步更新 ''backend.backend_tasks'' 与对话消息中的任务进度及终态卡片快照。"""
+    """Single-Writer 边界收口：Python Executor 严禁直写 backend.backend_tasks / backend.chat_messages，仅维护自身 agent_runtime_tasks 心跳，进度与终态统一经 Kafka 由 mojing-worker 单点落账。"""
+    del status, stage, progress_percent, content_id, failure_code, failure_message, result_summary
     if db is None or not hasattr(db, "acquire") or not task_id:
         return
-    terminal_card_str = await _build_terminal_card_json(
-        task_id=task_id,
-        status=status,
-        content_id=content_id,
-        failure_message=failure_message,
-    )
-    pct_val = (
-        max(0, min(100, int(progress_percent)))
-        if progress_percent is not None
-        else None
-    )
     try:
         async with db.acquire() as conn:
-            await conn.execute(
-                """
-                UPDATE backend.backend_tasks
-                SET status = $2,
-                    stage = COALESCE($3, stage),
-                    progress_percent = COALESCE($4, progress_percent),
-                    content_id = COALESCE($5, content_id),
-                    failure_code = COALESCE($6, failure_code),
-                    failure_message = COALESCE($7, failure_message),
-                    result_summary = COALESCE($8, result_summary),
-                    card_json = CASE
-                        WHEN card_json IS NULL OR COALESCE(card_json->>'dismissed', 'false') = 'true' THEN card_json
-                        WHEN $9::jsonb IS NOT NULL THEN jsonb_set(
-                            $9::jsonb,
-                            '{revision}',
-                            to_jsonb(COALESCE((card_json->>'revision')::bigint, 0) + 1),
-                            true
-                        )
-                        WHEN card_json->>'card_kind' = 'task' AND $4::int IS NOT NULL THEN jsonb_set(
-                            jsonb_set(
-                                jsonb_set(card_json, '{task,progress_percent}', to_jsonb($4::int), true),
-                                '{task,stage}',
-                                to_jsonb(COALESCE(NULLIF($3::text, ''), COALESCE(card_json->'task'->>'stage', ''))),
-                                true
-                            ),
-                            '{revision}',
-                            to_jsonb(COALESCE((card_json->>'revision')::bigint, 0) + 1),
-                            true
-                        )
-                        ELSE card_json
-                    END,
-                    status_changed_at = NOW(),
-                    updated_at = NOW()
-                WHERE task_id = $1 AND deleted = FALSE
-                """,
-                task_id,
-                status,
-                stage,
-                progress_percent,
-                content_id,
-                failure_code,
-                failure_message,
-                result_summary,
-                terminal_card_str,
-            )
-            await _sync_chat_message_card_json(
-                conn,
-                task_id=task_id,
-                stage=str(stage or "").strip(),
-                progress_percent=pct_val,
-                terminal_card_str=terminal_card_str,
-            )
             await conn.execute(
                 """
                 UPDATE agent.agent_runtime_tasks
@@ -185,66 +123,7 @@ async def _update_backend_task(
                 task_id,
             )
     except Exception as exc:
-        logger.debug("executor.deep_research backend_tasks update skipped: {}", exc)
-
-
-async def _sync_chat_message_card_json(
-    conn: Any,
-    *,
-    task_id: str,
-    stage: str,
-    progress_percent: int | None,
-    terminal_card_str: str | None,
-) -> None:
-    """使聊天窗口中活跃的任务状态卡片与 ''backend.backend_tasks'' 数据库记录保持一致。"""
-    if terminal_card_str is not None:
-        await conn.execute(
-            """
-            UPDATE backend.chat_messages
-            SET card_json = jsonb_set(
-                $2::jsonb,
-                '{revision}',
-                to_jsonb(COALESCE((card_json->>'revision')::bigint, 0) + 1),
-                true
-            )
-            WHERE deleted = FALSE
-              AND card_json IS NOT NULL
-              AND card_json->>'card_kind' = 'task'
-              AND (task_id = $1 OR card_json->'task'->>'task_id' = $1)
-            """,
-            task_id,
-            terminal_card_str,
-        )
-        return
-    if progress_percent is not None:
-        await conn.execute(
-            """
-            UPDATE backend.chat_messages
-            SET card_json = jsonb_set(
-                jsonb_set(
-                    jsonb_set(
-                        card_json,
-                        '{task,progress_percent}',
-                        to_jsonb($2::int),
-                        true
-                    ),
-                    '{task,stage}',
-                    to_jsonb(COALESCE(NULLIF($3::text, ''), COALESCE(card_json->'task'->>'stage', ''))),
-                    true
-                ),
-                '{revision}',
-                to_jsonb(COALESCE((card_json->>'revision')::bigint, 0) + 1),
-                true
-            )
-            WHERE deleted = FALSE
-              AND card_json IS NOT NULL
-              AND card_json->>'card_kind' = 'task'
-              AND (task_id = $1 OR card_json->'task'->>'task_id' = $1)
-            """,
-            task_id,
-            progress_percent,
-            stage,
-        )
+        logger.debug("executor.deep_research agent_runtime_tasks touch skipped: {}", exc)
 
 
 def _is_expired_presigned_url(url: str) -> bool:
@@ -269,10 +148,11 @@ def _is_expired_presigned_url(url: str) -> bool:
 
 async def _is_task_cancelled(db: Any, task_id: str) -> bool:
     """检查当前深度报告任务是否已被用户或后台接口标记为取消。"""
-    if db is None or not hasattr(db, "acquire") or not task_id:
+    if db is None or (not hasattr(db, "acquire_readonly") and not hasattr(db, "acquire")) or not task_id:
         return False
+    acq = db.acquire_readonly if hasattr(db, "acquire_readonly") else db.acquire
     try:
-        async with db.acquire() as conn:
+        async with acq() as conn:
             bt_row = await conn.fetchrow(
                 "SELECT status FROM backend.backend_tasks WHERE task_id = $1 AND deleted = FALSE LIMIT 1",
                 task_id,

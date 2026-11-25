@@ -367,22 +367,6 @@ async def _execute_external_skin_diary(
                     latest_image_url,
                     json.dumps(diary_content, ensure_ascii=False),
                 )
-                await conn.execute(
-                    """
-                    UPDATE backend.backend_tasks
-                    SET status = 'completed',
-                        stage = 'content_finalize',
-                        progress_percent = 100,
-                        content_id = $2,
-                        result_summary = $3,
-                        status_changed_at = NOW(),
-                        updated_at = NOW()
-                    WHERE task_id = $1 AND deleted = FALSE
-                    """,
-                    task.task_id,
-                    diary_id,
-                    summary,
-                )
         except Exception as exc:
             logger.warning("executor.skin_diary PG persist failed: {}", exc)
             return TaskExecutionResult.failed(

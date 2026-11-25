@@ -9,9 +9,8 @@ from uuid import uuid4
 from loguru import logger
 
 from Mojing.infra.user_read_cache import (
-    get_cached_cabinet_scope,
+    get_or_load_cabinet_scope,
     invalidate_cached_cabinet,
-    set_cached_cabinet_scope,
 )
 from Mojing.services._pg_helpers import is_uuid as _is_uuid
 from Mojing.services._pg_helpers import parse_json_dict, parse_json_list
@@ -308,21 +307,21 @@ class SkincareCabinetServiceClient:
         clean_scope = _normalize_scope(scope)
         safe_limit = max(1, min(int(limit or 5), 100))
 
-        cached = await get_cached_cabinet_scope(self._redis, clean_user_id, clean_scope)
-        if cached is not None:
-            return cached[:safe_limit]
-
         fetch_limit = max(safe_limit, 100) if self._redis is not None else safe_limit
 
         if self._db is not None:
             if not _is_uuid(clean_user_id):
                 return []
-            items = await self._pg_list_by_scope(
-                user_id=clean_user_id,
-                scope=clean_scope,
-                limit=fetch_limit,
+            items = await get_or_load_cabinet_scope(
+                self._redis,
+                clean_user_id,
+                clean_scope,
+                lambda: self._pg_list_by_scope(
+                    user_id=clean_user_id,
+                    scope=clean_scope,
+                    limit=fetch_limit,
+                ),
             )
-            await set_cached_cabinet_scope(self._redis, clean_user_id, clean_scope, items)
             return items[:safe_limit]
 
         if not self._base_url:

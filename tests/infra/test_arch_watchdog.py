@@ -510,7 +510,7 @@ class TestRatchetBoundaryAndCLISubprocess:
             f"默认全栈看门狗应返回 0，stdout={ok_proc.stdout}\nstderr={ok_proc.stderr}"
         )
 
-        # 2. --strict-zero 扫描当前未清零工作区：必须返回 1 并指出 issue-04 / issue-10 存量项
+        # 2. --strict-zero 扫描当前未清零工作区：必须返回 1 并指出 issue-10 存量项（issue-04 cross_boundary_table_write 已清零）
         strict_proc = subprocess.run(
             ["bash", str(WATCHDOG_SH), "--strict-zero"],
             cwd=str(AGENT_ROOT),
@@ -520,7 +520,7 @@ class TestRatchetBoundaryAndCLISubprocess:
         )
         assert strict_proc.returncode == 1
         assert "runtime_ddl" in strict_proc.stdout
-        assert "cross_boundary_table_write" in strict_proc.stdout
+        assert "cross_boundary_table_write" not in strict_proc.stdout
 
         # 3. --target 指向违规临时目录：返回 1；指向合规文件：返回 0
         bad_dir = tmp_path / "mutated"

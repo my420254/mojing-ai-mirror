@@ -909,10 +909,7 @@ def _build_ratchet_baseline(
 # 存量历史遗留只减不增棘轮基线（工单 01 严禁直接改动线上业务逻辑，由后续各专项工单清零）
 RATCHET_BASELINE: dict[tuple[str, str], RatchetEntry] = _build_ratchet_baseline(
     [
-        # --- 第 3 类：越界直写前台账本表（工单 04 / 05 强制 100% 清零）---
-        ("mojing_agent/Mojing/runtime/executors/deep_report.py", RULE_CROSS_BOUNDARY_WRITE, 3, "issue-04"),
-        ("mojing_agent/Mojing/runtime/executors/skin_diary.py", RULE_CROSS_BOUNDARY_WRITE, 1, "issue-04"),
-        ("mojing_agent/Mojing/subagent/deep_report/pipeline.py", RULE_CROSS_BOUNDARY_WRITE, 1, "issue-04/issue-05"),
+        # --- 第 3 类：越界直写前台账本表（工单 04 已 100% 清零，零豁免）---
         # --- 第 2 类：业务运行期私自 DDL 建表/建索引（工单 10 强制 100% 清零）---
         ("mojing_agent/Mojing/infra/daily_quota_ledger.py", RULE_RUNTIME_DDL, 2, "issue-10"),
         ("mojing_agent/Mojing/rag/personal_rag_store.py", RULE_RUNTIME_DDL, 6, "issue-10"),
