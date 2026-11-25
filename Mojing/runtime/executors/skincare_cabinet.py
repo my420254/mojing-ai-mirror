@@ -13,37 +13,101 @@ from loguru import logger
 from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 
 
-async def _lookup_skinvault_product(
-    brand: str,
-    product_name: str,
+async def _recognize_skinvault_image(
+    *,
+    image_url: str,
+    user_id: str,
 ) -> dict[str, Any] | None:
-    """向外部 SkinVault 引擎查询产品标准成分与功效资料，未命中返回 None。"""
-    base_url = str(os.getenv("SKINVAULT_BASE_URL") or "").strip().rstrip("/")
-    if not base_url:
+    """有产品图片时，调用远端 SkinVault 真实识图接口 POST /api/v2/cabinet/recognize。"""
+    base_url = (
+        str(
+            os.getenv("SKINVAULT_SERVICE_BASE_URL")
+            or os.getenv("SKINCARE_CABINET_SERVICE_BASE_URL")
+            or os.getenv("SKINVAULT_BASE_URL")
+            or ""
+        )
+        .strip()
+        .rstrip("/")
+    )
+    clean_img = str(image_url or "").strip()
+    if not base_url or not clean_img.startswith(("http://", "https://")):
         return None
-    query = f"{brand} {product_name}".strip()
     try:
-        async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
-            resp = await client.get(
-                f"{base_url}/api/v2/cabinet/products/search",
-                params={"q": query, "brand": brand, "product_name": product_name},
+        async with httpx.AsyncClient(timeout=20.0, trust_env=False) as client:
+            img_resp = await client.get(clean_img)
+            if img_resp.status_code >= 400 or not img_resp.content:
+                return None
+            resp = await client.post(
+                f"{base_url}/api/v2/cabinet/recognize",
+                data={"recognitionMode": "agent", "user_id": user_id},
+                files={"image": ("product.jpg", img_resp.content, "image/jpeg")},
             )
         if resp.status_code >= 400:
             return None
         data = resp.json() if resp.content else {}
         if isinstance(data, dict):
-            candidates = data.get("products") or data.get("list") or data.get("data")
-            if isinstance(candidates, dict):
-                candidates = candidates.get("products") or candidates.get("list") or [candidates]
-            if isinstance(candidates, list) and candidates:
-                first = candidates[0]
-                if isinstance(first, dict):
-                    return first
-            if data.get("product") and isinstance(data["product"], dict):
-                return data["product"]
+            inner = data.get("data") or data.get("product") or data
+            if isinstance(inner, dict):
+                return inner
     except Exception as exc:
-        logger.warning("executor.skincare_cabinet skinvault lookup failed: {}", exc)
+        logger.warning("executor.skincare_cabinet skinvault recognize failed: {}", exc)
     return None
+
+
+async def _lookup_local_skinvault_rag(
+    db: Any,
+    *,
+    brand: str,
+    product_name: str,
+) -> dict[str, Any] | None:
+    """纯文本调研且本地无 MQ 时，检索 agent.skinvault_rag_chunks 公共成分库匹配真实成分。"""
+    if db is None:
+        return None
+    query = f"{brand} {product_name}".strip()
+    if not query:
+        return None
+    try:
+        from Mojing.rag.skinvault_retriever import SkinVaultRetriever
+
+        chunks = await SkinVaultRetriever(db).search(query, top_k=3)
+    except Exception as exc:
+        logger.warning("executor.skincare_cabinet local rag lookup failed: {}", exc)
+        return None
+    for chunk in chunks:
+        if float(getattr(chunk, "score", 0.0) or 0.0) < 2.0:
+            continue
+        meta = getattr(chunk, "metadata", None) or {}
+        ingredients = [
+            str(x).strip() for x in (meta.get("ingredients") or []) if str(x).strip()
+        ]
+        if ingredients:
+            return {
+                "core_ingredients": ingredients,
+                "category": "",
+                "core_efficacy": [],
+                "risk_ingredients": [],
+            }
+    return None
+
+
+async def _lookup_skinvault_product(
+    brand: str,
+    product_name: str,
+    *,
+    image_url: str = "",
+    user_id: str = "",
+    db: Any = None,
+) -> dict[str, Any] | None:
+    """统一产品调研入口：有图走 /api/v2/cabinet/recognize，纯文本走本地 SkinVault RAG 成分库。"""
+    if image_url:
+        recognized = await _recognize_skinvault_image(
+            image_url=image_url, user_id=user_id
+        )
+        if recognized is not None:
+            return recognized
+    return await _lookup_local_skinvault_rag(
+        db, brand=brand, product_name=product_name
+    )
 
 
 def make_cabinet_product_research_executor(
@@ -112,7 +176,13 @@ def make_cabinet_product_research_executor(
             payload.get("image_url") or payload.get("imageUrl") or ""
         )
         if not core_ingredients:
-            looked_up = await _lookup_skinvault_product(brand, product_name)
+            looked_up = await _lookup_skinvault_product(
+                brand,
+                product_name,
+                image_url=image_url,
+                user_id=tenant_key,
+                db=getattr(skincare_cabinet_service, "_db", None),
+            )
             if isinstance(looked_up, dict):
                 core_ingredients = [
                     str(x).strip()
