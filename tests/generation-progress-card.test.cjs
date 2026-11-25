@@ -120,3 +120,20 @@ test('generation progress page localizes task service fields before rendering', 
     '关注点整理',
   )
 })
+
+test('latestRawTaskForType matches skin_diary_generation when querying skin_diary', () => {
+  const { latestRawTaskForType } = require('../miniprogram/utils/task-model.js')
+  const resp = {
+    tasks: [
+      {
+        task_id: 't-sd-1',
+        task_type: 'skin_diary_generation',
+        status: 'completed',
+        updated_at: '2026-11-25 20:29:09',
+      },
+    ],
+  }
+  const matched = latestRawTaskForType(resp, 'skin_diary')
+  assert.ok(matched)
+  assert.equal(matched.task_id, 't-sd-1')
+})

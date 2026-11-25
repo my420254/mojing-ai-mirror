@@ -75,3 +75,25 @@ test('deep-report-tab header does not render capsule-colliding history button', 
   )
   assert.equal(wxml.includes('report-tab__history-btn'), false)
 })
+
+test('buildDeepReportTabHighlights extracts score, skinType, radar bars, and signal tags', () => {
+  const view = loadTsModule('miniprogram/utils/deep-report-tab-view.ts')
+  const highlights = view.buildDeepReportTabHighlights({
+    overallScore: 84,
+    signalNames: ['雀斑', 'PIH黑痘印', '大美女', '摩擦暗沉'],
+    pageData: {
+      overview: {
+        skinAttribute: { skinType: '混合性肤质' },
+        radarDimensions: [
+          { name: '水分', value: 82 },
+          { name: '屏障', value: 78 },
+          { name: '光泽', value: 85 },
+        ],
+      },
+    },
+  })
+  assert.equal(highlights.overallScore, 84)
+  assert.equal(highlights.skinType, '混合性肤质')
+  assert.equal(highlights.radarDimensions.length, 3)
+  assert.deepEqual(highlights.signalTags, ['雀斑', 'PIH黑痘印', '摩擦暗沉'])
+})

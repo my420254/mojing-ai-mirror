@@ -13,6 +13,7 @@ import {
   type AiProtocolStreamHandle,
 } from '../../utils/ai-protocol-stream'
 import DeviceApi from '../../api/device'
+import SkinDiaryApi from '../../api/skin-diary'
 import TaskApi from '../../api/task'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { getStoredUserId } from '../../utils/user-info'
@@ -2389,17 +2390,36 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   async _refreshGuideTodayPhotoStatus() {
     try {
-      const res = await TaskApi.list({ showLoading: false, showError: false })
       const now = new Date()
       const todayPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-      const tasks = res.code === 0 && Array.isArray(res.data) ? res.data : []
-      const hasTodayPhoto = tasks.some(
-        (task) =>
-          task?.taskType === 'image_analysis' &&
+      const hasCardPhotoToday = (this.data.messages || []).some((m) => {
+        return m.hubResultCard?.sourceKind === 'skin-analysis'
+      })
+      if (hasCardPhotoToday) {
+        this.setData({ guideHasTodayPhoto: true })
+        return
+      }
+      const [taskRes, latestDiaryRes] = await Promise.all([
+        TaskApi.list({ showLoading: false, showError: false }),
+        SkinDiaryApi.getLatest({ showLoading: false, showError: false }).catch((err: unknown) => {
+          console.warn('[chat-detail] getLatest diary for guide check failed', err)
+          return null
+        }),
+      ])
+      const tasks = taskRes.code === 0 && Array.isArray(taskRes.data) ? taskRes.data : []
+      const hasTodayTask = tasks.some(
+        (task: { taskType?: string; status?: string; createdAt?: string }) =>
+          (task?.taskType === 'image_analysis' ||
+            task?.taskType === 'skin_diary' ||
+            task?.taskType === 'skin_diary_generation' ||
+            task?.taskType === 'deep_research' ||
+            task?.taskType === 'deep_report') &&
           task?.status === 'completed' &&
           String(task?.createdAt || '').slice(0, 10) === todayPrefix,
       )
-      this.setData({ guideHasTodayPhoto: hasTodayPhoto })
+      const latestAnalyzed = String(latestDiaryRes?.data?.analyzedAt || '').trim()
+      const hasTodayDiary = Boolean(latestAnalyzed && latestAnalyzed.slice(0, 10) === todayPrefix)
+      this.setData({ guideHasTodayPhoto: hasTodayTask || hasTodayDiary })
     } catch (err) {
       console.warn('[chat-detail] refresh guide photo status failed', err)
     }

@@ -34,13 +34,57 @@
       </view>
 
       <view wx:if="{{latestReport}}" class="report-tab__card report-tab__card--latest" bindtap="handleOpenLatestReport">
-        <view class="report-tab__badge report-tab__badge--ready">最新深度报告</view>
+        <view class="report-tab__card-top">
+          <view class="report-tab__badge report-tab__badge--ready">最新深度报告</view>
+          <view wx:if="{{latestReport.highlights.overallScore}}" class="report-tab__score-pill">
+            <text class="report-tab__score-num">{{latestReport.highlights.overallScore}}</text>
+            <text class="report-tab__score-unit">分</text>
+          </view>
+        </view>
         <text class="report-tab__card-title">{{latestReport.title}}</text>
+        <text wx:if="{{latestReport.highlights.skinType}}" class="report-tab__skin-type">肤质画像：{{latestReport.highlights.skinType}}</text>
         <text class="report-tab__card-sub">{{latestReport.preview}}</text>
+
+        <view wx:if="{{latestReport.highlights.signalTags.length}}" class="report-tab__tags">
+          <text wx:for="{{latestReport.highlights.signalTags}}" wx:key="*this" class="report-tab__tag">{{item}}</text>
+        </view>
+
+        <view wx:if="{{latestReport.highlights.radarDimensions.length}}" class="report-tab__radar">
+          <view wx:for="{{latestReport.highlights.radarDimensions}}" wx:key="name" class="report-tab__radar-row">
+            <text class="report-tab__radar-name">{{item.name}}</text>
+            <view class="report-tab__radar-track">
+              <view class="report-tab__radar-fill" style="width: {{item.percent}}%;"></view>
+            </view>
+            <text class="report-tab__radar-val">{{item.score}}</text>
+          </view>
+        </view>
+
         <text wx:if="{{latestReport.formattedTime}}" class="report-tab__card-time">生成于 {{latestReport.formattedTime}}</text>
         <view class="report-tab__actions">
           <button class="report-tab__cta" catchtap="handleOpenLatestReport">查看完整报告</button>
           <button class="report-tab__ghost" catchtap="handleOpenHistory">历史列表</button>
+        </view>
+      </view>
+
+      <view wx:if="{{latestReport}}" class="report-tab__card report-tab__card--chapters" bindtap="handleOpenLatestReport">
+        <text class="report-tab__section-title">报告完整维度</text>
+        <view class="report-tab__chapter-grid">
+          <view class="report-tab__chapter-item">
+            <text class="report-tab__chapter-name">五维概览</text>
+            <text class="report-tab__chapter-desc">肤质评分与维度雷达</text>
+          </view>
+          <view class="report-tab__chapter-item">
+            <text class="report-tab__chapter-name">深层破译</text>
+            <text class="report-tab__chapter-desc">局部信号与成因解析</text>
+          </view>
+          <view class="report-tab__chapter-item">
+            <text class="report-tab__chapter-name">魔法秘典</text>
+            <text class="report-tab__chapter-desc">成分搭配与护肤方案</text>
+          </view>
+          <view class="report-tab__chapter-item">
+            <text class="report-tab__chapter-name">成长追踪</text>
+            <text class="report-tab__chapter-desc">多期对比与变化趋势</text>
+          </view>
         </view>
       </view>
 

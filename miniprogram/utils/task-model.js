@@ -76,6 +76,20 @@ function isDismissedFailureRecord(value) {
     && (status === 'failed' || status === 'cancelled')
 }
 
+function taskTypeMatches(actual, expected) {
+  const a = text(actual)
+  const e = text(expected)
+  if (!a || !e) return false
+  if (a === e) return true
+  if ((e === 'skin_diary' || e === 'skin_diary_generation') && (a === 'skin_diary' || a === 'skin_diary_generation')) {
+    return true
+  }
+  if ((e === 'deep_report' || e === 'deep_research') && (a === 'deep_report' || a === 'deep_research')) {
+    return true
+  }
+  return false
+}
+
 function latestRawTaskForType(value, taskType) {
   const envelope = record(value)
   const tasks = Array.isArray(envelope.tasks) ? envelope.tasks : []
@@ -83,7 +97,7 @@ function latestRawTaskForType(value, taskType) {
   let latestTimestamp = Number.NEGATIVE_INFINITY
   for (const value of tasks) {
     const raw = record(value)
-    if (text(raw.task_type || raw.taskType) !== taskType) continue
+    if (!taskTypeMatches(raw.task_type || raw.taskType, taskType)) continue
     if (isDismissedFailureRecord(raw)) continue
     const timestamp = taskTimestamp(raw)
     if (!latest || timestamp > latestTimestamp) {

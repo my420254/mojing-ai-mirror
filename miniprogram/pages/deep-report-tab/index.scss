@@ -95,4 +95,136 @@
     line-height: 76rpx;
     padding: 0 28rpx;
   }
+
+  &__card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12rpx;
+  }
+
+  &__card-top &__badge {
+    margin-bottom: 0;
+  }
+
+  &__score-pill {
+    display: flex;
+    align-items: baseline;
+    gap: 4rpx;
+    padding: 6rpx 18rpx;
+    border-radius: 999rpx;
+    background: rgba(185, 110, 89, 0.1);
+  }
+
+  &__score-num {
+    font-size: 34rpx;
+    font-weight: 700;
+    color: #b96e59;
+  }
+
+  &__score-unit {
+    font-size: 22rpx;
+    color: #846f6a;
+  }
+
+  &__skin-type {
+    display: block;
+    margin-top: 8rpx;
+    font-size: 24rpx;
+    color: #b96e59;
+    font-weight: 500;
+  }
+
+  &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12rpx;
+    margin-top: 20rpx;
+  }
+
+  &__tag {
+    padding: 6rpx 16rpx;
+    border-radius: 999rpx;
+    background: #faf3f0;
+    color: #6d4f48;
+    font-size: 22rpx;
+  }
+
+  &__radar {
+    margin-top: 24rpx;
+    display: flex;
+    flex-direction: column;
+    gap: 14rpx;
+    padding: 20rpx 22rpx;
+    background: #fcf8f7;
+    border-radius: 20rpx;
+  }
+
+  &__radar-row {
+    display: flex;
+    align-items: center;
+    gap: 16rpx;
+  }
+
+  &__radar-name {
+    width: 96rpx;
+    font-size: 23rpx;
+    color: #5c4641;
+  }
+
+  &__radar-track {
+    flex: 1;
+    height: 12rpx;
+    border-radius: 999rpx;
+    background: #efe3df;
+    overflow: hidden;
+  }
+
+  &__radar-fill {
+    height: 100%;
+    border-radius: 999rpx;
+    background: linear-gradient(90deg, #d79583 0%, #b96e59 100%);
+  }
+
+  &__radar-val {
+    width: 44rpx;
+    text-align: right;
+    font-size: 23rpx;
+    font-weight: 600;
+    color: #3f2b27;
+  }
+
+  &__section-title {
+    display: block;
+    font-size: 28rpx;
+    font-weight: 600;
+    color: #3f2b27;
+    margin-bottom: 20rpx;
+  }
+
+  &__chapter-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16rpx;
+  }
+
+  &__chapter-item {
+    background: #fcf8f7;
+    border-radius: 18rpx;
+    padding: 20rpx 22rpx;
+  }
+
+  &__chapter-name {
+    display: block;
+    font-size: 26rpx;
+    font-weight: 600;
+    color: #3f2b27;
+  }
+
+  &__chapter-desc {
+    display: block;
+    margin-top: 6rpx;
+    font-size: 22rpx;
+    color: #846f6a;
+  }
 }

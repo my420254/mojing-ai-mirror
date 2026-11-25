@@ -46,3 +46,67 @@ export function isDeepReportTaskSuperseded(
   if (Number.isNaN(taskMs) || Number.isNaN(reportMs)) return false
   return reportMs >= taskMs
 }
+
+export interface DeepReportRadarBar {
+  name: string
+  score: number
+  percent: number
+}
+
+export interface DeepReportTabHighlights {
+  overallScore: number | null
+  skinType: string
+  radarDimensions: DeepReportRadarBar[]
+  signalTags: string[]
+}
+
+export function buildDeepReportTabHighlights(source?: {
+  overallScore?: number
+  signalNames?: string[]
+  pageData?: Record<string, unknown>
+} | null): DeepReportTabHighlights {
+  const pageData = (source?.pageData || {}) as Record<string, unknown>
+  const overview = (pageData.overview || {}) as Record<string, unknown>
+  const decode = (pageData.decode || {}) as Record<string, unknown>
+  const skinAttr = (overview.skinAttribute || {}) as Record<string, unknown>
+  const coreMetric = (overview.coreMetric || {}) as Record<string, unknown>
+
+  const rawRadar = Array.isArray(overview.radarDimensions) ? overview.radarDimensions : []
+  const radarDimensions: DeepReportRadarBar[] = rawRadar
+    .slice(0, 5)
+    .map((item) => {
+      const row = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+      const name = String(row.name || row.label || '').trim()
+      const rawVal = Number(row.value ?? row.score ?? 0)
+      const score = Number.isFinite(rawVal) ? Math.max(0, Math.min(100, Math.round(rawVal))) : 0
+      return { name, score, percent: score }
+    })
+    .filter((item) => Boolean(item.name))
+
+  const explicitScore = Number(source?.overallScore ?? coreMetric.score ?? 0)
+  let overallScore: number | null =
+    Number.isFinite(explicitScore) && explicitScore > 0 ? Math.round(explicitScore) : null
+  if (overallScore === null && radarDimensions.length > 0) {
+    const sum = radarDimensions.reduce((acc, d) => acc + d.score, 0)
+    overallScore = Math.round(sum / radarDimensions.length)
+  }
+
+  const skinType = String(skinAttr.skinType || skinAttr.label || skinAttr.type || '').trim()
+
+  const rawSignals: unknown[] = Array.isArray(source?.signalNames) && source.signalNames.length
+    ? source.signalNames
+    : (Array.isArray(decode.signals)
+        ? decode.signals.map((s) => (s && typeof s === 'object' ? (s as Record<string, unknown>).name : ''))
+        : [])
+  const signalTags = rawSignals
+    .map((s) => String(s || '').trim())
+    .filter((s) => Boolean(s) && s !== '大美女' && s !== '大帅哥')
+    .slice(0, 6)
+
+  return {
+    overallScore,
+    skinType,
+    radarDimensions,
+    signalTags,
+  }
+}

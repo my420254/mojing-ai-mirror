@@ -1,8 +1,10 @@
 import { DeepReportApi, DeepReportService } from '../../api/deep-report'
 import {
+  buildDeepReportTabHighlights,
   cleanReportPreview,
   formatReportTime,
   isDeepReportTaskSuperseded,
+  type DeepReportTabHighlights,
 } from '../../utils/deep-report-tab-view'
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
@@ -21,6 +23,7 @@ interface LatestReportView {
   title: string
   preview: string
   formattedTime: string
+  highlights: DeepReportTabHighlights
 }
 
 Page({
@@ -79,12 +82,24 @@ Page({
             }
           : null
 
+      const detail = latest?.reportId
+        ? await DeepReportService.getReport(latest.reportId).catch((err: unknown) => {
+            console.warn('[deep-report-tab] getReport highlights failed', err)
+            return null
+          })
+        : null
+
       const latestReport: LatestReportView | null = latest
         ? {
             reportId: latest.reportId,
             title: '最新深度肌肤分析报告',
             preview: cleanReportPreview(latest.summary),
             formattedTime: formatReportTime(latest.createTime),
+            highlights: buildDeepReportTabHighlights({
+              overallScore: latest.overallScore,
+              signalNames: latest.signalNames,
+              pageData: detail?.pageData,
+            }),
           }
         : null
 
