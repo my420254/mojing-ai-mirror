@@ -10,6 +10,7 @@ import {
   consumeSkinDiaryReturnTabRoute,
   DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE,
   syncCustomTabBarForPage,
+  takeSkinDiaryTabBarResetPending,
 } from '../../utils/skin-diary-tab'
 import dayjs = require('dayjs')
 import { getSafeWindowInfo } from '../../utils/window-metrics'
@@ -341,6 +342,13 @@ Page({
       this.setData({ loading: true, error: '' })
       void this._loadDiary()
       return
+    }
+    if (takeSkinDiaryTabBarResetPending() && !this.data.loading) {
+      if (this.data.recordContext !== 'today' && this.data.recordContext !== 'latest_fallback') {
+        this.setData({ loading: true, error: '' })
+        void this._loadDiary()
+        return
+      }
     }
     if (!this.data.diary && !this.data.loading && !this.data.error) {
       this.setData({ loading: true })

@@ -1,6 +1,9 @@
 import { getAccessToken } from './request'
 import { setNextPageTrigger } from './behavior-tracker'
-import { rememberSkinDiaryReturnTabRoute } from './skin-diary-tab'
+import {
+  markSkinDiaryTabBarResetPending,
+  rememberSkinDiaryReturnTabRoute,
+} from './skin-diary-tab'
 
 const HUB_TAB_AGENT_PATH = '/pages/chat-detail/index'
 const HUB_TAB_SKIN_PATH = '/pages/skin-diary/index'
@@ -39,6 +42,7 @@ export function switchHubTab(path: string, opt?: { stayOnAgent?: boolean }): boo
     const pages = getCurrentPages()
     const currentPage = pages[pages.length - 1]
     rememberSkinDiaryReturnTabRoute(currentPage?.route || '')
+    markSkinDiaryTabBarResetPending()
     setNextPageTrigger('tab_bar.skin_diary', 'page.skin_diary_home')
     wx.switchTab({ url: target })
     return true

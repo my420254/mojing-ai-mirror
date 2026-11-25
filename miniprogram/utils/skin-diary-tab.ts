@@ -1,5 +1,6 @@
 /** 肌肤页与底部导航的选中态、可见性及返回来源管理。 */
 const RETURN_TAB_ROUTE_STORAGE_KEY = 'skin_diary_return_tab_route'
+const TAB_BAR_RESET_STORAGE_KEY = 'skin_diary_tab_bar_reset_pending'
 
 export const DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE = '/pages/chat-detail/index'
 
@@ -51,6 +52,27 @@ export function consumeSkinDiaryReturnTabRoute(): string {
     /* ignore */
   }
   return returnRoute
+}
+
+export function markSkinDiaryTabBarResetPending(): void {
+  try {
+    wx.setStorageSync(TAB_BAR_RESET_STORAGE_KEY, '1')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function takeSkinDiaryTabBarResetPending(): boolean {
+  try {
+    const val = wx.getStorageSync(TAB_BAR_RESET_STORAGE_KEY)
+    if (val === '1' || val === true) {
+      wx.removeStorageSync(TAB_BAR_RESET_STORAGE_KEY)
+      return true
+    }
+  } catch {
+    /* ignore */
+  }
+  return false
 }
 
 function computeTabBarSelected(
