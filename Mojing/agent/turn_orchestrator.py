@@ -478,6 +478,62 @@ def _direct_async_task_reply(tool_name: str, outcome: Mapping[str, Any]) -> str:
     return _TOOL_FALLBACK_COPY["deep_research"]
 
 
+_WEATHER_STRIP_RE = re.compile(
+    r"(?:今天|今日|明天|明日|后天|未来|这几天|几天|这周|本周|下周|的|天气|气温|温度|紫外线|防晒|出行|湿度|如何|怎么样|怎样|好不好|冷不冷|热不热|吗|呢|啊|呀|？|\?|\s)+"
+)
+_WEATHER_DISQUALIFY_RE = re.compile(r"(护肤柜|化妆柜|深度报告|肌肤日记|拍照|自拍|提醒|日程|绑定|配网)")
+
+
+def _extract_weather_city(text: str) -> str:
+    candidate = _WEATHER_STRIP_RE.sub("", str(text or "").strip())
+    candidate = re.sub(r"^(?:查询|查一下|查下|看看|看下|帮我查|请问|想知道)", "", candidate).strip()
+    if 1 <= len(candidate) <= 12 and not any(ch.isdigit() for ch in candidate):
+        return candidate
+    return ""
+
+
+def _resolve_direct_weather_intent(
+    message: str,
+    *,
+    loop_messages: Sequence[Any] = (),
+    authorized_location: dict[str, Any] | None = None,
+) -> dict[str, str] | None:
+    """识别纯天气查询并解析城市/授权定位，直接调用 query_weather 后单次 mini_llm 输出。"""
+    clean = str(message or "").strip()
+    if not clean or len(clean) > 28:
+        return None
+    if not any(k in clean for k in ("天气", "气温", "紫外线")):
+        return None
+    if _WEATHER_DISQUALIFY_RE.search(clean):
+        return None
+    time_scope = "today"
+    if "明天" in clean or "明日" in clean:
+        time_scope = "tomorrow"
+    elif any(k in clean for k in ("后天", "未来", "几天", "这周", "本周")):
+        time_scope = "next_days"
+
+    city = _extract_weather_city(clean)
+    if not city and isinstance(authorized_location, dict) and authorized_location:
+        city = "current"
+    if not city:
+        for msg in reversed(list(loop_messages)[-8:]):
+            content = str(getattr(msg, "content", "") or "").strip()
+            if not content:
+                continue
+            m = re.search(r"([\u4e00-\u9fa5]{2,8}?)(?:今天|今日|明天|明日)?(?:是|的|天气|气温)", content)
+            if m:
+                extracted = _extract_weather_city(m.group(1))
+                if extracted:
+                    city = extracted
+                    break
+            if 2 <= len(content) <= 6 and re.fullmatch(r"[\u4e00-\u9fa5]+", content):
+                city = content
+                break
+    if not city:
+        return None
+    return {"location": city, "time_scope": time_scope}
+
+
 def _pre_expose_domain_tools_for_turn(
     message: str, media: Sequence[str] | None, loop: Any
 ) -> None:
@@ -607,6 +663,85 @@ async def _run_agent_loop(
             final_text = "".join(reply_parts) or reply_text
             turn_ctx["mark_simple_done"](final_text)
             return
+
+        weather_intent = _resolve_direct_weather_intent(
+            message,
+            loop_messages=getattr(loop, "messages", ()),
+            authorized_location=turn_ctx.get("authorized_location"),
+        )
+        if (
+            weather_intent is not None
+            and reg is not None
+            and hasattr(reg, "execute")
+            and "query_weather" in set(getattr(reg, "tool_names", ()))
+        ):
+            t_start_ns = time.time_ns()
+            w_args = {
+                "location": weather_intent["location"],
+                "focus": "skincare",
+                "time_scope": weather_intent["time_scope"],
+            }
+            res = await reg.execute(
+                ToolCall(
+                    id=f"weather_{uuid.uuid4().hex[:12]}",
+                    name="query_weather",
+                    arguments=w_args,
+                ),
+                interrupt_event=interrupt_event,
+                runtime_context={
+                    **context_metadata,
+                    "query": message,
+                    "user_query": message,
+                },
+            )
+            t_end_ns = time.time_ns()
+            t_content = str(getattr(res, "content", res))
+            tool_result_events.append(
+                {
+                    "tool_name": "query_weather",
+                    "arguments": w_args,
+                    "result": t_content,
+                    "source": "direct_weather",
+                }
+            )
+            outcome = parse_tool_outcome("query_weather", t_content)
+            observe_tool(
+                "query_weather",
+                start_time_ns=t_start_ns,
+                end_time_ns=t_end_ns,
+                input_data=w_args,
+                output_data=t_content[:1000],
+                metadata={"source": "direct_weather", "status": outcome.get("status")},
+                failure=(outcome.get("ok") is False or outcome.get("status") == "error"),
+            )
+            mini_llm = _resolve_mini_chat_model(
+                c,
+                fallback_chat_model=(
+                    getattr(c, "mini_llm", None)
+                    or getattr(c, "lite_llm", None)
+                    or getattr(c, "llm", None)
+                ),
+                max_tokens=160,
+                temperature=0.3,
+            )
+            if mini_llm is not None:
+                lc_msgs = [
+                    SystemMessage(
+                        content="你是`魔镜`。请根据下面提供的实时天气数据，用1-2句自然温暖的中文直接回答用户的天气提问，并顺带一句简短护肤/防晒提醒；严禁编造数据。"
+                    ),
+                    UserMessage(content=f"用户问题：{message}\n实时天气数据：{t_content[:1500]}"),
+                ]
+                async for chunk in mini_llm.astream(lc_msgs):
+                    if interrupt_event is not None and interrupt_event.is_set():
+                        raise asyncio.CancelledError
+                    if isinstance(chunk, AssistantMessageChunk) and chunk.content:
+                        await on_lane_token(str(chunk.content))
+                await flush_safety_gate()
+                final_text = "".join(reply_parts) or "暂时没有查到完整天气信息，请稍后再试。"
+                loop.messages.append(UserMessage(content=build_user_content(message, media)))
+                loop.messages.append(AssistantMessage(content=final_text))
+                turn_ctx["mark_simple_done"](final_text)
+                return
 
     _pre_expose_domain_tools_for_turn(message, media, loop)
 

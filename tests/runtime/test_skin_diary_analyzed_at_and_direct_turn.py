@@ -239,3 +239,117 @@ def test_direct_async_task_intent_executes_tool_with_zero_llm_calls_and_preserve
     assert len(loop.messages) == 2
 
 
+def test_direct_weather_fast_path_skips_tool_planning_llm_and_streams_single_reply() -> None:
+    import json
+
+    from Mojing.agent.turn_orchestrator import (
+        _resolve_direct_weather_intent,
+        run_self_hosted_main_turn,
+    )
+    from Mojing.llm.messages import AssistantMessageChunk
+    from Mojing.tools.base import Tool, ToolResult
+    from Mojing.tools.registry import ToolRegistry
+
+    # 1. City extraction + history fallback + non-weather rejection
+    assert _resolve_direct_weather_intent("沈阳今天天气如何", loop_messages=[]) == {
+        "location": "沈阳",
+        "time_scope": "today",
+    }
+    assert _resolve_direct_weather_intent(
+        "今天天气如何",
+        loop_messages=[],
+        authorized_location={"city": "沈阳市"},
+    ) == {"location": "current", "time_scope": "today"}
+    assert _resolve_direct_weather_intent(
+        "明天天气怎么样",
+        loop_messages=[SimpleNamespace(role="assistant", content="沈阳今天是晴天，气温-1到10℃。")],
+    ) == {"location": "沈阳", "time_scope": "tomorrow"}
+    assert _resolve_direct_weather_intent("我化妆柜有什么东西", loop_messages=[]) is None
+
+    # 2. Direct weather execution calls query_weather directly and invokes mini_llm ONCE (no tool-planning LLM round)
+    weather_calls: list[dict] = []
+
+    class _DummyWeatherTool(Tool):
+        name = "query_weather"
+        description = "dummy"
+        parameters = {"type": "object", "properties": {}}
+
+        async def execute(self, **kwargs: object) -> ToolResult:
+            weather_calls.append(dict(kwargs))
+            return ToolResult(
+                content=json.dumps(
+                    {
+                        "ok": True,
+                        "location": "沈阳",
+                        "summary": "沈阳今天晴，-1~10℃，紫外线中等",
+                    },
+                    ensure_ascii=False,
+                ),
+                ok=True,
+            )
+
+    reg = ToolRegistry()
+    reg.register(_DummyWeatherTool())
+
+    stream_calls = 0
+
+    class _FastMiniLLM:
+        async def astream(self, msgs: list[object]):
+            nonlocal stream_calls
+            stream_calls += 1
+            yield AssistantMessageChunk(content="沈阳今天晴，-1到10℃，注意防晒保湿哦。")
+
+    class _ForbiddenToolPlanningLLM:
+        def astream(self, *_args: object, **_kwargs: object):
+            raise AssertionError("Main tool-planning LLM must not be called on direct weather fast path")
+
+    tokens: list[str] = []
+    done_texts: list[str] = []
+
+    async def _on_token(tok: str) -> None:
+        tokens.append(tok)
+
+    async def _flush() -> None:
+        return None
+
+    loop = SimpleNamespace(
+        messages=[],
+        tool_registry=reg,
+        llm=_ForbiddenToolPlanningLLM(),
+        context_builder=None,
+    )
+    container = SimpleNamespace(
+        llm=_ForbiddenToolPlanningLLM(),
+        lite_llm=_ForbiddenToolPlanningLLM(),
+        mini_llm=_FastMiniLLM(),
+    )
+    turn_ctx = {
+        "container": container,
+        "loop": loop,
+        "media": [],
+        "on_lane_token": _on_token,
+        "flush_safety_gate": _flush,
+        "reply_parts": tokens,
+        "tool_result_events": [],
+        "mark_simple_done": lambda txt: done_texts.append(txt),
+        "forced_lane": "standard",
+        "obs_meta": {},
+    }
+
+    asyncio.run(
+        run_self_hosted_main_turn(
+            message="沈阳今天天气如何",
+            tenant_key="00000000-0000-0000-0000-000000000001",
+            session_key="main:s1",
+            turn_ctx=turn_ctx,
+        )
+    )
+
+    assert len(weather_calls) == 1
+    assert weather_calls[0]["location"] == "沈阳"
+    assert stream_calls == 1
+    assert "沈阳" in done_texts[0]
+    assert len(loop.messages) == 2
+
+
+
