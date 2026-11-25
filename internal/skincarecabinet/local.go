@@ -207,7 +207,11 @@ func (h *Handler) localCreate(ctx context.Context, userID string, m mutation) (*
 		string(efficacyJSON), string(ingredientsJSON),
 		m.CommercialImg, m.UserPhoto, string(payloadJSON),
 	)
-	return scanProductRow(row)
+	created, err := scanProductRow(row)
+	if err == nil {
+		h.invalidateUserCabinetCache(ctx, userID)
+	}
+	return created, err
 }
 
 func applyLocalMutationUpdate(existing *product, m mutation) {
@@ -344,6 +348,7 @@ func (h *Handler) localUpdate(ctx context.Context, userID, productID string, m m
 		}
 		return nil, true, err
 	}
+	h.invalidateUserCabinetCache(ctx, userID)
 	return updated, true, nil
 }
 
@@ -380,6 +385,7 @@ func (h *Handler) localConfirm(ctx context.Context, userID, productID, usageStat
 	if err != nil {
 		return nil, false, err
 	}
+	h.invalidateUserCabinetCache(ctx, userID)
 	return p, true, nil
 }
 
@@ -395,7 +401,11 @@ func (h *Handler) localDelete(ctx context.Context, userID, productID string) (bo
 	if err != nil {
 		return false, err
 	}
-	return tag.RowsAffected() > 0, nil
+	deleted := tag.RowsAffected() > 0
+	if deleted {
+		h.invalidateUserCabinetCache(ctx, userID)
+	}
+	return deleted, nil
 }
 
 func scanProductRow(s pgx.Row) (*product, error) {

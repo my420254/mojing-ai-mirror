@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path"
@@ -20,6 +21,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/auth"
+	"mojing-backend/internal/cache"
 	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/platform"
 	"mojing-backend/internal/upstream"
@@ -29,10 +31,35 @@ type Handler struct {
 	vault *upstream.Client
 	diary *upstream.Client
 	pool  *pgxpool.Pool
+	cache *cache.Store
 	loc   *time.Location
 	// recognize uses a longer timeout than ordinary vault calls.
 	recognize      *resty.Client
 	agentRecognize *resty.Client
+}
+
+// WithCache 绑定 Redis 缓存存储，用于写入护肤柜后同步淘汰 Python 侧共享的三范围只读缓存键。
+func (h *Handler) WithCache(store *cache.Store) *Handler {
+	h.cache = store
+	return h
+}
+
+func (h *Handler) invalidateUserCabinetCache(ctx context.Context, userID string) {
+	if h == nil || h.cache == nil {
+		return
+	}
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return
+	}
+	keys := []string{
+		"mojing:cache:cabinet:v1:" + uid + ":all",
+		"mojing:cache:cabinet:v1:" + uid + ":in_cabinet",
+		"mojing:cache:cabinet:v1:" + uid + ":researched_not_recorded",
+	}
+	if err := h.cache.DeleteRawKeys(ctx, keys...); err != nil {
+		slog.Warn("invalidate user cabinet cache", "err", err)
+	}
 }
 
 // WithAgentBase wires local mojing_agent VLM product recognition / barcode endpoints.

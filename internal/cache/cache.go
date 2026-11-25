@@ -191,6 +191,28 @@ func (s *Store) DeleteErr(ctx context.Context, keys ...string) (int, error) {
 	return int(n), nil
 }
 
+// DeleteRawKeys 直接按完整物理 Redis 键名批量删除（用于与 Python 侧共享的跨端缓存键精准淘汰）。
+func (s *Store) DeleteRawKeys(ctx context.Context, rawKeys ...string) error {
+	if !s.Enabled() || len(rawKeys) == 0 {
+		return nil
+	}
+	clean := make([]string, 0, len(rawKeys))
+	for _, k := range rawKeys {
+		if k != "" {
+			clean = append(clean, k)
+		}
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.ioTimeout)
+	defer cancel()
+	if err := s.rdb.Del(rctx, clean...).Err(); err != nil && !errors.Is(err, redis.Nil) {
+		return fmt.Errorf("redis delete raw keys: %w", err)
+	}
+	return nil
+}
+
 func escapeRedisGlob(raw string) string {
 	var b strings.Builder
 	b.Grow(len(raw))
