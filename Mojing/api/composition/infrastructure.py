@@ -237,38 +237,21 @@ async def build_infrastructure() -> InfrastructureBundle:
     registry.set_runtime_services(runtime)
     delivery = await build_delivery(session_repo=session_repo)
 
-    from Mojing.mcp import (
-        ExternalMCPHub,
-        create_device_control_server,
-        create_external_sources_server,
-    )
+    from Mojing.mcp import ExternalMCPHub
 
     mcp_timeout_s = max(8.0, make_weather_timeout_s() * 2.5)
     mcp_url = os.getenv("MOJING_EXTERNAL_MCP_URL", "").strip()
-    if mcp_url:
-        mcp_hub = ExternalMCPHub(url=mcp_url, timeout_s=mcp_timeout_s)
-    else:
-        mcp_hub = ExternalMCPHub(
-            server=create_external_sources_server(
-                weather_service=weather_service,
-                skinvault_db=db,
-            ),
-            timeout_s=mcp_timeout_s,
-        )
+    mcp_hub = ExternalMCPHub(url=mcp_url, timeout_s=mcp_timeout_s) if mcp_url else None
 
     from Mojing.config import make_device_command_timeout_s
 
     device_mcp_timeout_s = max(12.0, make_device_command_timeout_s() + 3.0)
     device_mcp_url = os.getenv("MOJING_DEVICE_MCP_URL", "").strip()
-    if device_mcp_url:
-        device_mcp_hub = ExternalMCPHub(
-            url=device_mcp_url, timeout_s=device_mcp_timeout_s
-        )
-    else:
-        device_mcp_hub = ExternalMCPHub(
-            server=create_device_control_server(),
-            timeout_s=device_mcp_timeout_s,
-        )
+    device_mcp_hub = (
+        ExternalMCPHub(url=device_mcp_url, timeout_s=device_mcp_timeout_s)
+        if device_mcp_url
+        else None
+    )
 
     logger.info(
         "TaskQueue configured: type={} stream_prefix={} consumer_group={}",

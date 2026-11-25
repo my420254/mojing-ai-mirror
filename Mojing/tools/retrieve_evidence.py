@@ -64,13 +64,8 @@ class RetrieveEvidenceTool(Tool):
 
     name = "retrieve_evidence"
     description = (
-        "当用户的问题需要补充个人历史证据后再回答时调用。"
-        "支持自动路由或显式指定："
-        "text_memory（个人历史对话记忆）、personal_docs（个人上传的病历/体检报告PDF/医美Word及表格）、"
-        "personal_all（同时检索个人记忆与个人文档）、"
-        "historical_image（历史照片）、recent_analysis_image（刚上传的自拍）。"
-        "若首次检索 confidence=low，可用改写后的 query 再次调用或向用户澄清，不要编造信息。"
-        "不要用于泛泛护肤知识、普通闲聊，或当前上下文已经足够回答的情况。"
+        "检索用户个人历史证据（text_memory/personal_docs/personal_all/historical_image/recent_analysis_image）。"
+        "仅在上下文不足时调用；不要用于泛护肤知识或闲聊。"
     )
     args_schema = RetrieveEvidenceArgs
     needs_followup = True

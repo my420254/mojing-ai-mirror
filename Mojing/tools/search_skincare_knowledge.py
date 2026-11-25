@@ -41,9 +41,8 @@ class SearchSkincareKnowledgeTool(Tool):
 
     name = "search_skincare_knowledge"
     description = (
-        "检索 SkinVault 权威护肤药理与临床红线知识库（成分作用机制、酸类/VC/蓝铜胜肽/烟酰胺配伍禁忌、"
-        "妊娠期安全红线、屏障脂质比例等）。仅在用户询问具体成分机制、叠加禁忌、孕期安全性或单品药理时调用；"
-        "普通问候、设备控灯或纯生活闲聊不要调用。多轮或长对话优先使用 response_format='concise'。"
+        "检索 SkinVault 权威护肤药理与临床红线知识库（成分机制、配伍禁忌、孕期安全、屏障脂质）。"
+        "仅在询问成分机制或禁忌时调用；长对话优先使用 response_format='concise'。"
     )
     args_schema = SearchSkincareKnowledgeArgs
     read_only = True

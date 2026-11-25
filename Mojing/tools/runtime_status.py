@@ -369,7 +369,7 @@ class CheckRuntimeStatusTool(Tool):
 def _runtime_status_targets(
     *, include_deep_report: bool, include_skin_diary: bool
 ) -> list[str]:
-    targets = ["image_analysis", "cabinet_product_research"]
+    targets = ["image_analysis", "cabinet_product_research", "skincare_cabinet"]
     if include_deep_report:
         targets.append("deep_report")
     if include_skin_diary:
@@ -388,11 +388,8 @@ def _runtime_status_description(
         subjects.append("肌肤日记")
     subject_text = "、".join(subjects)
     return (
-        "查询当前用户最近异步任务的进度或结果状态。"
-        f"当用户询问{subject_text}是否完成、失败、还要多久或在哪里看时使用。"
-        "当用户说好了没、现在完成了吗、生成了吗、同步了吗、记录好了吗、出来了吗、进度怎么样时必须使用。"
-        "不要根据历史对话、记忆或上一轮进行态话术猜状态。"
-        "这是只读工具，只基于 runtime task 事实回答，不会触发新任务。"
+        f"只读查询最近异步任务（{subject_text}）进度或结果。"
+        "用户询问是否完成/失败/进度时必须调用，严禁猜测状态。"
     )
 
 
@@ -470,7 +467,7 @@ def _runtime_business_task_view(task: dict[str, Any] | None) -> dict[str, Any] |
 def _target_task_type(target: str) -> str:
     if target == "image_analysis":
         return MojingTaskType.IMAGE_ANALYSIS
-    if target == "cabinet_product_research":
+    if target in {"cabinet_product_research", "skincare_cabinet"}:
         return MojingTaskType.CABINET_PRODUCT_RESEARCH
     if target == "deep_report":
         return MojingTaskType.DEEP_RESEARCH

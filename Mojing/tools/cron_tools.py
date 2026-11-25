@@ -433,3 +433,84 @@ class CronRemoveTool(Tool):
             ),
             ok=True,
         )
+
+
+class ManageReminderArgs(BaseModel):
+    action: Literal["create", "list", "delete"] = Field(
+        ...,
+        description="create=创建定时提醒；list=查看已有提醒列表；delete=取消或删除提醒。",
+    )
+    task: str | None = Field(default=None, description="提醒内容（action=create 时必填）。")
+    schedule_type: Literal["delay", "cron", "once"] | None = Field(
+        default=None, description="调度方式（action=create 时使用）。"
+    )
+    delay_seconds: int | None = Field(default=None, description="相对延迟秒数。")
+    cron_expr: str | None = Field(default=None, description="5 段 Cron 表达式。")
+    run_at: str | None = Field(default=None, description="单次绝对时间 ISO8601。")
+    job_id: str | None = Field(default=None, description="提醒 ID（action=delete 时必填）。")
+    tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
+    session_key: Annotated[str, InjectedToolArg] = Field(default="")
+
+
+class ManageReminderTool(Tool):
+    """合并后的单一提醒管理工具（create/list/delete），受 Skill 抽屉按需解锁与确认门禁约束。"""
+
+    name = "manage_reminder"
+    description = (
+        "统一管理用户的护肤定时提醒（创建 create、查询 list、取消 delete）。"
+        "创建或删除提醒前必须先向用户确认内容与时间。"
+    )
+    args_schema = ManageReminderArgs
+    read_only = False
+    should_defer = True
+    tool_category = "sync_write"
+    risk_level = "medium"
+
+    def __init__(self, cron_repo: Any) -> None:
+        self._cron_repo = cron_repo
+        self._create_tool = CronScheduleTool(cron_repo)
+        self._list_tool = CronListTool(cron_repo)
+        self._delete_tool = CronRemoveTool(cron_repo)
+
+    def concurrency_safe_for(self, params: dict[str, Any]) -> bool:
+        return str((params or {}).get("action") or "").strip().lower() == "list"
+
+    async def execute(
+        self,
+        *,
+        action: str,
+        task: str | None = None,
+        schedule_type: str | None = None,
+        delay_seconds: int | None = None,
+        cron_expr: str | None = None,
+        run_at: str | None = None,
+        job_id: str | None = None,
+        tenant_key: str = "",
+        session_key: str = "",
+        **kwargs: Any,
+    ) -> ToolResult:
+        act = str(action or "").strip().lower()
+        if act == "list":
+            return await self._list_tool.execute(tenant_key=tenant_key, **kwargs)
+        if act == "delete":
+            return await self._delete_tool.execute(
+                job_id=str(job_id or ""), tenant_key=tenant_key, **kwargs
+            )
+        if act == "create":
+            return await self._create_tool.execute(
+                task=str(task or ""),
+                schedule_type=schedule_type or "delay",
+                delay_seconds=delay_seconds,
+                cron_expr=cron_expr,
+                run_at=run_at,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                **kwargs,
+            )
+        return ToolResult(
+            content=json.dumps(
+                {"ok": False, "error": f"unsupported manage_reminder action: {act}"},
+                ensure_ascii=False,
+            ),
+            ok=False,
+        )

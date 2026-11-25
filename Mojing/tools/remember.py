@@ -58,6 +58,7 @@ class RememberTool(Tool):
     execution_mode = "inline"
     tool_category = "sync_write"
     read_only = False
+    should_defer = True
     cacheable = False
     business_ref_type = "memory"
 

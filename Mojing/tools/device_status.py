@@ -104,6 +104,7 @@ class DeviceStatusTool(Tool):
     needs_followup = True
     tool_category = "sync_read"
     read_only = True
+    should_defer = True
     cacheable = False
 
     def __init__(

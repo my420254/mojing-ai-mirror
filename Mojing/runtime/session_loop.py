@@ -188,6 +188,15 @@ class MojingSessionLoop:
                 )
 
         tools_list = list(tools_map.values())
+        if self.tool_registry is not None and hasattr(self.tool_registry, "exposure_state"):
+            exp_state = getattr(self.tool_registry, "exposure_state", None)
+            for t in tools_list:
+                if getattr(t, "name", "") == "load_skill" and hasattr(t, "set_context"):
+                    t.set_context(
+                        context_builder=getattr(self.context_builder, "_builder", None)
+                        or self.context_builder,
+                        exposure_state=exp_state,
+                    )
         active_llm = llm or self.llm
         model = (
             active_llm.bind_tools(tools_list)
@@ -327,13 +336,23 @@ class MojingSessionLoop:
                 obs_meta = meta.get("turn_obs_meta")
                 if isinstance(obs_meta, dict) and assembler.last_stats is not None:
                     obs_meta["context_budget"] = assembler.last_stats.as_metadata()
+            visible_tools_list = tools_list
+            if (
+                self.tool_registry is not None
+                and getattr(self.tool_registry, "exposure_state", None) is not None
+                and hasattr(self.tool_registry, "visible_tool_names")
+            ):
+                vis_names = set(self.tool_registry.visible_tool_names())
+                visible_tools_list = [
+                    t for t in tools_list if getattr(t, "name", "") in vis_names
+                ]
             full_msg: AssistantMessageChunk | None = None
             if is_closing_step:
                 active_tools_for_step: list[Any] = []
                 step_model = active_llm
             elif over_turn_budget:
                 active_tools_for_step = [
-                    t for t in tools_list if getattr(t, "read_only", False)
+                    t for t in visible_tools_list if getattr(t, "read_only", False)
                 ]
                 step_model = (
                     active_llm.bind_tools(active_tools_for_step)
@@ -341,8 +360,12 @@ class MojingSessionLoop:
                     else active_llm
                 )
             else:
-                active_tools_for_step = tools_list
-                step_model = model
+                active_tools_for_step = visible_tools_list
+                step_model = (
+                    active_llm.bind_tools(active_tools_for_step)
+                    if active_tools_for_step and hasattr(active_llm, "bind_tools")
+                    else active_llm
+                )
             tool_schemas = [
                 t.to_openai_schema() if hasattr(t, "to_openai_schema") else t
                 for t in active_tools_for_step

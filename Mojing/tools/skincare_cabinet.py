@@ -1450,3 +1450,170 @@ def _product_id_value(raw: Any) -> int | str:
     if text.isdigit():
         return int(text)
     return text or 0
+
+
+class ListSkincareCabinetArgs(BaseModel):
+    scope: Literal["in_cabinet", "researched_not_recorded", "all_researched"] = Field(
+        default="in_cabinet",
+        description="in_cabinet=已入柜在用；researched_not_recorded=已调研待确认；all_researched=全部调研记录。",
+    )
+    limit: int = Field(default=5, ge=1, le=20, description="最多返回条数。")
+    tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
+
+
+class ListSkincareCabinetTool(Tool):
+    """常驻只读护肤柜查询工具（list_skincare_cabinet）。"""
+
+    name = "list_skincare_cabinet"
+    description = "只读查询用户当前护肤柜产品清单或待入柜调研记录。"
+    args_schema = ListSkincareCabinetArgs
+    read_only = True
+    always_load = True
+    should_defer = False
+    tool_category = "sync_read"
+
+    def __init__(self, *, cabinet_repo: Any) -> None:
+        self._inner = ListSkincareCabinetProductsTool(cabinet_repo=cabinet_repo)
+
+    async def execute(
+        self,
+        scope: str = "in_cabinet",
+        limit: int = 5,
+        tenant_key: str = "",
+        **kwargs: Any,
+    ) -> ToolResult:
+        return await self._inner.execute(
+            scope=scope, limit=limit, tenant_key=tenant_key, **kwargs
+        )
+
+
+class MutateSkincareCabinetArgs(BaseModel):
+    action: Literal["research_and_add", "confirm_record", "delete", "replace"] = Field(
+        ...,
+        description="research_and_add=调研新产品；confirm_record=确认入柜；delete=删除；replace=替换。",
+    )
+    brand: str = Field(default="", description="品牌名。")
+    product_name: str = Field(default="", description="产品名。")
+    product_id: str = Field(default="", description="已有产品 ID。")
+    new_brand: str = Field(default="", description="替换后的新品牌。")
+    new_product_name: str = Field(default="", description="替换后的新产品名。")
+    usage_status: str | None = Field(default=None, description="使用状态。")
+    tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
+    session_key: Annotated[str, InjectedToolArg] = Field(default="")
+
+
+class MutateSkincareCabinetTool(Tool):
+    """受 Skill 抽屉解锁的受控护肤柜变更工具，删除/替换严格走服务端 0-Token 原子确认卡门禁。"""
+
+    name = "mutate_skincare_cabinet"
+    description = (
+        "对护肤柜执行受控变更：research_and_add（调研）、confirm_record（确认入柜）、"
+        "delete（发起删除确认卡）、replace（发起替换确认卡）。"
+    )
+    args_schema = MutateSkincareCabinetArgs
+    read_only = False
+    should_defer = True
+    tool_category = "sync_write"
+    risk_level = "high"
+
+    def __init__(
+        self,
+        *,
+        cabinet_repo: Any,
+        db: Any | None = None,
+        image_repo: Any | None = None,
+        runtime_task_repo: Any | None = None,
+    ) -> None:
+        self._cabinet_repo = cabinet_repo
+        self._db = db
+        self._confirm_tool = ConfirmSkincareCabinetRecordTool(cabinet_repo=cabinet_repo)
+        self._delete_tool = DeleteSkincareCabinetProductTool(
+            cabinet_repo=cabinet_repo, db=db
+        )
+        self._replace_tool = ReplaceSkincareCabinetProductTool(
+            cabinet_repo=cabinet_repo, db=db
+        )
+        self._research_tool = (
+            ResearchSkincareProductTool(
+                image_repo=image_repo, runtime_task_repo=runtime_task_repo
+            )
+            if image_repo is not None
+            else None
+        )
+
+    async def execute(
+        self,
+        *,
+        action: str,
+        brand: str = "",
+        product_name: str = "",
+        product_id: str = "",
+        new_brand: str = "",
+        new_product_name: str = "",
+        usage_status: str | None = None,
+        tenant_key: str = "",
+        session_key: str = "",
+        **kwargs: Any,
+    ) -> ToolResult:
+        act = str(action or "").strip().lower()
+        if act == "confirm_record":
+            return await self._confirm_tool.execute(
+                product_id=product_id,
+                usage_status=usage_status,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                **kwargs,
+            )
+        if act == "delete":
+            return await self._delete_tool.execute(
+                product_id=product_id,
+                brand=brand,
+                product_name=product_name,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                **kwargs,
+            )
+        if act == "replace":
+            return await self._replace_tool.execute(
+                old_product_id=product_id,
+                new_brand=new_brand,
+                new_product_name=new_product_name,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                **kwargs,
+            )
+        if act == "research_and_add":
+            if self._research_tool is None:
+                return ToolResult(
+                    content=json.dumps(
+                        {"ok": False, "error": "research_tool_unavailable"},
+                        ensure_ascii=False,
+                    ),
+                    ok=False,
+                )
+            prepared = await self._research_tool.prepare_task(
+                brand=brand,
+                product_name=product_name,
+                usage_status=usage_status,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                **kwargs,
+            )
+            if isinstance(prepared, ToolResult):
+                return prepared
+            return json_tool_result(
+                {
+                    "ok": True,
+                    "action": "queued",
+                    "status": "accepted",
+                    "task_id": prepared.task_id,
+                    "message_focus": f"已提交【{brand} {product_name}】的成分调研任务。",
+                }
+            )
+        return ToolResult(
+            content=json.dumps(
+                {"ok": False, "error": f"unsupported mutate_skincare_cabinet action: {act}"},
+                ensure_ascii=False,
+            ),
+            ok=False,
+        )

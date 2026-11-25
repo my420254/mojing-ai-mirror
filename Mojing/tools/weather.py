@@ -78,18 +78,15 @@ def resolve_weather_location_arg(
 class QueryWeatherArgs(BaseModel):
     location: str = Field(
         ...,
-        description=(
-            "必须来自用户本轮原话明确点名的城市/区县名，或（仅当 WARM 上下文已出现【用户授权的位置】时）固定传“current”。"
-            "严禁在用户未说明城市且无授权定位时自行猜测任何城市名，也严禁沿用无关的默认城市。"
-        ),
+        description="用户明确点名的城市/区县名，或（仅当上下文已有【用户授权的位置】时）传“current”；严禁猜测城市。",
     )
     focus: Literal["general", "outing", "skincare"] = Field(
         default="general",
-        description="general=普通天气；outing=出门/出去玩；skincare=防晒/保湿/护肤影响。",
+        description="general=普通；outing=出行；skincare=护肤防护。",
     )
     time_scope: Literal["today", "tomorrow", "next_days"] = Field(
         default="today",
-        description="today=今天/当前；tomorrow=明天；next_days=未来几天。",
+        description="today=今天；tomorrow=明天；next_days=未来几天。",
     )
 
     @field_validator("location", mode="before")
@@ -111,9 +108,8 @@ class QueryWeatherTool(Tool):
 
     name = "query_weather"
     description = (
-        "查询国内指定地区的实时天气和基础预报。"
-        "仅当用户明确点名了具体城市，或系统 WARM 上下文已明确出现【用户授权的位置】时调用；"
-        "若用户未说明城市且 WARM 上下文没有【用户授权的位置】，不要调用本工具（也不要传 current），直接温和询问用户想查哪个城市。"
+        "查询国内指定地区实时天气与预报。"
+        "仅当用户明确点名城市或上下文已有【用户授权的位置】时调用；否则直接温和询问城市。"
     )
     args_schema = QueryWeatherArgs
     needs_followup = True

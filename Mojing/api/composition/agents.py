@@ -25,11 +25,7 @@ from Mojing.storage.memory_repo import AgentMemory
 from Mojing.subagent.deep_report import DeepReportSubagent
 from Mojing.subagent.skin_diary import SkinDiarySubagent
 from Mojing.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
-from Mojing.tools.cron_tools import (
-    CronListTool,
-    CronRemoveTool,
-    CronScheduleTool,
-)
+from Mojing.tools.cron_tools import ManageReminderTool
 from Mojing.tools.deep_research import DeepResearchTool
 from Mojing.tools.device_command import DeviceCommandTool
 from Mojing.tools.device_status import DeviceStatusTool
@@ -40,12 +36,8 @@ from Mojing.tools.runtime_status import CheckRuntimeStatusTool
 from Mojing.tools.search_skincare_knowledge import SearchSkincareKnowledgeTool
 from Mojing.tools.skin_diary_generation import GenerateSkinDiaryTool
 from Mojing.tools.skincare_cabinet import (
-    ConfirmSkincareCabinetRecordTool,
-    DeleteSkincareCabinetProductTool,
-    ListSkincareCabinetProductsTool,
-    LookupSkincareCabinetProductStatusTool,
-    ReplaceSkincareCabinetProductTool,
-    ResearchSkincareProductTool,
+    ListSkincareCabinetTool,
+    MutateSkincareCabinetTool,
 )
 from Mojing.tools.weather import QueryWeatherTool
 
@@ -134,38 +126,20 @@ def build_agents(infra: InfrastructureBundle) -> AgentBundle:
             ),
             lambda _: LoadSkillTool(),
             lambda _: UnloadSkillTool(),
-            lambda _: _with_quota(
-                ResearchSkincareProductTool(
-                    image_repo=infra.image_repo,
-                    runtime_task_repo=infra.runtime_task_repo,
-                ),
-                infra,
-            ),
-            lambda _: ListSkincareCabinetProductsTool(
+            lambda _: ListSkincareCabinetTool(
                 cabinet_repo=infra.skincare_cabinet_service
             ),
-            lambda _: LookupSkincareCabinetProductStatusTool(
+            lambda _: MutateSkincareCabinetTool(
                 cabinet_repo=infra.skincare_cabinet_service,
+                db=infra.db,
+                image_repo=infra.image_repo,
                 runtime_task_repo=infra.runtime_task_repo,
-            ),
-            lambda _: ConfirmSkincareCabinetRecordTool(
-                cabinet_repo=infra.skincare_cabinet_service
-            ),
-            lambda _: DeleteSkincareCabinetProductTool(
-                cabinet_repo=infra.skincare_cabinet_service,
-                db=infra.db,
-            ),
-            lambda _: ReplaceSkincareCabinetProductTool(
-                cabinet_repo=infra.skincare_cabinet_service,
-                db=infra.db,
             ),
             lambda _: QueryWeatherTool(
                 weather_service=infra.weather_service, mcp_hub=mcp_hub
             ),
             lambda _: RememberTool(db=infra.db),
-            lambda _: CronScheduleTool(infra.cron_repo),
-            lambda _: CronListTool(infra.cron_repo),
-            lambda _: CronRemoveTool(infra.cron_repo),
+            lambda _: ManageReminderTool(infra.cron_repo),
         ],
         device_tool_factories=[
             lambda _: DeviceCommandTool(

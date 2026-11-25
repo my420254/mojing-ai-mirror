@@ -25,6 +25,17 @@ from __future__ import annotations
 from Mojing.context.assembler import ContextBuilder
 from Mojing.tools.base import Tool, ToolResult
 
+SKILL_UNLOCK_TOOLS: dict[str, tuple[str, ...]] = {
+    "skincare_cabinet": ("mutate_skincare_cabinet", "analyze_image", "unload_skill"),
+    "deep_report.offer": ("deep_research", "analyze_image", "unload_skill"),
+    "deep_report": ("deep_research", "analyze_image", "unload_skill"),
+    "skin_diary.offer_refresh": ("generate_skin_diary", "analyze_image", "unload_skill"),
+    "skin_diary": ("generate_skin_diary", "analyze_image", "unload_skill"),
+    "device_connection_help": ("device_command", "device_status", "unload_skill"),
+    "reminder": ("manage_reminder", "unload_skill"),
+    "memory": ("remember", "unload_skill"),
+}
+
 
 class LoadSkillTool(Tool):
     """动态加载技能工具：按名称加载已注册的 SKILL.md 规范
@@ -40,10 +51,9 @@ class LoadSkillTool(Tool):
 
     # 引导 LLM 在明确进入特定场景时先行加载对应技能，并规范过渡话术行为
     description = (
-        "当当前轮已经明显进入某个本地 scene skill 的适用场景时，先调用本工具加载对应 SKILL.md。"
-        "对于 scene skill，这通常是进入该场景的前置动作；在加载对应 skill 之前，不要直接跳到该场景的后续业务工具。"
-        "调用本工具的同一轮 assistant content 只能是极短过渡句；"
-        "不要在 load_skill 前输出该 skill 的正式邀请、结论、步骤或完整话术，正式回复等 skill 加载后的下一轮再说。"
+        "按需加载本地 SKILL.md 场景规则并解锁对应专属工具。"
+        "进入护肤柜变更、深度报告、肌肤日记、提醒或硬件控制场景前先调用本工具；"
+        "调用当轮仅输出极短过渡句，正式回复等加载完成后再输出。"
     )
 
     # 参数 Schema
@@ -70,12 +80,19 @@ class LoadSkillTool(Tool):
     def __init__(self) -> None:
         """初始化加载工具，持有对 ContextBuilder 的弱引用插槽"""
         self._context_builder: ContextBuilder | None = None
+        self._exposure_state: object | None = None
 
     def set_context(
-        self, *, context_builder: ContextBuilder | None = None, **_: object
+        self,
+        *,
+        context_builder: ContextBuilder | None = None,
+        exposure_state: object | None = None,
+        **_: object,
     ) -> None:
-        """会话绑定：注入当前轮次的上下文构造器 (ContextBuilder)"""
+        """会话绑定：注入当前轮次的上下文构造器 (ContextBuilder) 与工具暴露状态机。"""
         self._context_builder = context_builder
+        if exposure_state is not None:
+            self._exposure_state = exposure_state
 
     async def execute(self, *, name: str) -> ToolResult:
         """执行技能动态挂载
@@ -112,6 +129,10 @@ class LoadSkillTool(Tool):
             return ToolResult(
                 content=f"Error loading skill '{skill_name}': {exc}", ok=False
             )
+
+        unlock_names = SKILL_UNLOCK_TOOLS.get(skill_name, ())
+        if unlock_names and self._exposure_state is not None and hasattr(self._exposure_state, "expose"):
+            self._exposure_state.expose(*unlock_names)
 
         # 3. 分支 A：场景技能 (scene skill)
         # 该模式下，技能全文已通过 activate_skill 挂入 ContextBuilder，在后续 prompt 拼装时常驻 System Prompt 动态尾部。
@@ -178,6 +199,7 @@ class UnloadSkillTool(Tool):
     needs_followup = False
     tool_category = "runtime_governance"
     read_only = False
+    should_defer = True
     cacheable = False
     dedupe_writes = False
 
