@@ -98,3 +98,24 @@ export function pickInitialSkinDiaryRecord(
     selectedDate: ordered[0].diaryDate,
   }
 }
+
+export function formatSkinDiaryDetectionTime(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return ''
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+    if (dateOnlyMatch) {
+      return `检测于 ${Number(dateOnlyMatch[2])}月${Number(dateOnlyMatch[3])}日`
+    }
+    const localDtMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/)
+    if (localDtMatch) {
+      return `检测于 ${Number(localDtMatch[2])}月${Number(localDtMatch[3])}日 ${localDtMatch[4]}:${localDtMatch[5]}`
+    }
+  }
+  const dt =
+    typeof value === 'string' && /^\d+$/.test(value.trim())
+      ? new Date(Number(value.trim()))
+      : new Date(value)
+  if (Number.isNaN(dt.getTime())) return ''
+  return `检测于 ${dt.getMonth() + 1}月${dt.getDate()}日 ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`
+}

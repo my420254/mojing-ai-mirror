@@ -35,6 +35,15 @@ test('cleanReportPreview strips markdown table, headings, bold, links, quotes, l
   assert.equal(preview.includes('https://'), false)
   assert.ok(preview.includes('日光性黑子'))
   assert.ok(preview.includes('详情'))
+
+  const collapsedSingleLine = '# 杨小镜个人护肤方案报告 ## 一、肤况总览 | 信号名称 | 分布区域 | 核心机制 | |:---|:---|:---| | 雀斑 | 鼻子、左面颊、右面颊 | 遗传+紫外线协同，黑素细胞功能亢进 [^1][^2] | | PIH黑痘印 | 下巴 | 炎症后黑色素异常沉积 [^3] |'
+  const cleanedSingle = view.cleanReportPreview(collapsedSingleLine)
+  assert.equal(cleanedSingle.includes('#'), false)
+  assert.equal(cleanedSingle.includes('|'), false)
+  assert.equal(cleanedSingle.includes(':---'), false)
+  assert.equal(cleanedSingle.includes('[^'), false)
+  assert.equal(cleanedSingle.includes('信号名称'), false)
+  assert.ok(cleanedSingle.includes('雀斑'))
 })
 
 test('formatReportTime formats ISO timestamps and handles empty/whitespace cleanly', () => {

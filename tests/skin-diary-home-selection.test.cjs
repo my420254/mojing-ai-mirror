@@ -51,3 +51,10 @@ test('今天没有记录时日期控件停在最近一次检测日', () => {
   assert.equal(selection.selectedDate, '2026-09-15')
   assert.equal(selection.record.historyRecordId, 'latest')
 })
+
+test('formatSkinDiaryDetectionTime 对纯日期不伪造 00:00，对带时分秒时间戳正常展示', () => {
+  const { formatSkinDiaryDetectionTime } = loadHomeSelection()
+  assert.equal(formatSkinDiaryDetectionTime('2026-11-25'), '检测于 11月25日')
+  assert.equal(formatSkinDiaryDetectionTime('2026-11-25 18:34:12'), '检测于 11月25日 18:34')
+  assert.equal(formatSkinDiaryDetectionTime(''), '')
+})

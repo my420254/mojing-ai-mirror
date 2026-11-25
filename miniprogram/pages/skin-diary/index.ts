@@ -12,7 +12,6 @@ import {
   syncCustomTabBarForPage,
   takeSkinDiaryTabBarResetPending,
 } from '../../utils/skin-diary-tab'
-import dayjs = require('dayjs')
 import { getSafeWindowInfo } from '../../utils/window-metrics'
 import { trackPageContentReady } from '../../utils/behavior-tracker'
 import {
@@ -28,6 +27,7 @@ import {
 } from '../../utils/skin-diary-history-selection'
 import {
   collapseSkinDiaryRecordsByDate,
+  formatSkinDiaryDetectionTime,
   localDiaryDateKey,
   mergeSkinDiaryRecords,
   pickInitialSkinDiaryRecord,
@@ -149,12 +149,7 @@ function formatDateLabel(diaryDate: string): string {
 }
 
 function formatDetectionTime(value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === '') return ''
-  const parsed =
-    typeof value === 'string' && /^\d+$/.test(value.trim())
-      ? dayjs(Number(value.trim()))
-      : dayjs(value)
-  return parsed.isValid() ? `检测于 ${parsed.format('M月D日 HH:mm')}` : ''
+  return formatSkinDiaryDetectionTime(value)
 }
 
 function diaryCopyForContext(diary: SkinDiaryRespVO, context: RecordContext): SkinDiaryRespVO {
