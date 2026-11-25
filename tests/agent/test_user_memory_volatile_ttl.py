@@ -32,10 +32,10 @@ def test_filter_expired_user_memory_drops_expired_and_masks_city_when_realtime_l
 
     now = datetime(2026, 11, 19, 12, 0, 0, tzinfo=timezone.utc)
 
-    # Without realtime location: expired lines dropped, unexpired + permanent + historical city preserved
+    # Ticket 06: 零位置记忆污染，即使没有实时定位也始终屏蔽历史城市行
     filtered_no_gps = filter_expired_user_memory(SAMPLE_USER_MD, now=now, has_realtime_location=False)
     assert "称呼：小阳" in filtered_no_gps
-    assert "所在城市：大连" in filtered_no_gps
+    assert "所在城市：大连" not in filtered_no_gps
     assert "本周在杭州" in filtered_no_gps
     assert "下巴一颗闭口" in filtered_no_gps
     assert "近期出差：深圳" not in filtered_no_gps

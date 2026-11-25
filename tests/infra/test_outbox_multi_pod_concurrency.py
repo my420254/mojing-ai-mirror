@@ -38,10 +38,6 @@ class MultiPodConcurrencyIntegrationTest(unittest.IsolatedAsyncioTestCase):
                     "DELETE FROM agent.agent_runtime_tasks WHERE task_id = ANY($1::text[])",
                     self.created_task_ids,
                 )
-                await conn.execute(
-                    "DELETE FROM agent.agent_runtime_task_events WHERE task_id = ANY($1::text[])",
-                    self.created_task_ids,
-                )
         await self.db.close()
 
     def _unique_task_id(self, prefix: str = "test") -> str:

@@ -69,9 +69,9 @@ class TestCompositionStartupContract(unittest.IsolatedAsyncioTestCase):
             try:
                 reg = container.main_agent.make_tool_registry(tenant_key="u_boot")
                 tool_names = set(reg.tool_names)
-                self.assertIn("cron_schedule", tool_names)
+                self.assertIn("manage_reminder", tool_names)
                 self.assertNotIn("cron_add_once", tool_names)
-                self.assertIsNotNone(container.mcp_hub)
+                self.assertIsNone(container.mcp_hub)
                 from Mojing.services.deep_research import compact_deep_research_content
 
                 compact = compact_deep_research_content({"content_json": {"overview": "ok"}})

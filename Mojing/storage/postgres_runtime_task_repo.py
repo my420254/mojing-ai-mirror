@@ -1075,3 +1075,10 @@ class PostgresRuntimeTaskRepository:
     ) -> None:
         del conn, task_id, to_status, user_id, external_task_id, trace_id, error_message
         return None
+
+
+def _rows_changed(status: Any) -> bool:
+    try:
+        return int(str(status).rsplit(" ", 1)[-1]) > 0
+    except (TypeError, ValueError):
+        return True

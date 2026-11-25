@@ -57,3 +57,26 @@ class TenantStateRepository:
         cur.update(dict(patch or {}))
         await self.set_state(tenant_key, cur)
         return cur
+
+    async def get_journey(self, tenant_key: str) -> dict[str, Any]:
+        from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, is_valid_journey_stage
+
+        state = await self.get_state(tenant_key)
+        journey = state.get("journey") if isinstance(state.get("journey"), dict) else {}
+        raw_stage = str(journey.get("stage") or state.get("journey_stage") or "").strip().lower()
+        stage = raw_stage if is_valid_journey_stage(raw_stage) else DEFAULT_JOURNEY_STAGE
+        return {**journey, "stage": stage}
+
+    async def get_stage(self, tenant_key: str) -> str:
+        journey = await self.get_journey(tenant_key)
+        return str(journey.get("stage") or "novice")
+
+    async def save_journey(self, tenant_key: str, journey: dict[str, Any]) -> None:
+        from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, is_valid_journey_stage
+
+        clean = dict(journey or {})
+        raw_stage = str(clean.get("stage") or "").strip().lower()
+        clean["stage"] = raw_stage if is_valid_journey_stage(raw_stage) else DEFAULT_JOURNEY_STAGE
+        await self.update_state(
+            tenant_key, {"journey": clean, "journey_stage": clean["stage"]}
+        )

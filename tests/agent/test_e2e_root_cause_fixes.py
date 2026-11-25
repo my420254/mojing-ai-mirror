@@ -136,8 +136,9 @@ def test_trace_summary_excludes_previous_turn_tool_results() -> None:
     summary = _summarize_messages_for_trace(messages)
     assert summary["last_user_message"] == "北京明天天气如何"
     assert "current_turn_tool_results" not in summary
-    assert "沈阳" not in json.dumps(summary, ensure_ascii=False)
-    assert "珂润" in summary.get("dynamic_context_preview", "")
+    # Ticket 03: Langfuse 全景可视不再截断或丢弃历史消息
+    assert "沈阳" in json.dumps(summary, ensure_ascii=False)
+    assert "珂润" in (summary.get("dynamic_context") or summary.get("dynamic_context_preview") or "")
 
 
 @pytest.mark.asyncio

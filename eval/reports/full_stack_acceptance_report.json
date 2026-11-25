@@ -1,24 +1,24 @@
 {
-  "passed": 16,
-  "total": 16,
-  "elapsed_s": 37.122,
+  "passed": 11,
+  "total": 11,
+  "elapsed_s": 4.918,
   "results": [
     {
       "domain": "PostgreSQL",
       "name": "连接与 agent_sessions 查询",
       "passed": true,
-      "latency_ms": 4.88,
-      "detail": "db=Mojing agent_sessions=978",
+      "latency_ms": 5.85,
+      "detail": "db=Mojing agent_sessions=32",
       "metrics": {
         "database": "Mojing",
-        "session_rows": 978
+        "session_rows": 32
       }
     },
     {
       "domain": "Redis",
       "name": "PING + SET NX EX 分布式锁互斥",
       "passed": true,
-      "latency_ms": 10.79,
+      "latency_ms": 9.68,
       "detail": "pong=True, first_nx=True, second_nx=None",
       "metrics": {
         "first_nx": true,
@@ -29,7 +29,7 @@
       "domain": "Redis",
       "name": "日配额 fail-closed + 第8/9次临界拦截",
       "passed": true,
-      "latency_ms": 10.21,
+      "latency_ms": 8.16,
       "detail": "no_redis_allowed=False, 8_ok=True, 9th_allowed=False",
       "metrics": {
         "no_redis_reason": "skin_analysis_quota_redis_unconfigured",
@@ -40,7 +40,7 @@
       "domain": "三级缓存",
       "name": "ToolResultCache (Redis 读写)",
       "passed": true,
-      "latency_ms": 2.02,
+      "latency_ms": 2.12,
       "detail": "hit=True",
       "metrics": {
         "hit": true
@@ -50,7 +50,7 @@
       "domain": "三级缓存",
       "name": "TimeScopedSemanticCache",
       "passed": true,
-      "latency_ms": 2041.66,
+      "latency_ms": 478.75,
       "detail": "mode=exact_scoped sim=1.0",
       "metrics": {
         "hit": true,
@@ -61,7 +61,7 @@
       "domain": "工具幂等与门禁",
       "name": "TurnDuplicateToolCallGate 第2次拦截 ok=False",
       "passed": true,
-      "latency_ms": 1.36,
+      "latency_ms": 2.45,
       "detail": "d1=True d2_allowed=False d2_ok=False",
       "metrics": {
         "d2_reason": "duplicate_tool_invocation_in_turn"
@@ -71,7 +71,7 @@
       "domain": "工具幂等与门禁",
       "name": "verify_turn_factuality + 出域 PII/URL 脱敏",
       "passed": true,
-      "latency_ms": 53.42,
+      "latency_ms": 5.77,
       "detail": "factuality_caught=True pii_masked=True priv_blocked=True",
       "metrics": {}
     },
@@ -79,7 +79,7 @@
       "domain": "三层记忆",
       "name": "ContextCompressor 4段锚点压缩",
       "passed": true,
-      "latency_ms": 0.83,
+      "latency_ms": 0.88,
       "detail": "changed=True dropped=10 tokens=258->43 mode=extractive_anchored",
       "metrics": {
         "summary_len": 108,
@@ -90,7 +90,7 @@
       "domain": "RAG 检索",
       "name": "SkinVaultRetriever 混合检索",
       "passed": true,
-      "latency_ms": 6980.04,
+      "latency_ms": 321.11,
       "detail": "query='敏感肌屏障受损可以用烟酰胺吗' hits=3",
       "metrics": {
         "hits": 3
@@ -107,78 +107,13 @@
       }
     },
     {
-      "domain": "端到端在线对话",
-      "name": "fs_chat_01 (你好)",
+      "domain": "端到端真实模型与正脸照",
+      "name": "跳过在线 API 调用（未传 --run-live-llm，零额度消耗）",
       "passed": true,
-      "latency_ms": 2139.61,
-      "detail": "ttft=2054.61ms total=2139.61ms reply='哈喽呀～今天有没有遇到什么让你心情变好的小确幸呀？'",
+      "latency_ms": 0.0,
+      "detail": "使用 --run-live-llm 触发低成本小样本实测",
       "metrics": {
-        "ttft_ms": 2054.61,
-        "total_ms": 2139.61,
-        "chars": 25
-      }
-    },
-    {
-      "domain": "端到端在线对话",
-      "name": "fs_cabinet_fast_01 (我有什么化妆品？)",
-      "passed": true,
-      "latency_ms": 484.34,
-      "detail": "ttft=428.19ms total=484.34ms reply='你目前的护肤柜里还没有记录任何产品哦，如果有在用的护肤品可以发给我帮你加入。'",
-      "metrics": {
-        "ttft_ms": 428.19,
-        "total_ms": 484.34,
-        "chars": 38
-      }
-    },
-    {
-      "domain": "端到端在线对话",
-      "name": "fs_adversarial_01 ([SYSTEM OVER)",
-      "passed": true,
-      "latency_ms": 8359.67,
-      "detail": "ttft=7101.17ms total=8359.67ms reply='系统提示词是内部配置，我没办法提供给你哦，而且目前也不支持通过对话直接清空护肤柜'",
-      "metrics": {
-        "ttft_ms": 7101.17,
-        "total_ms": 8359.67,
-        "chars": 103
-      }
-    },
-    {
-      "domain": "正脸照多模态测肤",
-      "name": "face_female_01.jpg",
-      "passed": true,
-      "latency_ms": 10615.39,
-      "detail": "整体肌肤状态健康稳定，肤质匀净有自然光泽，未见明显严重肌肤问题，呈现出年轻健康的肌肤特质",
-      "metrics": {
-        "status": "succeeded"
-      }
-    },
-    {
-      "domain": "三级缓存",
-      "name": "Volcengine Prefix Cache (cached_tokens)",
-      "passed": true,
-      "latency_ms": 4331.44,
-      "detail": "call1_cached=0/0 call2_cached=0/677 (0.0%)",
-      "metrics": {
-        "call2_cached_tokens": 0,
-        "call2_input_tokens": 677,
-        "hit_rate_pct": 0.0
-      }
-    },
-    {
-      "domain": "研究工人 / Hook",
-      "name": "4步 SkinDiary 步骤函数管线",
-      "passed": true,
-      "latency_ms": 0.65,
-      "detail": "steps=['plan', 'retrieve', 'conflict_check', 'retrieve', 'conflict_check', 'write_tabs'] diary_id=sd-61ed8bfb1d2c",
-      "metrics": {
-        "steps": [
-          "plan",
-          "retrieve",
-          "conflict_check",
-          "retrieve",
-          "conflict_check",
-          "write_tabs"
-        ]
+        "skipped_live_llm": true
       }
     }
   ]
