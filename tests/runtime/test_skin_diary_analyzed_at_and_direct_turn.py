@@ -1,11 +1,10 @@
-"""TDD: 修复肌肤日记 analyzedAt 纯日期 00:00 问题、深度报告摘要清洗与直连任务毫秒级响应。"""
+"""回归测试：肌肤日记 analyzedAt 北京时间、深度报告摘要清洗与纯模型上下文多轮不劫持。"""
 
 from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 
 class _FakeConn:
@@ -53,7 +52,6 @@ def test_skin_diary_executor_sets_analyzed_at_with_shanghai_time_not_midnight() 
     from Mojing.runtime.task_protocol import TaskEnvelope
     from Mojing.runtime.task_types import MojingTaskType
 
-    # 2026-11-25 10:21:35 UTC == 2026-11-25 18:21:35 Asia/Shanghai
     photo_ts = datetime(2026, 11, 25, 10, 21, 35, tzinfo=UTC)
     persisted: list[tuple] = []
     conn = _FakeConn(
@@ -124,355 +122,62 @@ def test_clean_deep_report_summary_strips_markdown_tables_and_footnotes() -> Non
     assert "雀斑" in out2
 
 
-def test_direct_async_task_intent_executes_tool_with_zero_llm_calls_and_preserves_questions() -> None:
-    import json
-
-    from Mojing.agent.turn_orchestrator import (
-        _resolve_direct_async_task_intent,
-        run_self_hosted_main_turn,
-    )
-    from Mojing.tools.base import Tool, ToolResult
-    from Mojing.tools.catalog import ToolExposureState
-    from Mojing.tools.registry import ToolRegistry
-
-    # 1. Explicit triggers match; questions / multi-intent discussions do NOT match
-    assert _resolve_direct_async_task_intent("给我生成肌肤日记") == ("generate_skin_diary", {})
-    assert _resolve_direct_async_task_intent("做今日的肌肤日记") == ("generate_skin_diary", {})
-    refresh_match = _resolve_direct_async_task_intent("刷新今日肌肤日记")
-    assert refresh_match is not None
-    assert refresh_match[0] == "generate_skin_diary"
-    assert refresh_match[1].get("regeneration_reason")
-    assert _resolve_direct_async_task_intent("我想做深度报告") == ("deep_research", {})
-    assert _resolve_direct_async_task_intent("为什么我的肌肤日记显示闭口？") is None
-    assert _resolve_direct_async_task_intent("深度报告里的雀斑是什么意思") is None
-
-    # 2. Full turn execution invokes deferred tool directly with ZERO LLM calls and emits task card
-    called_args: list[dict] = []
-
-    class _DummySkinDiaryTool(Tool):
-        name = "generate_skin_diary"
-        description = "dummy"
-        parameters = {"type": "object", "properties": {}}
-        should_defer = True
-
-        async def execute(self, **kwargs: object) -> ToolResult:
-            called_args.append(dict(kwargs))
-            return ToolResult(
-                content=json.dumps(
-                    {
-                        "ok": True,
-                        "action": "submitted",
-                        "status": "queued",
-                        "task_id": "t-123",
-                        "card": {"card_kind": "task", "task_id": "t-123"},
-                    },
-                    ensure_ascii=False,
-                ),
-                ok=True,
-            )
-
-    exposure = ToolExposureState()
-    reg = ToolRegistry(exposure_state=exposure)
-    reg.register(_DummySkinDiaryTool())
-
-    llm_called = False
-
-    class _NeverCalledLLM:
-        def astream(self, *_args: object, **_kwargs: object):
-            nonlocal llm_called
-            llm_called = True
-            raise AssertionError("LLM must not be invoked for unambiguous direct async task")
-
-    tokens: list[str] = []
-    cards: list[dict] = []
-    done_texts: list[str] = []
-    q: asyncio.Queue = asyncio.Queue()
-
-    async def _on_token(tok: str) -> None:
-        tokens.append(tok)
-
-    async def _flush() -> None:
-        return None
-
-    loop = SimpleNamespace(
-        messages=[],
-        tool_registry=reg,
-        llm=_NeverCalledLLM(),
-        context_builder=None,
-    )
-    container = SimpleNamespace(
-        llm=_NeverCalledLLM(),
-        lite_llm=_NeverCalledLLM(),
-        mini_llm=_NeverCalledLLM(),
-    )
-    turn_ctx = {
-        "container": container,
-        "loop": loop,
-        "media": [],
-        "on_lane_token": _on_token,
-        "flush_safety_gate": _flush,
-        "reply_parts": tokens,
-        "tool_result_events": [],
-        "queue": q,
-        "extract_card": lambda raw: json.loads(raw).get("card"),
-        "on_card": lambda c: (cards.append(c) or c),
-        "mark_simple_done": lambda txt: done_texts.append(txt),
-        "forced_lane": "standard",
-        "obs_meta": {},
-    }
-
-    asyncio.run(
-        run_self_hosted_main_turn(
-            message="给我生成肌肤日记",
-            tenant_key="00000000-0000-0000-0000-000000000001",
-            session_key="main:s1",
-            turn_ctx=turn_ctx,
-        )
-    )
-
-    assert llm_called is False
-    assert len(called_args) == 1
-    assert len(cards) == 1
-    assert cards[0]["task_id"] == "t-123"
-    assert len(done_texts) == 1
-    assert "肌肤日记" in done_texts[0]
-    assert len(loop.messages) == 2
-
-
-def test_direct_weather_fast_path_skips_tool_planning_llm_and_streams_single_reply() -> None:
-    import json
-
-    from Mojing.agent.turn_orchestrator import (
-        _resolve_direct_weather_intent,
-        run_self_hosted_main_turn,
-    )
-    from Mojing.llm.messages import AssistantMessageChunk
-    from Mojing.tools.base import Tool, ToolResult
-    from Mojing.tools.registry import ToolRegistry
-
-    # 1. City extraction + history fallback + non-weather rejection
-    assert _resolve_direct_weather_intent("沈阳今天天气如何", loop_messages=[]) == {
-        "location": "沈阳",
-        "time_scope": "today",
-    }
-    assert _resolve_direct_weather_intent(
-        "今天天气如何",
-        loop_messages=[],
-        authorized_location={"city": "沈阳市"},
-    ) == {"location": "current", "time_scope": "today"}
-    assert _resolve_direct_weather_intent(
-        "明天天气怎么样",
-        loop_messages=[SimpleNamespace(role="assistant", content="沈阳今天是晴天，气温-1到10℃。")],
-    ) == {"location": "沈阳", "time_scope": "tomorrow"}
-    assert _resolve_direct_weather_intent("我化妆柜有什么东西", loop_messages=[]) is None
-
-    # 2. Direct weather execution calls query_weather directly and invokes mini_llm ONCE (no tool-planning LLM round)
-    weather_calls: list[dict] = []
-
-    class _DummyWeatherTool(Tool):
-        name = "query_weather"
-        description = "dummy"
-        parameters = {"type": "object", "properties": {}}
-
-        async def execute(self, **kwargs: object) -> ToolResult:
-            weather_calls.append(dict(kwargs))
-            return ToolResult(
-                content=json.dumps(
-                    {
-                        "ok": True,
-                        "location": "沈阳",
-                        "summary": "沈阳今天晴，-1~10℃，紫外线中等",
-                    },
-                    ensure_ascii=False,
-                ),
-                ok=True,
-            )
-
-    reg = ToolRegistry()
-    reg.register(_DummyWeatherTool())
-
-    stream_calls = 0
-
-    class _FastMiniLLM:
-        async def astream(self, msgs: list[object]):
-            nonlocal stream_calls
-            stream_calls += 1
-            yield AssistantMessageChunk(content="沈阳今天晴，-1到10℃，注意防晒保湿哦。")
-
-    class _ForbiddenToolPlanningLLM:
-        def astream(self, *_args: object, **_kwargs: object):
-            raise AssertionError("Main tool-planning LLM must not be called on direct weather fast path")
-
-    tokens: list[str] = []
-    done_texts: list[str] = []
-
-    async def _on_token(tok: str) -> None:
-        tokens.append(tok)
-
-    async def _flush() -> None:
-        return None
-
-    loop = SimpleNamespace(
-        messages=[],
-        tool_registry=reg,
-        llm=_ForbiddenToolPlanningLLM(),
-        context_builder=None,
-    )
-    container = SimpleNamespace(
-        llm=_ForbiddenToolPlanningLLM(),
-        lite_llm=_ForbiddenToolPlanningLLM(),
-        mini_llm=_FastMiniLLM(),
-    )
-    turn_ctx = {
-        "container": container,
-        "loop": loop,
-        "media": [],
-        "on_lane_token": _on_token,
-        "flush_safety_gate": _flush,
-        "reply_parts": tokens,
-        "tool_result_events": [],
-        "mark_simple_done": lambda txt: done_texts.append(txt),
-        "forced_lane": "standard",
-        "obs_meta": {},
-    }
-
-    asyncio.run(
-        run_self_hosted_main_turn(
-            message="沈阳今天天气如何",
-            tenant_key="00000000-0000-0000-0000-000000000001",
-            session_key="main:s1",
-            turn_ctx=turn_ctx,
-        )
-    )
-
-    assert len(weather_calls) == 1
-    assert weather_calls[0]["location"] == "沈阳"
-    assert "沈阳" in done_texts[0]
-    assert len(loop.messages) == 2
-
-
-def test_multi_turn_weather_and_no_false_city_and_cabinet_list_zero_llm() -> None:
-    import json
-
-    from Mojing.agent.turn_orchestrator import (
-        _resolve_direct_cabinet_list_intent,
-        _resolve_direct_weather_intent,
-        run_self_hosted_main_turn,
-    )
+def test_followup_turns_always_go_through_llm_context_without_hardcoded_hijack() -> None:
+    from Mojing.agent.turn_orchestrator import run_self_hosted_main_turn
     from Mojing.llm.messages import AssistantMessage, UserMessage
-    from Mojing.tools.base import Tool, ToolResult
-    from Mojing.tools.registry import ToolRegistry
+    from Mojing.runtime.session_loop import DoneEvent, TextEvent
 
-    # 1. Must NOT extract "你当前在用" from non-weather assistant message!
-    non_weather_history = [
-        UserMessage(content="我都有什么化妆品"),
-        AssistantMessage(content="你当前在用的化妆品（护肤类）有这些：安热沙防晒乳"),
-    ]
-    ask_intent = _resolve_direct_weather_intent(
-        "今天天气如何",
-        loop_messages=non_weather_history,
-        authorized_location=None,
-    )
-    assert ask_intent == {"action": "ask_city", "time_scope": "today"}
+    loop_calls: list[str] = []
 
-    # 2. Multi-turn city reply ("沈阳") right after assistant asked for city
-    after_ask_history = [
-        *non_weather_history,
-        UserMessage(content="今天天气如何"),
-        AssistantMessage(content="请问你想查询哪个城市的天气呢？告诉我城市名我马上帮你查～"),
-    ]
-    city_followup = _resolve_direct_weather_intent("沈阳", loop_messages=after_ask_history)
-    assert city_followup == {"location": "沈阳", "time_scope": "today"}
+    class _FakeLoop:
+        def __init__(self) -> None:
+            self.llm = object()
+            self.tool_registry = None
+            self.context_builder = None
+            self.messages = [
+                UserMessage(content="北京今天天气怎么样"),
+                AssistantMessage(content="北京今天晴，气温-1~10℃。"),
+                UserMessage(content="今天的护肤策略怎么安排"),
+                AssistantMessage(content="今天白天做好温和洁面、保湿和防晒即可。"),
+            ]
 
-    # 3. Multi-turn city switch ("北京") and time switch ("后天呢", "沈阳后天呢") after weather reply
-    after_shenyang_history = [
-        *after_ask_history,
-        UserMessage(content="沈阳"),
-        AssistantMessage(content="沈阳当前多云，气温3℃。今天整体多云，-1~10℃，紫外线较弱。"),
-    ]
-    assert _resolve_direct_weather_intent("北京", loop_messages=after_shenyang_history) == {
-        "location": "北京",
-        "time_scope": "today",
-    }
-    assert _resolve_direct_weather_intent("后天呢", loop_messages=after_shenyang_history) == {
-        "location": "沈阳",
-        "time_scope": "next_days",
-    }
-    assert _resolve_direct_weather_intent("沈阳后天呢", loop_messages=after_shenyang_history) == {
-        "location": "沈阳",
-        "time_scope": "next_days",
-    }
+        async def run(self, message: str, **_kwargs: object):
+            loop_calls.append(message)
+            reply = f"结合上下文回答：{message}"
+            yield TextEvent(token=reply)
+            yield DoneEvent(result=reply)
 
-    # 4. Cabinet list intent matches pure inventory queries, NOT usage/matching questions
-    assert _resolve_direct_cabinet_list_intent("我都有什么化妆品") is True
-    assert _resolve_direct_cabinet_list_intent("我化妆柜有什么东西") is True
-    assert _resolve_direct_cabinet_list_intent("我护肤柜里的壬二酸和B5能一起叠涂吗") is False
+    for followup in ("明儿呢？", "明天呢"):
+        tokens: list[str] = []
+        done: list[str] = []
 
-    # 5. Zero-LLM execution for both weather (with user_visible_summary) and cabinet list
-    class _ForbiddenLLM:
-        def astream(self, *_args: object, **_kwargs: object):
-            raise AssertionError("Zero LLM calls expected when structured tool summary is available")
+        async def _on_tok(tok: str) -> None:
+            tokens.append(tok)
 
-    class _FastCabinetTool(Tool):
-        name = "list_skincare_cabinet"
-        description = "dummy"
-        parameters = {"type": "object", "properties": {}}
+        async def _noop() -> None:
+            return None
 
-        async def execute(self, **_kwargs: object) -> ToolResult:
-            return ToolResult(
-                content=json.dumps(
-                    {
-                        "ok": True,
-                        "action": "succeeded",
-                        "status": "has_products",
-                        "count": 2,
-                        "products": [
-                            {"brand": "安热沙", "product_name": "水能户外清透防晒乳", "category": "防晒"},
-                            {"brand": "理肤泉", "product_name": "B5多效修复霜", "category": "面霜"},
-                        ],
-                    },
-                    ensure_ascii=False,
-                ),
-                ok=True,
+        loop = _FakeLoop()
+        turn_ctx = {
+            "container": SimpleNamespace(llm=object(), lite_llm=object(), mini_llm=object()),
+            "loop": loop,
+            "media": [],
+            "on_lane_token": _on_tok,
+            "flush_safety_gate": _noop,
+            "reply_parts": tokens,
+            "tool_result_events": [],
+            "mark_simple_done": lambda txt: done.append(txt),
+            "forced_lane": "standard",
+            "obs_meta": {},
+        }
+        asyncio.run(
+            run_self_hosted_main_turn(
+                message=followup,
+                tenant_key="00000000-0000-0000-0000-000000000001",
+                session_key="main:s1",
+                turn_ctx=turn_ctx,
             )
-
-    reg = ToolRegistry()
-    reg.register(_FastCabinetTool())
-    tokens: list[str] = []
-    done_texts: list[str] = []
-
-    async def _on_tok(t: str) -> None:
-        tokens.append(t)
-
-    async def _noop() -> None:
-        return None
-
-    loop = SimpleNamespace(messages=[], tool_registry=reg, llm=_ForbiddenLLM(), context_builder=None)
-    container = SimpleNamespace(llm=_ForbiddenLLM(), lite_llm=_ForbiddenLLM(), mini_llm=_ForbiddenLLM())
-    turn_ctx = {
-        "container": container,
-        "loop": loop,
-        "media": [],
-        "on_lane_token": _on_tok,
-        "flush_safety_gate": _noop,
-        "reply_parts": tokens,
-        "tool_result_events": [],
-        "mark_simple_done": lambda txt: done_texts.append(txt),
-        "forced_lane": "standard",
-        "obs_meta": {},
-    }
-    asyncio.run(
-        run_self_hosted_main_turn(
-            message="我都有什么化妆品",
-            tenant_key="00000000-0000-0000-0000-000000000001",
-            session_key="main:s1",
-            turn_ctx=turn_ctx,
         )
-    )
-    assert len(done_texts) == 1
-    assert "安热沙" in done_texts[0]
-    assert "理肤泉" in done_texts[0]
+        assert done == [f"结合上下文回答：{followup}"]
 
-
-
-
+    assert loop_calls == ["明儿呢？", "明天呢"]
