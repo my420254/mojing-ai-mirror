@@ -83,52 +83,61 @@ def trim_messages_to_budget(
     *,
     max_tokens: int,
 ) -> list[Message]:
-    """在 ''max_tokens'' 预算内保留最新历史消息，绝不拆散成对的 tool_calls/工具返回，且绝不丢弃当前活跃轮次的 UserMessage。"""
+    """复用 langchain_core.messages.trim_messages 在 max_tokens 内保留最新完整对话轮次，绝不拆散成对的 tool_calls/工具返回。"""
     if max_tokens <= 0 or not messages:
         return list(messages)
 
-    # 将携带 tool_calls 的 AssistantMessage 与紧随其后的对应 ToolMessage 绑定为不可分割的原子组；
-    # 同时将末尾活跃轮次的 UserMessage 与其正在执行的工具调用链合并为同一原子组，防止迭代中丢失本轮用户输入与图片。
-    groups: list[list[Message]] = []
-    i = 0
-    n = len(messages)
-    while i < n:
-        msg = messages[i]
-        if isinstance(msg, AssistantMessage) and msg.tool_calls:
-            grp = [msg]
-            i += 1
-            while i < n and isinstance(messages[i], ToolResultMessage):
-                grp.append(messages[i])
-                i += 1
-            groups.append(grp)
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, trim_messages
+
+    lc_pairs: list[tuple[Any, Message]] = []
+    for idx, msg in enumerate(messages):
+        if isinstance(msg, UserMessage):
+            lc_msg: Any = HumanMessage(content="u", id=str(idx))
+        elif isinstance(msg, AssistantMessage):
+            tcs = []
+            for tc in msg.tool_calls or []:
+                tcs.append(
+                    {
+                        "id": str(tc.get("id") or f"call_{idx}"),
+                        "name": str(tc.get("name") or "tool"),
+                        "args": dict(tc.get("args") or {}),
+                    }
+                )
+            lc_msg = AIMessage(content="a", tool_calls=tcs, id=str(idx))
+        elif isinstance(msg, ToolResultMessage):
+            lc_msg = ToolMessage(
+                content="t",
+                tool_call_id=str(msg.tool_call_id or "call"),
+                name=str(msg.name or "tool"),
+                id=str(idx),
+            )
         else:
-            groups.append([msg])
-            i += 1
+            lc_msg = HumanMessage(content="x", id=str(idx))
+        lc_pairs.append((lc_msg, msg))
 
-    # 若末尾是工具调用链（无最终纯文本 AssistantMessage），将其与紧邻的前一条 UserMessage 绑定为一个活跃轮次原子组。
-    if len(groups) >= 2 and isinstance(groups[-1][-1], ToolResultMessage):
-        active_start = len(groups) - 1
-        while active_start > 0 and isinstance(groups[active_start][0], AssistantMessage) and groups[active_start][0].tool_calls:
-            active_start -= 1
-        if isinstance(groups[active_start][0], UserMessage):
-            merged_active: list[Message] = []
-            for grp in groups[active_start:]:
-                merged_active.extend(grp)
-            groups = [*groups[:active_start], merged_active]
+    idx_to_msg = {str(idx): orig for idx, (_, orig) in enumerate(lc_pairs)}
 
-    kept_reversed: list[list[Message]] = []
-    used = 0
-    for grp in reversed(groups):
-        grp_tokens = sum(estimate_message_tokens(m) for m in grp)
-        if kept_reversed and used + grp_tokens > max_tokens:
-            break
-        kept_reversed.append(grp)
-        used += grp_tokens
+    def _count_lc(lc_seq: Sequence[Any]) -> int:
+        return sum(estimate_message_tokens(idx_to_msg[str(m.id)]) for m in lc_seq)
 
-    kept: list[Message] = []
-    for grp in reversed(kept_reversed):
-        kept.extend(grp)
-    return kept
+    trimmed_lc = trim_messages(
+        [lc for lc, _ in lc_pairs],
+        max_tokens=max_tokens,
+        strategy="last",
+        token_counter=_count_lc,
+        include_system=True,
+        allow_partial=False,
+        start_on="human",
+    )
+    if not trimmed_lc:
+        # 至少保留末尾活跃轮次的 UserMessage 及其后续工具链
+        last_user = 0
+        for i in range(len(messages) - 1, -1, -1):
+            if isinstance(messages[i], UserMessage):
+                last_user = i
+                break
+        return list(messages[last_user:])
+    return [idx_to_msg[str(m.id)] for m in trimmed_lc]
 
 
 @dataclass(frozen=True, slots=True)

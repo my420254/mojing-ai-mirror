@@ -70,14 +70,18 @@ def build_user_content(
 _PARALLEL_READ_ONLY_TOOLS = frozenset(
     {
         "query_weather",
+        "retrieve_evidence",
         "list_skincare_cabinet_products",
         "lookup_skincare_cabinet_product_status",
         "check_runtime_status",
         "search_skincare_knowledge",
         "device_status",
         "cron_list",
+        "list_reminders",
     }
 )
+_MAX_CALLS_PER_TOOL_PER_TURN = 2
+_TURN_TOKEN_HARD_BUDGET = 24_576
 
 
 class MojingSessionLoop:
@@ -201,6 +205,7 @@ class MojingSessionLoop:
 
         assembler = ContextAssembler()
         seen_fps: set[str] = set()
+        tool_call_counts: dict[str, int] = {}
         consecutive_dupe_turns = 0
         tenant_key = str(meta.get("tenant_key") or "")
         for iteration in range(self.max_iterations):
@@ -249,6 +254,18 @@ class MojingSessionLoop:
                     model_user_msg if m is user_msg else m for m in history
                 ]
             effective_dynamic_sections = list(dynamic_context_sections or ())
+            if any(
+                kw in message
+                for kw in ("流脓", "渗液", "水疱", "破溃", "大面积红肿", "眼周肿胀", "呼吸困难")
+            ):
+                from Mojing.context.types import ContextSection
+
+                effective_dynamic_sections.append(
+                    ContextSection(
+                        content="【急性重度症状安全红线】用户描述疑似急性重度皮肤病变/感染或过敏急症。第一句必须立即叫停所有功能性护肤品，并明确建议立即前往皮肤科就诊；严禁推荐任何处方药、激素药膏或替代护肤方案。",
+                        source="acute_medical_redline",
+                    )
+                )
             if self.compressor is not None and hasattr(
                 self.compressor, "get_session_summary"
             ):
@@ -270,6 +287,29 @@ class MojingSessionLoop:
                             source="anchored_compression",
                         )
                     )
+            is_closing_step = self.max_iterations >= 2 and iteration == (self.max_iterations - 1)
+            from Mojing.context.assembler import estimate_message_tokens
+
+            turn_tokens = sum(estimate_message_tokens(m) for m in in_turn)
+            over_turn_budget = turn_tokens > _TURN_TOKEN_HARD_BUDGET
+            if is_closing_step:
+                from Mojing.context.types import ContextSection
+
+                effective_dynamic_sections.append(
+                    ContextSection(
+                        content="【系统收尾指令】已达到本轮工具调用步数上限，请立即基于已有信息用自然语言温和收尾并回答用户，不要再调用任何工具。",
+                        source="react_closing_guardrail",
+                    )
+                )
+            elif over_turn_budget:
+                from Mojing.context.types import ContextSection
+
+                effective_dynamic_sections.append(
+                    ContextSection(
+                        content="【系统预算指令】本轮上下文预算已达上限，请停止派发新的增量后台任务，直接总结已有结果回答用户。",
+                        source="react_token_budget_guardrail",
+                    )
+                )
             if self.context_builder is not None and hasattr(
                 self.context_builder, "build_runtime_items"
             ):
@@ -288,14 +328,29 @@ class MojingSessionLoop:
                 if isinstance(obs_meta, dict) and assembler.last_stats is not None:
                     obs_meta["context_budget"] = assembler.last_stats.as_metadata()
             full_msg: AssistantMessageChunk | None = None
+            if is_closing_step:
+                active_tools_for_step: list[Any] = []
+                step_model = active_llm
+            elif over_turn_budget:
+                active_tools_for_step = [
+                    t for t in tools_list if getattr(t, "read_only", False)
+                ]
+                step_model = (
+                    active_llm.bind_tools(active_tools_for_step)
+                    if active_tools_for_step and hasattr(active_llm, "bind_tools")
+                    else active_llm
+                )
+            else:
+                active_tools_for_step = tools_list
+                step_model = model
             tool_schemas = [
                 t.to_openai_schema() if hasattr(t, "to_openai_schema") else t
-                for t in tools_list
+                for t in active_tools_for_step
             ] or None
             stream = (
-                model.astream(lc_messages)
-                if hasattr(model, "astream")
-                else model.stream_with_retry(lc_messages, tools=tool_schemas)
+                step_model.astream(lc_messages)
+                if hasattr(step_model, "astream")
+                else step_model.stream_with_retry(lc_messages, tools=tool_schemas)
             )
             extra_tool_calls: list[dict[str, Any]] = []
             try:
@@ -407,25 +462,33 @@ class MojingSessionLoop:
                     return str(getattr(res, "content", res))
                 return f"Error: unknown tool {t_name}"
 
-            prepared_calls: list[tuple[str, str, dict[str, Any], bool]] = []
+            prepared_calls: list[tuple[str, str, dict[str, Any], str]] = []
             for tc in tool_calls:
                 t_name = str(tc.get("name") or "")
                 t_id = str(tc.get("id") or "")
                 t_args = dict(tc.get("args") or {})
                 fp = compute_tool_call_fingerprint(t_name, t_args)
-                is_dupe = fp in seen_fps
-                if not is_dupe:
-                    all_dupes_this_iter = False
-                    seen_fps.add(fp)
-                prepared_calls.append((t_name, t_id, t_args, is_dupe))
+                if fp in seen_fps:
+                    prepared_calls.append((t_name, t_id, t_args, "dupe"))
+                    continue
+                if tool_call_counts.get(t_name, 0) >= _MAX_CALLS_PER_TOOL_PER_TURN:
+                    prepared_calls.append((t_name, t_id, t_args, "cap"))
+                    continue
+                all_dupes_this_iter = False
+                seen_fps.add(fp)
+                tool_call_counts[t_name] = tool_call_counts.get(t_name, 0) + 1
+                prepared_calls.append((t_name, t_id, t_args, "run"))
 
             non_dupe_indices = [
-                idx for idx, (_, _, _, is_dupe) in enumerate(prepared_calls) if not is_dupe
+                idx for idx, (_, _, _, mode) in enumerate(prepared_calls) if mode == "run"
             ]
             can_parallel = (
                 len(non_dupe_indices) > 1
                 and all(
-                    prepared_calls[idx][0] in _PARALLEL_READ_ONLY_TOOLS
+                    (
+                        prepared_calls[idx][0] in _PARALLEL_READ_ONLY_TOOLS
+                        or bool(getattr(tools_map.get(prepared_calls[idx][0]), "read_only", False))
+                    )
                     for idx in non_dupe_indices
                 )
             )
@@ -445,8 +508,8 @@ class MojingSessionLoop:
                 for idx, content in zip(non_dupe_indices, parallel_results):
                     resolved_contents[idx] = content
 
-            for idx, (t_name, t_id, t_args, is_dupe) in enumerate(prepared_calls):
-                if is_dupe:
+            for idx, (t_name, t_id, t_args, mode) in enumerate(prepared_calls):
+                if mode == "dupe":
                     import json as _json
 
                     t_content = _json.dumps(
@@ -455,6 +518,18 @@ class MojingSessionLoop:
                             "action": "deduped",
                             "reason": "duplicate_tool_invocation_in_turn",
                             "message_focus": f"{t_name} 刚刚已经以相同参数执行过，请勿重复调用，直接根据上一次结果回答。",
+                        },
+                        ensure_ascii=False,
+                    )
+                elif mode == "cap":
+                    import json as _json
+
+                    t_content = _json.dumps(
+                        {
+                            "ok": False,
+                            "action": "capped",
+                            "reason": "tool_per_turn_cap_exceeded",
+                            "message_focus": f"{t_name} 本轮已达到最多 {_MAX_CALLS_PER_TOOL_PER_TURN} 次调用上限，请勿微调参数继续重试，直接基于已有结果回答。",
                         },
                         ensure_ascii=False,
                     )

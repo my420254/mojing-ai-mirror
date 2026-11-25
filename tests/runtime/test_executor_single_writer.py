@@ -89,7 +89,11 @@ async def test_deep_report_and_cabinet_local_executors_delegate_single_write_to_
         "task_type": "cabinet_product_research",
         "tenant_key": "u-1",
         "session_key": "s-1",
-        "payload_json": {"brand": "CeraVe", "product_name": "PM乳"},
+        "payload_json": {
+            "brand": "CeraVe",
+            "product_name": "PM乳",
+            "core_ingredients": ["神经酰胺", "烟酰胺"],
+        },
         "attempt": 1,
         "max_attempts": 3,
     }

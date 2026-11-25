@@ -305,7 +305,7 @@ class MojingBaseTool(BaseTool):
             允许并发返回 True，需写互斥锁保护返回 False。
         """
         del params
-        return bool(self.concurrency_safe)
+        return bool(self.concurrency_safe or getattr(self, "read_only", False))
 
     def to_openai_schema(self) -> dict[str, Any]:
         """通过 langchain_core.utils.function_calling.convert_to_openai_tool 导出标准 OpenAI 工具定义。

@@ -12,6 +12,8 @@ from typing import Any
 
 from loguru import logger
 
+from Mojing.infra.circuit_breaker import CircuitBreaker, CircuitBreakerOpenException
+
 FOCUSES = {"general", "outing", "skincare"}
 TIME_SCOPES = {"today", "tomorrow", "next_days"}
 _MISSING_VALUES = {None, "", "暂无", 999999, "999999"}
@@ -210,6 +212,11 @@ class VolcengineWeatherSearchService:
         self._fallback_enabled = fallback_enabled
         self._redis = redis_client
         self._cache_ttl_s = max(30, int(cache_ttl_s or 3600))
+        self._breaker = CircuitBreaker(
+            name="weather_service",
+            failure_threshold=3,
+            recovery_timeout_s=30.0,
+        )
 
     def set_redis_client(self, redis_client: Any | None) -> None:
         self._redis = redis_client
@@ -259,9 +266,31 @@ class VolcengineWeatherSearchService:
             except Exception as exc:
                 logger.debug("Weather data Redis lookup failed: {}", exc)
 
-        result = await self._query_uncached(
-            location=location, focus=focus, time_scope=time_scope
-        )
+        try:
+            is_half_open_probe = await self._breaker.acquire_slot()
+        except CircuitBreakerOpenException:
+            return _failure_payload(
+                "weather_circuit_open",
+                "天气服务暂时维护中，请稍后再试。",
+                "天气服务暂时不可用，请温和告知用户稍后再试，不要编造温度或天气数据。",
+            )
+        try:
+            result = await self._query_uncached(
+                location=location, focus=focus, time_scope=time_scope
+            )
+        except Exception as exc:
+            await self._breaker.record_failure(is_half_open_probe)
+            raise exc
+        if isinstance(result, dict) and result.get("ok"):
+            await self._breaker.record_success(is_half_open_probe)
+        else:
+            err_code = str(
+                (result or {}).get("error_code")
+                or (result or {}).get("error")
+                or ""
+            )
+            if err_code in {"weather_unavailable", "weather_error", "weather_incomplete"}:
+                await self._breaker.record_failure(is_half_open_probe)
         if self._redis is not None and isinstance(result, dict) and result.get("ok"):
             try:
                 serialized = json.dumps(result, ensure_ascii=False)
