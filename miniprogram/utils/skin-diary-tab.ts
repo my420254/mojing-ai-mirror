@@ -58,8 +58,8 @@ export function consumeSkinDiaryReturnTabRoute(): string {
 export function markSkinDiaryTabBarResetPending(): void {
   try {
     wx.setStorageSync(TAB_BAR_RESET_STORAGE_KEY, '1')
-  } catch {
-    /* ignore */
+  } catch (err) {
+    console.warn('[skin-diary-tab] mark reset pending failed', err)
   }
 }
 
@@ -70,8 +70,8 @@ export function takeSkinDiaryTabBarResetPending(): boolean {
       wx.removeStorageSync(TAB_BAR_RESET_STORAGE_KEY)
       return true
     }
-  } catch {
-    /* ignore */
+  } catch (err) {
+    console.warn('[skin-diary-tab] take reset pending failed', err)
   }
   return false
 }
