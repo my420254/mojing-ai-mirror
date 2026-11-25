@@ -23,7 +23,6 @@ class SearchSkincareKnowledgeArgs(BaseModel):
         "ingredient_pharmacology",
         "product_monograph",
         "clinical_guideline",
-        "user_skin_history",
     ] = Field(
         default="all",
         description="知识库分类过滤；默认 all 检索全部相关权威切片。",

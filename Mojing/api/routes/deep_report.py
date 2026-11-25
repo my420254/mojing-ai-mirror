@@ -10,7 +10,6 @@ from loguru import logger
 from pydantic import BaseModel
 
 from Mojing.services._pg_helpers import is_uuid
-from Mojing.subagent.deep_report.pipeline import run_deep_research_pipeline
 
 router = APIRouter()
 
@@ -82,45 +81,11 @@ async def _regenerate_guard(
 async def regenerate_deep_report(
     body: _RegenerateRequest, request: Request
 ) -> JSONResponse:
-    user_id = str(body.user_id or "").strip()
-    topic = str(body.topic or "").strip() or "综合肤质与屏障修护"
-    source_image_url = str(body.source_image_url or "").strip()
-    if not user_id:
-        return JSONResponse(
-            status_code=400, content={"ok": False, "msg": "user_id is required"}
-        )
-
-    container = getattr(request.app.state, "container", None)
-    db = getattr(container, "db", None) if container is not None else None
-    source_image_url, blocked = await _regenerate_guard(db, user_id, source_image_url)
-    if blocked is not None:
-        return blocked
-
-    task_id = f"dr_regen_{uuid.uuid4().hex[:12]}"
-    try:
-        res = await run_deep_research_pipeline(
-            task_id=task_id,
-            user_id=user_id,
-            topic=topic,
-            source_image_url=source_image_url,
-            db=db,
-        )
-    except Exception as exc:
-        logger.warning("deep_report regenerate pipeline failed: {}", exc)
-        return JSONResponse(
-            status_code=500,
-            content={"ok": False, "msg": "深度报告生成失败，请稍后重试"},
-        )
-
-    if res.get("persist_error") or not str(res.get("report_id") or "").strip():
-        return JSONResponse(status_code=500, content={"ok": False, "msg": _PERSIST_MSG})
-
+    del body, request
     return JSONResponse(
-        status_code=200,
+        status_code=410,
         content={
-            "ok": True,
-            "reportId": res.get("report_id") or "",
-            "taskId": task_id,
-            "report": res.get("report_data") or {},
+            "ok": False,
+            "msg": "internal deep-report regenerate is retired; use external deep_research engine",
         },
     )

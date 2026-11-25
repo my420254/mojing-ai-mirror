@@ -131,64 +131,14 @@ def _serialize_cabinet_draft(
 async def recognize_cabinet_product(
     body: _RecognizeRequest, request: Request
 ) -> JSONResponse:
-    raw_b64 = str(body.image_base64 or "").strip()
-    user_id = str(body.user_id or "").strip()
-    mime = str(body.mime_type or "image/jpeg").strip() or "image/jpeg"
-    if not raw_b64 or not user_id:
-        return JSONResponse(
-            status_code=400,
-            content={"ok": False, "msg": "user_id and image_base64 are required"},
-        )
-
-    data_url = (
-        raw_b64 if raw_b64.startswith("data:") else f"data:{mime};base64,{raw_b64}"
+    del body, request
+    return JSONResponse(
+        status_code=410,
+        content={
+            "ok": False,
+            "msg": "internal cabinet recognize is retired; use external product recognition engine",
+        },
     )
-    vlm = _make_cabinet_llm()
-    messages = [
-        SystemMessage(
-            content=(
-                "你是专业护肤品包装视觉识别助手。请严格根据传入的图片内容识别护肤品品牌、产品全称、规格、分类与已知核心成分/功效。"
-                "若图片模糊、遮挡或不是护肤品/化妆品包装，请将 is_skincare_product 设为 false 并在 reason 说明原因，绝不编造产品名。"
-            )
-        ),
-        UserMessage(
-            content=[
-                {
-                    "type": "text",
-                    "text": (
-                        "请识别图片中的护肤品，并严格只输出一个 JSON 对象，字段包括："
-                        "is_skincare_product (bool), brand (str), product_name (str), spec (str), "
-                        "category (str), efficacy_tags (list[str]), core_ingredients (list[str]), "
-                        "risk_ingredients (list[{name, desc}]), reason (str)。"
-                    ),
-                },
-                {"type": "image_url", "image_url": {"url": data_url}},
-            ]
-        ),
-    ]
-    try:
-        ai_msg = await vlm.ainvoke(messages)
-        res = _parse_cabinet_recognize_json(str(getattr(ai_msg, "content", "") or ""))
-    except Exception as exc:
-        logger.warning("cabinet VLM recognize failed: {}", exc)
-        return JSONResponse(
-            status_code=502,
-            content={"ok": False, "msg": "识图模型调用失败，请重试或手动录入"},
-        )
-
-    if (
-        not res.is_skincare_product
-        or not res.brand.strip()
-        or not res.product_name.strip()
-    ):
-        return JSONResponse(
-            status_code=422,
-            content={
-                "ok": False,
-                "msg": res.reason.strip()
-                or "未识别到清晰的护肤品包装，请重拍或点击手动录入",
-            },
-        )
 
     product_id = f"prod_{uuid4().hex[:10]}"
     brand = res.brand.strip()

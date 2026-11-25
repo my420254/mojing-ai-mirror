@@ -3,12 +3,47 @@
 from __future__ import annotations
 
 import inspect
+import os
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import httpx
 from loguru import logger
 
 from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+
+
+async def _lookup_skinvault_product(
+    brand: str,
+    product_name: str,
+) -> dict[str, Any] | None:
+    """向外部 SkinVault 引擎查询产品标准成分与功效资料，未命中返回 None。"""
+    base_url = str(os.getenv("SKINVAULT_BASE_URL") or "").strip().rstrip("/")
+    if not base_url:
+        return None
+    query = f"{brand} {product_name}".strip()
+    try:
+        async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
+            resp = await client.get(
+                f"{base_url}/api/v2/cabinet/products/search",
+                params={"q": query, "brand": brand, "product_name": product_name},
+            )
+        if resp.status_code >= 400:
+            return None
+        data = resp.json() if resp.content else {}
+        if isinstance(data, dict):
+            candidates = data.get("products") or data.get("list") or data.get("data")
+            if isinstance(candidates, dict):
+                candidates = candidates.get("products") or candidates.get("list") or [candidates]
+            if isinstance(candidates, list) and candidates:
+                first = candidates[0]
+                if isinstance(first, dict):
+                    return first
+            if data.get("product") and isinstance(data["product"], dict):
+                return data["product"]
+    except Exception as exc:
+        logger.warning("executor.skincare_cabinet skinvault lookup failed: {}", exc)
+    return None
 
 
 def make_cabinet_product_research_executor(
@@ -65,17 +100,60 @@ def make_cabinet_product_research_executor(
                 summary="护肤柜写入未完成，不要说已经加入护肤柜。",
             )
 
+        core_ingredients = [
+            str(x).strip()
+            for x in (payload.get("core_ingredients") or [])
+            if str(x).strip()
+        ]
+        core_efficacy = payload.get("core_efficacy") or []
+        category = str(payload.get("category") or "")
+        risk_ingredients = payload.get("risk_ingredients") or []
+        image_url = str(
+            payload.get("image_url") or payload.get("imageUrl") or ""
+        )
+        if not core_ingredients:
+            looked_up = await _lookup_skinvault_product(brand, product_name)
+            if isinstance(looked_up, dict):
+                core_ingredients = [
+                    str(x).strip()
+                    for x in (
+                        looked_up.get("core_ingredients")
+                        or looked_up.get("coreIngredients")
+                        or []
+                    )
+                    if str(x).strip()
+                ]
+                if not core_efficacy:
+                    core_efficacy = (
+                        looked_up.get("core_efficacy")
+                        or looked_up.get("efficacy_tags")
+                        or looked_up.get("efficacyTags")
+                        or []
+                    )
+                if not category:
+                    category = str(looked_up.get("category") or "")
+                if not risk_ingredients:
+                    risk_ingredients = (
+                        looked_up.get("risk_ingredients")
+                        or looked_up.get("riskIngredients")
+                        or []
+                    )
+        if not core_ingredients:
+            return TaskExecutionResult.failed(
+                "product_not_found",
+                summary=f"未在成分库中检索到【{brand} {product_name}】，请核对品牌与产品全称或拍照识别后再试，暂不写入空壳记录。",
+            )
+
         try:
             product_id = await skincare_cabinet_service.save_researched_product(
                 user_id=tenant_key,
                 brand=brand,
                 product_name=product_name,
-                category=str(payload.get("category") or ""),
-                core_efficacy=payload.get("core_efficacy") or [],
-                core_ingredients=payload.get("core_ingredients") or [],
-                image_url=str(
-                    payload.get("image_url") or payload.get("imageUrl") or ""
-                ),
+                category=category,
+                core_efficacy=core_efficacy,
+                core_ingredients=core_ingredients,
+                risk_ingredients=risk_ingredients,
+                image_url=image_url,
             )
         except Exception as exc:
             logger.warning("executor.skincare_cabinet local save failed: {}", exc)

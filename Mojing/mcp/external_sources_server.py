@@ -64,7 +64,6 @@ class SkinVaultSearchInput(BaseModel):
         "ingredient_pharmacology",
         "product_monograph",
         "clinical_guideline",
-        "user_skin_history",
     ] = Field(
         default="all",
         description="Knowledge base category filter; defaults to 'all'.",
@@ -190,7 +189,6 @@ def create_external_sources_server(
             "ingredient_pharmacology",
             "product_monograph",
             "clinical_guideline",
-            "user_skin_history",
         ] = "all",
         top_k: int = 3,
         response_format: Literal["detailed", "concise"] = "detailed",
