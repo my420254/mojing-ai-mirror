@@ -1,4 +1,5 @@
-import { DeepReportApi, DeepReportService, type DeepReportSimpleVO } from '../../api/deep-report'
+import dayjs = require('dayjs')
+import { DeepReportApi, DeepReportService } from '../../api/deep-report'
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { getSafeWindowInfo } from '../../utils/window-metrics'
@@ -11,13 +12,38 @@ interface ActiveProgressSummary {
   status: string
 }
 
+interface LatestReportView {
+  reportId: string
+  title: string
+  preview: string
+  formattedTime: string
+}
+
+function cleanReportPreview(raw?: string): string {
+  const text = String(raw || '')
+    .replace(/\[\^\d+\]/g, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\|[-:\s|]+\|/g, ' ')
+    .replace(/\|/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!text) return '已完成五维肤质评估、成因解析与分阶护理方案。'
+  return text.length > 72 ? `${text.slice(0, 72)}…` : text
+}
+
+function formatReportTime(raw?: string): string {
+  if (!raw) return ''
+  const parsed = dayjs(raw)
+  return parsed.isValid() ? parsed.format('YYYY年M月D日 HH:mm') : raw
+}
+
 Page({
   data: {
     statusBarHeight: 0,
     loading: true,
     loggedIn: false,
     activeTask: null as ActiveProgressSummary | null,
-    latestReport: null as DeepReportSimpleVO | null,
+    latestReport: null as LatestReportView | null,
     error: '',
   },
 
@@ -50,8 +76,11 @@ Page({
         DeepReportService.getLatestReport().catch(() => null),
       ])
       const task = progressRes?.code === 0 ? progressRes.data : null
+      const taskCreatedMs = task?.createdAt ? new Date(task.createdAt).getTime() : 0
+      const latestCreatedMs = latest?.createTime ? new Date(latest.createTime).getTime() : 0
+      const isTaskSuperseded = Boolean(latest && taskCreatedMs > 0 && latestCreatedMs >= taskCreatedMs)
       const activeTask: ActiveProgressSummary | null =
-        task && (task.status === 'requested' || task.status === 'accepted' || task.status === 'progress')
+        !isTaskSuperseded && task && (task.status === 'requested' || task.status === 'accepted' || task.status === 'progress')
           ? {
               taskId: task.taskId || '',
               reportId: task.reportId || '',
@@ -61,11 +90,20 @@ Page({
             }
           : null
 
+      const latestReport: LatestReportView | null = latest
+        ? {
+            reportId: latest.reportId,
+            title: '最新深度肌肤分析报告',
+            preview: cleanReportPreview(latest.summary),
+            formattedTime: formatReportTime(latest.createTime),
+          }
+        : null
+
       this.setData({
         loading: false,
         loggedIn: true,
         activeTask,
-        latestReport: latest || null,
+        latestReport,
         error: '',
       })
     } catch {

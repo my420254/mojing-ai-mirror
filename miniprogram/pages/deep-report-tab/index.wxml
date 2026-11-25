@@ -3,9 +3,6 @@
 
   <view class="report-tab__header">
     <text class="report-tab__title">深度报告</text>
-    <view wx:if="{{loggedIn}}" class="report-tab__history-btn" bindtap="handleOpenHistory">
-      <text class="report-tab__history-text">历史报告</text>
-    </view>
   </view>
 
   <view class="report-tab__body">
@@ -29,8 +26,9 @@
 
       <view wx:if="{{latestReport}}" class="report-tab__card report-tab__card--latest" bindtap="handleOpenLatestReport">
         <view class="report-tab__badge report-tab__badge--ready">最新深度报告</view>
-        <text class="report-tab__card-title">{{latestReport.summary || '综合肤质深度分析报告'}}</text>
-        <text wx:if="{{latestReport.createTime}}" class="report-tab__card-sub">生成时间：{{latestReport.createTime}}</text>
+        <text class="report-tab__card-title">{{latestReport.title}}</text>
+        <text class="report-tab__card-sub">{{latestReport.preview}}</text>
+        <text wx:if="{{latestReport.formattedTime}}" class="report-tab__card-time">生成于 {{latestReport.formattedTime}}</text>
         <view class="report-tab__actions">
           <button class="report-tab__cta" catchtap="handleOpenLatestReport">查看完整报告</button>
           <button class="report-tab__ghost" catchtap="handleOpenHistory">历史列表</button>

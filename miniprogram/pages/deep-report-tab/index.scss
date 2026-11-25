@@ -69,6 +69,13 @@
     line-height: 1.5;
   }
 
+  &__card-time {
+    display: block;
+    margin-top: 12rpx;
+    font-size: 23rpx;
+    color: #a69590;
+  }
+
   &__actions {
     display: flex;
     gap: 16rpx;
