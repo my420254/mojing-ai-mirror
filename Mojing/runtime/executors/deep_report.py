@@ -126,7 +126,8 @@ async def _update_backend_task(
 
     backend_base = (
         str(
-            os.getenv("BACKEND_API_BASE_URL")
+            os.getenv("BACKEND_SERVICE_BASE_URL")
+            or os.getenv("BACKEND_API_BASE_URL")
             or os.getenv("MOJING_BACKEND_BASE_URL")
             or ""
         )
@@ -145,14 +146,15 @@ async def _update_backend_task(
                 "progress_percent": int(progress_percent or 0),
             }
             async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
-                await client.post(
+                resp = await client.post(
                     f"{backend_base}/internal/agent/tasks/{task_id}/progress",
                     json=body,
                     headers=headers,
                 )
+                resp.raise_for_status()
         except Exception as exc:
-            logger.debug(
-                "executor.deep_research progress projection skipped: task_id={} err={}",
+            logger.warning(
+                "executor.deep_research progress projection failed: task_id={} err={}",
                 task_id,
                 exc,
             )

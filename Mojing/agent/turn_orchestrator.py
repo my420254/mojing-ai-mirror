@@ -282,11 +282,11 @@ async def route_main_turn(
     """三档一次性分流：L0 协议信号 -> L1 本地 ONNX MiniLM -> Mini/Lite/Pro。"""
     if card_id or option_id:
         logger.info(
-            "🧭 turn.router session={} tenant={} lane=hard source=l0_card_action",
+            "🧭 turn.router session={} tenant={} lane=standard source=l0_card_action",
             session_key,
             tenant_key,
         )
-        return PreRouteDecision(lane=RouteLane.HARD.value, source="l0_card_action")
+        return PreRouteDecision(lane=RouteLane.STANDARD.value, source="l0_card_action")
 
     if forced_lane is not None:
         lane_str = (

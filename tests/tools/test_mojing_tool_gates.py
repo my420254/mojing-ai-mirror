@@ -857,7 +857,8 @@ class DeepReportDailyQuotaTest(unittest.IsolatedAsyncioTestCase):
         assert decision is not None
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "deep_report_already_today")
-        self.assertIn("不要说已经开始生成新报告", decision.message_focus)
+        self.assertIn("今天已经为你生成过一份深度肌肤报告", decision.message_focus)
+        self.assertNotIn("不要说", decision.message_focus)
 
     async def test_explicit_regenerate_can_pass_the_daily_guard(self) -> None:
         gate = DeepReportGate(self._ready_service())

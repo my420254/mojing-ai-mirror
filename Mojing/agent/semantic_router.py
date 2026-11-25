@@ -416,7 +416,7 @@ class LocalSemanticRouter:
             margin = top1_prob - top2_prob
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
-            # 安全门控：最高分是 HARD 直接归 HARD；其余快路径必须同时越过绝对置信度与分差双阈值
+            # 必须同时越过绝对置信度与分差双阈值；灰区统一回落至 STANDARD
             if top1_prob >= p_abs and margin >= p_margin:
                 return SemanticRouteResult(
                     lane=top1_lane,
@@ -744,16 +744,16 @@ async def aroute_semantic(
         await asyncio.wait_for(sem.acquire(), timeout=eff_timeout)
     except asyncio.TimeoutError:
         observe_embed_fallback("router_queue_timeout")
-        logger.warning("aroute_semantic queue timeout ({:.3f}s), Fail-Open to HARD", eff_timeout)
+        logger.warning("aroute_semantic queue timeout ({:.3f}s), Fail-Open to STANDARD", eff_timeout)
         return SemanticRouteResult(
-            lane=LANE_HARD,
+            lane=LANE_STANDARD,
             source="l1_error_fail_open",
-            top1_lane=LANE_HARD,
+            top1_lane=LANE_STANDARD,
             top1_prob=0.0,
-            top2_lane=LANE_HARD,
+            top2_lane=LANE_STANDARD,
             top2_prob=0.0,
             margin=0.0,
-            probs={lane: (1.0 if lane == LANE_HARD else 0.0) for lane in VALID_LANES},
+            probs={lane: (1.0 if lane == LANE_STANDARD else 0.0) for lane in VALID_LANES},
             latency_ms=round(eff_timeout * 1000.0, 3),
             error="semantic_router_queue_timeout",
         )
