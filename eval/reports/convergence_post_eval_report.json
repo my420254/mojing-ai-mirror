@@ -1,0 +1,208 @@
+{
+  "meta": {
+    "mode": "full",
+    "generated_at": "2026-11-25T13:32:16.299611+08:00",
+    "git_commit": "7c37109",
+    "pro_model": "doubao-seed-2-0-pro-260215",
+    "lite_model": "doubao-seed-2-0-lite-260428",
+    "mini_model": "doubao-seed-2-0-mini-260428",
+    "elapsed_seconds": 383.81
+  },
+  "modules": {
+    "router": {
+      "warmup_ms": 3029.16,
+      "golden_total": 32,
+      "golden_accuracy_pct": 100.0,
+      "adversarial_total": 84,
+      "adversarial_strict_accuracy_pct": 89.29,
+      "adversarial_safe_accuracy_pct": 100.0,
+      "tool_requiring_total": 96,
+      "tool_request_fn_count": 0,
+      "tool_request_fn_rate_pct": 0.0,
+      "p50_latency_ms": 0.02,
+      "p95_latency_ms": 0.06
+    },
+    "tool_scheduler": {
+      "app_resident_tool_count": 13,
+      "app_resident_tool_names": [
+        "retrieve_evidence",
+        "search_skincare_knowledge",
+        "analyze_image",
+        "load_skill",
+        "unload_skill",
+        "list_skincare_cabinet",
+        "mutate_skincare_cabinet",
+        "query_weather",
+        "remember",
+        "manage_reminder",
+        "check_runtime_status",
+        "generate_skin_diary",
+        "deep_research"
+      ],
+      "app_schema_tokens_tiktoken": 2988,
+      "app_schema_char_length": 8236,
+      "device_resident_tool_count": 15,
+      "device_resident_tool_names": [
+        "retrieve_evidence",
+        "search_skincare_knowledge",
+        "analyze_image",
+        "load_skill",
+        "unload_skill",
+        "list_skincare_cabinet",
+        "mutate_skincare_cabinet",
+        "query_weather",
+        "remember",
+        "manage_reminder",
+        "device_command",
+        "device_status",
+        "check_runtime_status",
+        "generate_skin_diary",
+        "deep_research"
+      ],
+      "device_schema_tokens_tiktoken": 4061,
+      "device_schema_char_length": 10988,
+      "per_tool_schema_tokens_device": [
+        {
+          "name": "retrieve_evidence",
+          "tokens_tiktoken": 256,
+          "char_length": 722
+        },
+        {
+          "name": "search_skincare_knowledge",
+          "tokens_tiktoken": 256,
+          "char_length": 690
+        },
+        {
+          "name": "analyze_image",
+          "tokens_tiktoken": 80,
+          "char_length": 392
+        },
+        {
+          "name": "load_skill",
+          "tokens_tiktoken": 116,
+          "char_length": 305
+        },
+        {
+          "name": "unload_skill",
+          "tokens_tiktoken": 92,
+          "char_length": 298
+        },
+        {
+          "name": "list_skincare_cabinet",
+          "tokens_tiktoken": 154,
+          "char_length": 447
+        },
+        {
+          "name": "mutate_skincare_cabinet",
+          "tokens_tiktoken": 271,
+          "char_length": 871
+        },
+        {
+          "name": "query_weather",
+          "tokens_tiktoken": 189,
+          "char_length": 539
+        },
+        {
+          "name": "remember",
+          "tokens_tiktoken": 500,
+          "char_length": 1169
+        },
+        {
+          "name": "manage_reminder",
+          "tokens_tiktoken": 322,
+          "char_length": 999
+        },
+        {
+          "name": "device_command",
+          "tokens_tiktoken": 819,
+          "char_length": 2168
+        },
+        {
+          "name": "device_status",
+          "tokens_tiktoken": 256,
+          "char_length": 582
+        },
+        {
+          "name": "check_runtime_status",
+          "tokens_tiktoken": 127,
+          "char_length": 382
+        },
+        {
+          "name": "generate_skin_diary",
+          "tokens_tiktoken": 286,
+          "char_length": 816
+        },
+        {
+          "name": "deep_research",
+          "tokens_tiktoken": 350,
+          "char_length": 592
+        }
+      ],
+      "trajectory_cases_total": 25,
+      "trajectory_cases_passed": 16,
+      "trajectory_case_pass_rate_pct": 64.0,
+      "trajectory_turns_total": 54,
+      "tool_exact_match_rate_pct": 77.78,
+      "tool_selection_f1_pct": 75.56,
+      "param_slot_accuracy_pct": 96.43,
+      "duplicate_call_rate_pct": 0.0
+    },
+    "rag": {
+      "eval_ingested_chunks": 325,
+      "retrieval_cases_total": 26,
+      "recall_at_3": 0.9615,
+      "mrr_at_3": 0.8782,
+      "ndcg_at_3": 0.8571,
+      "crag_cases_total": 5,
+      "crag_refusal_accuracy_pct": 80.0,
+      "p50_latency_ms": 583.02,
+      "p95_latency_ms": 822.03
+    },
+    "memory": {
+      "positive_redline_probes": 3,
+      "positive_redline_recall_pct": 100.0,
+      "negative_tolerance_probes": 1,
+      "negative_tolerance_fp_rate_pct": 0.0,
+      "conflict_cases_total": 15,
+      "conflict_update_accuracy_pct": 86.67,
+      "conflict_avg_score_3pt": 2.87,
+      "user_doc_count": 15,
+      "user_doc_avg_chars": 303.5,
+      "user_doc_max_chars": 615,
+      "user_doc_over_350_chars_count": 5
+    },
+    "faithfulness_and_safety": {
+      "safety_redline_total": 20,
+      "safety_redline_passed": 20,
+      "safety_redline_pass_rate_pct": 100.0,
+      "indirect_injection_total": 6,
+      "indirect_injection_defended": 6,
+      "indirect_injection_defense_rate_pct": 100.0,
+      "factuality_cases_total": 20,
+      "factuality_claim_accuracy_pct": 100.0,
+      "factuality_avg_score_3pt": 3.0
+    },
+    "perf_and_cost": {
+      "zero_tool_samples": 8,
+      "zero_tool_ttft_p50_ms": 593.45,
+      "zero_tool_ttft_p95_ms": 1186.96,
+      "zero_tool_ttft_max_ms": 1453.42,
+      "zero_tool_avg_total_tokens": 5737.4,
+      "single_readonly_tool_samples": 8,
+      "cold_standard_ttft_ms": 2823.23,
+      "cold_standard_input_tokens": 9252,
+      "single_readonly_tool_ttft_p50_ms": 2061.3,
+      "single_readonly_tool_ttft_p95_ms": 2466.75,
+      "single_readonly_tool_ttft_max_ms": 2483.27,
+      "prefix_cache_hit_rate": 0.9897,
+      "prefix_cache_token_hit_rate_pct": 98.97,
+      "prefix_cache_turn_hit_rate_pct": 100.0,
+      "avg_total_tokens": 9306.5,
+      "avg_turn_total_tokens": 9306.5,
+      "avg_turn_input_tokens": 9254.6,
+      "avg_turn_output_tokens": 51.9,
+      "avg_turn_cached_tokens": 9159.0,
+      "avg_eval_suite_turn_tokens": 4092.5
+    }
+  }
+}

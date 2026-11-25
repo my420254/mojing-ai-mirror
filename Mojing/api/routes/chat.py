@@ -165,13 +165,12 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
         from Mojing.services.ip_geo import resolve_ip_city_location
 
         meta_ip = str((ctx.get("metadata") or {}).get("client_ip") or "").strip()
-        xff_ip = str(c.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-        xri_ip = str(c.headers.get("X-Real-IP") or "").strip()
-        peer_ip = str(getattr(c.client, "host", "") or "").strip()
+        xff_ip = str(request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        xri_ip = str(request.headers.get("X-Real-IP") or "").strip()
+        peer_ip = str(getattr(request.client, "host", "") or "").strip()
         client_ip = meta_ip or xff_ip or xri_ip or peer_ip
         if client_ip:
-            container = getattr(c.app.state, "container", None)
-            redis_client = getattr(container, "redis", None) if container is not None else None
+            redis_client = getattr(c, "redis", None) if c is not None else None
             ip_loc = await resolve_ip_city_location(client_ip, redis_client=redis_client)
             if ip_loc is not None:
                 ctx["authorized_location"] = ip_loc
