@@ -18,6 +18,13 @@
         <image class="generation-done-hero__img" src="{{doneImageSrc}}" mode="aspectFit" />
       </view>
       <text class="generation-done-title">{{doneTitle}} 🌸</text>
+      <view class="generation-done-actions" style="margin-top: 28rpx;">
+        <button
+          type="primary"
+          bindtap="handleViewResult"
+          style="background: #b96e59; color: #ffffff; border-radius: 999rpx; font-size: 28rpx; padding: 0 44rpx; line-height: 76rpx;"
+        >{{kind === 'deep-report' ? '立即查看深度报告' : '立即查看肌肤日记'}}</button>
+      </view>
     </block>
 
     <block wx:elif="{{isLoading}}">

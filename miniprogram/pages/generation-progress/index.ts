@@ -345,6 +345,7 @@ Page({
   _unsubscribeTaskRealtime: null as (() => void) | null,
   _hasShownOnce: false,
   _isPageActive: false,
+  _autoNavigated: false,
 
   data: {
     statusBarHeight: 0,
@@ -524,6 +525,7 @@ Page({
       const isDone = res.data.status === 'completed' || config.progress >= 100
       const isFailed = res.data.status === 'failed'
       if (isDone || isFailed) {
+        const finalReportId = res.data.reportId || res.data.resultId || this._reportId
         this._displayTargetProgress = 0
         this._displayStorageKey = ''
         this.setData({
@@ -531,9 +533,17 @@ Page({
           isDone,
           isLoading: false,
           steps: isDone ? markAllStepsDone(config.steps) : config.steps,
-          reportId: res.data.reportId || res.data.resultId || this._reportId,
+          reportId: finalReportId,
         })
         this.stopDeepReportDisplayTicker()
+        if (isDone && !this._autoNavigated) {
+          this._autoNavigated = true
+          setTimeout(() => {
+            if (this._isPageActive && this.data.isDone) {
+              this.handleViewResult()
+            }
+          }, 800)
+        }
         return
       }
       const displayStorageKey = getGenerationProgressDisplayStorageKey('deep-report', {
@@ -712,6 +722,23 @@ Page({
         isLoading: false,
       })
     }
+  },
+
+  handleViewResult() {
+    if (this._kind === 'deep-report') {
+      const reportId = this.data.reportId || this._reportId || ''
+      const url = reportId
+        ? `/package-report/pages/deep-report/index?reportId=${encodeURIComponent(reportId)}`
+        : '/package-report/pages/deep-report/index'
+      wx.redirectTo({
+        url,
+        fail: () => {
+          wx.navigateTo({ url })
+        },
+      })
+      return
+    }
+    wx.switchTab({ url: '/pages/skin-diary/index' })
   },
 
   goBack() {

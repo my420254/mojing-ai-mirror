@@ -423,7 +423,7 @@ Component({
             console.warn('[growth-tracking] canvasToTempFilePath failed:', err)
           },
         }, this)
-      }).exec()
+      })
     },
   },
 })
