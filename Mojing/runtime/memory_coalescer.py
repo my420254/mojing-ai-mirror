@@ -1,13 +1,3 @@
-"""面向高并发场景的按租户去抖合并(Debounce/Coalescing)与全局有界并发控制器。
-
-解决“万级用户同时结束对话触发记忆提取 / 档案归档时，无界 'asyncio.create_task'
-打爆在线事件循环、ONNX CPU 线程、PG 连接池与 LLM RPM 限流”的架构风险：
-1. **按 ''tenant_key'' 防抖合并**：同一租户在防抖窗口期内连续触发多轮信号时，只保留并合并为最后一次待执行载荷；
-2. **执行中脏标记重调度**：若某租户任务正在执行期间又收到新信号，结束后自动按防抖窗口再补跑一次，保证状态最终一致；
-3. **全局有界并发信号量**：严格限制全进程同时处于运行态的记忆压缩/归档协程数，超限任务平滑排队削峰；
-4. **明确失败可观测性**：单项失败只记录告警日志并回调 ''on_error''，绝不静默吞错或拖垮其他租户。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +27,6 @@ def _default_debounce_s() -> float:
 
 
 class TenantTaskCoalescer(Generic[T]):
-    """按 ''tenant_key'' 合并突发信号并施加全局有界并发上限的异步任务调度器。"""
 
     def __init__(
         self,
@@ -83,7 +72,6 @@ class TenantTaskCoalescer(Generic[T]):
         return self._semaphore
 
     def submit(self, tenant_key: str, payload: T) -> None:
-        """提交租户任务信号；同租户在等待窗口或运行期间的新信号自动折叠为最新一次。"""
         if self._closed:
             return
         tkey = str(tenant_key or "").strip() or "_default"
@@ -135,7 +123,6 @@ class TenantTaskCoalescer(Generic[T]):
                 self._tasks.pop(tenant_key, None)
 
     async def drain(self) -> None:
-        """等待所有在途及合并排队的租户任务执行收敛完毕。"""
         while True:
             pending = [t for t in list(self._tasks.values()) if not t.done()]
             if not pending:
@@ -143,7 +130,6 @@ class TenantTaskCoalescer(Generic[T]):
             await asyncio.gather(*pending, return_exceptions=False)
 
     async def close(self) -> None:
-        """优雅关闭：拒绝新信号并取消尚未执行完毕的协调任务。"""
         self._closed = True
         self._pending_payload.clear()
         tasks = list(self._tasks.values())

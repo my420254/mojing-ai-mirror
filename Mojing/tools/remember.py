@@ -1,5 +1,3 @@
-"""主 Agent 显式长期记忆工具（remember）：经 MemoryKeeper 统一落盘并支持冲突覆盖与写防重放。"""
-
 from __future__ import annotations
 
 import json
@@ -12,7 +10,6 @@ from Mojing.tools.base import InjectedToolArg, Tool, ToolResult
 
 
 class RememberArgs(BaseModel):
-    """RememberTool 入参约束。"""
 
     topic: str = Field(
         description=(
@@ -45,7 +42,6 @@ class RememberArgs(BaseModel):
 
 
 class RememberTool(Tool):
-    """把用户明确要求记住的长期偏好、过敏禁忌或目标变化通过 MemoryKeeper 写入 PostgreSQL。"""
 
     name = "remember"
     description = (
@@ -77,7 +73,6 @@ class RememberTool(Tool):
         tenant_key: str = "",
         **_: Any,
     ) -> ToolResult:
-        """通过 MemoryKeeper 安全写入或更新长期记忆，具备同内容去重与写冲突留痕。"""
         clean_tenant = str(tenant_key or "").strip()
         if not clean_tenant:
             return ToolResult.fail("tenant_key_missing")

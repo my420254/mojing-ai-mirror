@@ -11,12 +11,6 @@ from Mojing.infra.json_utils import parse_json_safe as _parse_json
 
 @dataclass(slots=True)
 class MojingMemoryBusinessSnapshotBuilder:
-    """围绕已压缩对话分块采集轻量级的 Mojing 业务上下文事实快照。
-
-    本构建器仅负责客观记录当时关联的业务证据(如护肤品、测肤/报告任务状态)，
-    绝不在此阶段主观裁决该记忆是否正确、过期或缺失；事实真伪与合并治理交由后续
-    Dream 睡眠巩固阶段或治理管线完成。
-    """
 
     runtime_task_repo: Any | None = None
     document_repo: Any | None = None

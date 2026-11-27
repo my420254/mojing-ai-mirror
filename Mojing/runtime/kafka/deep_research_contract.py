@@ -1,5 +1,3 @@
-"""Agent 侧发布 ''deep_research.requested'' Kafka 请求信封的消息契约构造器。"""
-
 from __future__ import annotations
 
 import inspect
@@ -21,7 +19,6 @@ DEEP_RESEARCH_STATUSES = {"accepted", "progress", "completed", "failed", "cancel
 def build_deep_research_requested_envelope(
     task: TaskEnvelope, *, timestamp: str | None = None
 ) -> dict[str, Any]:
-    """构造从 Mojing Agent 发往外部 DeepResearch 服务的标准请求事件信封。"""
     payload = dict(task.payload or {})
     task_id = _required_text(task.task_id, "task_id")
     tenant_key = _required_text(

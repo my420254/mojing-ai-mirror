@@ -1,5 +1,3 @@
-"""面向非个人通用护肤科普问答的 Redis 双层语义缓存(Semantic Cache)。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +41,6 @@ _PERSONAL_OR_UNSAFE_MARKERS = (
 
 
 def is_cacheable_general_query(query: str) -> bool:
-    """仅对不涉及个体档案或实时状态的通用护肤科普问答返回 True，允许跨用户共享缓存。"""
     text = str(query or "").strip()
     if len(text) < 4 or len(text) > 120:
         return False
@@ -62,7 +59,6 @@ def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
 
 
 class SemanticQACache:
-    """通用护肤问答的 Redis 双层检索缓存(第一层 SHA-256 精确匹配 + 第二层 bge-m3 向量语义匹配)。"""
 
     def __init__(
         self,
@@ -92,7 +88,6 @@ class SemanticQACache:
         return f"{self._prefix}:vec_index"
 
     async def lookup(self, query: str) -> tuple[str | None, float, str]:
-        """查询语义缓存；命中时返回 ''(answer, similarity, mode)''。"""
         if self._redis is None or not is_cacheable_general_query(query):
             return None, 0.0, "skip"
 
@@ -142,7 +137,6 @@ class SemanticQACache:
         return None, 0.0, "miss"
 
     async def store(self, query: str, answer: str) -> bool:
-        """将通用科普问答对同步写入精确哈希键与语义向量索引缓存中。"""
         if self._redis is None or not answer or not is_cacheable_general_query(query):
             return False
 
@@ -183,7 +177,6 @@ def _detect_time_scope(text: str) -> str:
 
 
 def _extract_location_hint(text: str) -> str:
-    """清洗标点与天气噪声词，以便稳健比对查询中的实体或城市名称词元。"""
     import re
 
     cleaned = re.sub(r"[？?！!。，,、\s]+", "", str(text or ""))
@@ -212,7 +205,6 @@ def _extract_location_hint(text: str) -> str:
 
 
 def _ngram_vec(text: str) -> list[float]:
-    """当 bge-m3 模型处于冷启动或不可用状态时的确定性 64 维字符 2-gram 哈希兜底向量生成器。"""
     import re
 
     cleaned = re.sub(r"[？?！!。，,、\s]+", "", str(text or "").lower())
@@ -240,7 +232,6 @@ async def _safe_embed(
 
 
 class TimeScopedSemanticCache:
-    """带自然日/作用域/城市实体与短 TTL 防串话隔离的时效性问题语义缓存(如天气查询)。"""
 
     def __init__(
         self,

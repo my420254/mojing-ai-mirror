@@ -1,5 +1,3 @@
-"""面向 Mojing 的轻量级原生 LangChain 会话状态与 ReAct 工具执行循环引擎。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -85,7 +83,6 @@ _TURN_TOKEN_HARD_BUDGET = 24_576
 
 
 class MojingSessionLoop:
-    """维护单进程内存会话状态快照，并驱动 LangChain 多轮工具调用循环。"""
 
     def __init__(
         self,
@@ -124,7 +121,6 @@ class MojingSessionLoop:
         return list(self.messages[self.local_index_for_absolute(absolute_idx) :])
 
     def normalize_message_window(self) -> None:
-        """剔除消息窗口开头的孤立 ''ToolMessage''，保证工具响应绝不会先于其所属 ''AssistantMessage'' 出现。"""
         while self.messages and isinstance(self.messages[0], ToolResultMessage):
             self.messages.pop(0)
             self.history_offset += 1
@@ -146,7 +142,6 @@ class MojingSessionLoop:
         llm: LLMProvider | None = None,
         **_: Any,
     ) -> AsyncIterator[LoopEvent]:
-        """面向后台系统唤醒或子智能体任务驱动一轮完整的 LangChain ReAct 工具循环。"""
         meta = dict(context_metadata or {})
         sess_key = str(meta.get("session_key") or meta.get("tenant_key") or "__default__")
         seen_lifecycles: set[int] = set()

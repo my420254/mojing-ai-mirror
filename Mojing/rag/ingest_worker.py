@@ -1,9 +1,3 @@
-"""独立异步个人文档入库消费 Worker(''Mojing.rag.ingest_worker'')。
-
-在有界后台工作协程池中完成 PDF/DOCX/Markdown/TXT 文档解析、父子分块切分与
-''BAAI/bge-m3'' 向量编码，确保繁重的文档处理绝不阻塞 HTTP/WebSocket 实时对话回合。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +19,6 @@ INGEST_TIMEOUT_S = 120.0
 
 @dataclass
 class IngestJobStatus:
-    """单次异步个人文档解析入库任务的生命周期状态记录。"""
 
     doc_id: str
     tenant_key: str
@@ -47,7 +40,6 @@ class _IngestJob:
 
 
 class PersonalDocIngestWorker:
-    """集成有界异步队列与工作协程池的文档入库管理器，支持 tenacity 重试、超时保护与级联删除。"""
 
     def __init__(
         self,
@@ -150,7 +142,6 @@ class PersonalDocIngestWorker:
         return self._statuses.get((tenant_key, doc_id))
 
     async def process_job(self, job: _IngestJob) -> IngestJobStatus:
-        """带超时约束与 tenacity 自动重试的单个文档入库任务执行入口。"""
         key = (job.tenant_key, job.doc_id)
         self._statuses[key] = IngestJobStatus(
             doc_id=job.doc_id,
@@ -270,7 +261,6 @@ class PersonalDocIngestWorker:
         return self._statuses[key]
 
     def purge_tenant(self, tenant_key: str) -> int:
-        """清除指定租户在内存中的全部个人文档异步入库任务状态记录。"""
         clean = str(tenant_key or "").strip()
         if not clean:
             return 0
@@ -282,7 +272,6 @@ class PersonalDocIngestWorker:
     async def delete_doc(
         self, *, tenant_key: str, doc_id: str, file_path: Path | None = None
     ) -> int:
-        """从 PostgreSQL 级联删除文档所有分块，清理临时上传文件并标记任务为已删除。"""
         deleted = await self._store.delete_tenant_data(
             tenant_key=tenant_key, doc_id=doc_id
         )

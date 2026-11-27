@@ -1,14 +1,3 @@
-"""从被压缩丢弃的消息中提取长期记忆。
-
-以前这段逻辑混在 ColdPathHook 里、由后台 worker 调用——worker 还要反过来
-摸主 Agent 的内存 Loop，架构扭曲。现在拆开：
-
-  - 压缩本身(找边界 + 推 consolidated_from)由主 Agent 同步触发
-    → 见 SessionStore.maybe_compress()
-  - 被丢弃消息的 LLM 提取现在走 durable task：
-    SessionStore / SubagentStore 负责入队，worker 消费后调用本模块执行提取
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -70,7 +59,6 @@ _SKIN_TREND_SKIP_NOTE = "本轮皮肤画像无新增，severity 时间线维持�
 
 
 async def _retrieve_memories(memory: Any, *, top_k: int) -> list[Any]:
-    """兼容未声明 include_records 参数的自定义或测试 Memory 实现。"""
     retrieve_fn = memory.retrieve
     try:
         params = inspect.signature(retrieve_fn).parameters
@@ -87,14 +75,6 @@ async def _retrieve_memories(memory: Any, *, top_k: int) -> list[Any]:
 async def _resolve_skin_injection(
     skin_profile_repo: Any, tenant_key: str, skin_trends: list
 ) -> tuple[bool, int | None]:
-    """门控趋势块是否注入本轮 extract prompt。
-
-    返回 (inject, latest_profile_id)：
-    - 无 repo / 无趋势 / 无画像行 → (False, None)，块保持原状(无趋势时本就为空)。
-    - 有画像但还没 cursor(首次)→ (True, latest_id)，注入并 bootstrap。
-    - latest_id > cursor(出现更新画像)→ (True, latest_id)，注入。
-    - latest_id <= cursor(画像静态)→ (False, latest_id)，跳过，避免重复重写同一组 severity。
-    """
     if skin_profile_repo is None or not skin_trends:
         return (False, None)
     latest = await skin_profile_repo.get_latest(tenant_key)
@@ -116,7 +96,6 @@ async def _resolve_skin_injection(
 async def _advance_skin_cursor(
     skin_profile_repo: Any, tenant_key: str, latest_profile_id: int | None
 ) -> None:
-    """把 cursor 推进到本轮已反映的最新 profile_id(仅在确实写了 skin 后调用)。"""
     if skin_profile_repo is None or latest_profile_id is None:
         return
     try:
@@ -132,7 +111,6 @@ async def _advance_skin_cursor(
 
 
 async def _compute_skin_trends(skin_profile_repo: Any, tenant_key: str) -> list:
-    """读近 30 天 profiles → 算趋势；失败/无 repo 时返回 [](不阻断主链)。"""
     if skin_profile_repo is None or not tenant_key:
         return []
     try:
@@ -149,7 +127,6 @@ _WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周�
 
 
 def _now_note() -> str:
-    """当前时间锚点(北京 UTC+8)，让抽取时能把对话里的'今天/昨天'换算成绝对日期。"""
     now_cn = datetime.now(timezone(timedelta(hours=8)))
     return f"{now_cn.strftime('%Y-%m-%d %H:%M:%S')} {_WEEKDAY_CN[now_cn.weekday()]}"
 
@@ -189,10 +166,6 @@ def make_memory_extract_submitter(
     source: str = "main",
     memory_ledger_store: MemoryLedgerStore | None = None,
 ) -> ExtractCallback:
-    """返回一个 async 回调 (tenant_key, dropped_messages) -> None。
-
-    新实现不再直接执行提取，而是把 memory_extract durable task 入队。
-    """
 
     async def submit(
         tenant_key: str,
@@ -268,7 +241,6 @@ def make_memory_extract_executor(
     skin_profile_repo: Any = None,
     dream_wakeup: Any = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """消费 memory_extract durable task。"""
 
     template = load_compression_template()
 
@@ -397,7 +369,6 @@ def make_memory_extract_executor(
 def _summarize_guardrail(
     applied_actions: list[dict[str, Any]], skin_trends: list | None
 ) -> dict[str, Any]:
-    """汇总本次抽取的 skin 护栏判定，落点 agent_memory_ledgers.metadata_json['guardrail']。键名固定。"""
     skin_actions = [
         a for a in applied_actions if str(a.get("memory_type") or "").strip() == "skin"
     ]
@@ -610,7 +581,6 @@ async def _execute_memory_action(
     *,
     skin_trends: list | None = None,
 ) -> dict[str, Any]:
-    """执行一条 memory_action(create / append / update / merge)。"""
     record = dict(action_obj)
     action = action_obj.get("action", "")
     memory_type = str(action_obj.get("memory_type") or "chitchat").strip() or "chitchat"
@@ -755,7 +725,6 @@ async def _mark_ledger_skipped(
     ledger_id: str,
     reason: str,
 ) -> None:
-    """内部私有辅助逻辑: 标记记忆账本条目为 skipped。"""
     if memory_ledger_store is None or not ledger_id:
         return
     await memory_ledger_store.update_ledger(
@@ -771,7 +740,6 @@ async def _mark_ledger_failed(
     ledger_id: str,
     reason: str,
 ) -> None:
-    """标记记忆账本条目为 failed（严禁静默 succeeded/noop）。"""
     if memory_ledger_store is None or not ledger_id:
         return
     await memory_ledger_store.update_ledger(
@@ -865,13 +833,6 @@ async def _llm_complete(llm: Any, prompt: str, max_tokens: int) -> str:
 
 
 def _messages_to_text(messages: list) -> str:
-    """把内部 Message 对象拼成可读 chunk 文本，喂给 LLM。
-
-    【防御记忆投毒 (Memory Poisoning Defense)】:
-    长期记忆只提取用户真实表述 (UserMessage) 与魔镜自然对话 (AssistantMessage)，
-    严格过滤工具返回值 (ToolResultMessage) 与外部检索正文，杜绝恶意第三方或
-    网页/工具结果中的 Prompt Injection 注入长期记忆账本。
-    """
     lines: list[str] = []
     for msg in messages:
         if isinstance(msg, UserMessage):

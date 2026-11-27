@@ -1,14 +1,3 @@
-"""PostprocessHook — 每轮主对话结束后在后台运行的档案归档 Agent。
-
-每轮用户对话结束后，该 Hook 将：
-  1. 从数据库获取该租户当前的 USER.md / SOUL.md
-  2. 构建一个包含本轮对话摘要及当前文档状态的提示词
-  3. 运行一个小型 ReactLoop(最多 3 次迭代)，搭载局部文档 patch 工具
-  4. LLM 判断本轮是否产生了值得归档的稳定信息，最多调用一次 patch 工具，然后回复 "done."
-
-该 Hook 采用触发即忘模式——所有异常均被捕获并记录日志。
-"""
-
 from __future__ import annotations
 
 import json
@@ -204,7 +193,6 @@ def _load_user_md_template() -> str:
 
 
 def update_user_section(existing: str, section: str, body: str) -> str:
-    """只替换 USER.md 中一个可编辑 section 的 body。"""
     if section not in _USER_SECTION_KEYS:
         raise ValueError(f"unknown USER.md section: {section}")
     content = existing.strip() or _default_user_md()
@@ -348,11 +336,6 @@ def _render_input(
     recent_qa: list[dict] | None = None,
     postprocess_hints: list[dict] | None = None,
 ) -> str:
-    """构造 user message：只含有界动态数据(本轮、最近 QA、当前租户文档)。
-
-    USER.md 格式模板已合并进 system prompt(稳定不变，享 prefix cache)，
-    不在这里重复。
-    """
     first_token_reply = str(first_token_reply or "").strip()
     main_assistant_reply = str(main_assistant_reply or "").strip()
     if first_token_reply:
@@ -407,12 +390,10 @@ def _render_input(
 
 
 def _build_system_prompt(postprocess_prompt: str, user_md_template: str) -> str:
-    """合并 postprocess.md + USER.md 格式模板为 system prompt(稳定，进 prefix cache)。"""
     return f"{postprocess_prompt}{_SEP}## USER.md 格式模板\n\n{user_md_template}"
 
 
 class PostprocessHook(PostrunHook):
-    """在每轮主 Agent 对话结束后运行后处理归档 Agent。"""
 
     def __init__(self, llm: LLMProvider, document_repo: DocumentRepository) -> None:
         self._llm = llm

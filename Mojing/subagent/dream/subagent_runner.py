@@ -1,5 +1,3 @@
-"""基于真实 SimpleClaw 子智能体循环驱动的 Mojing 睡眠记忆巩固(Dream)运行器。"""
-
 from __future__ import annotations
 
 import json
@@ -52,11 +50,6 @@ def load_dream_subagent_prompt() -> str:
 
 
 class MojingDreamSubagentRunner:
-    """执行一次租户全局视角的 Mojing ''DreamSubagent'' 睡眠巩固作业。
-
-    刻意采用主智能体/租户全局视角而非按单个记忆源拆分子智能体：触发信号仅告知
-    子智能体因何被唤醒，具体巩固则通过工具检索充足证据后产出一份 ''DreamArtifact'' 草稿。
-    """
 
     def __init__(
         self,

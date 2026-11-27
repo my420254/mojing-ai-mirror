@@ -1,5 +1,3 @@
-"""''POST /agent/ingress'' 统一入口的请求载荷标准化与标识映射工具。"""
-
 from __future__ import annotations
 
 import re
@@ -37,7 +35,6 @@ def _dedupe_media(media: list[str]) -> list[str]:
 
 
 def _split_image_markers(message: str, media: list[str]) -> tuple[str, list[str]]:
-    """Normalize admin/debug '[图片] URL' lines into the media field."""
     text_lines: list[str] = []
     merged_media = list(media)
     for line in str(message or "").splitlines():
@@ -50,7 +47,6 @@ def _split_image_markers(message: str, media: list[str]) -> tuple[str, list[str]
 
 
 def normalize_session_key(raw_session: Any, tenant_key: str) -> str:
-    """将路由/前端传入的会话标识归一化为内部统一会话命名空间。"""
     raw = str(raw_session or "").strip()
     if not raw:
         return f"main:{tenant_key}"
@@ -62,7 +58,6 @@ def normalize_session_key(raw_session: Any, tenant_key: str) -> str:
 def normalize_origin_session_key(
     raw_origin_session: Any, tenant_key: str, *, session_key: str = ""
 ) -> str:
-    """提取并归一化供外部业务工具使用的主会话标识。"""
     raw = str(raw_origin_session or "").strip()
     if raw:
         if raw.startswith(_MAIN_SESSION_PREFIX):
@@ -78,14 +73,6 @@ def normalize_origin_session_key(
 
 
 def resolve_agent_ingress_context(payload: dict[str, Any]) -> dict[str, Any]:
-    """标准化统一入口请求(''/agent/ingress'')。
-
-    当前公开入口契约严格仅接受两类事件类型：
-      - ''user_message''：用户对话输入
-      - ''system_activation''：系统主动触发唤醒
-
-    旧版 ''/agent/chat'' 与 ''/v1/chat/completions'' 载荷格式已废弃，不再在此兼容转换。
-    """
     message_type = str(
         _pick(payload, "message_type", "messageType") or "user_message"
     ).strip()

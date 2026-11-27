@@ -1,5 +1,3 @@
-"""从记忆账本记录与对话消息中抽取可溯源的持久化资产引用 ID。"""
-
 from __future__ import annotations
 
 import json

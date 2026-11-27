@@ -1,9 +1,3 @@
-"""面向护肤柜写入与覆盖变更的 LangGraph 人工审批(HITL)工作流。
-
-基于 LangGraph 原生 ''interrupt()'' 挂起原语与 ''Command(resume=...)'' 恢复机制，
-底层持久化依托 ''AsyncPostgresSaver'' 检查点以及 ''backend.hitl_approvals'' / ''backend.skincare_cabinet_products''。
-"""
-
 from __future__ import annotations
 
 import json
@@ -66,15 +60,6 @@ _PUNCT_STRIP_RE = re.compile(r"[\s,，.。!！?？~～、:：;；「」『』\"'
 
 
 def is_cabinet_hitl_card_decision(card_id: str, option_id: str) -> bool:
-    """判断前端回传的卡片选项是否属于护肤柜破坏性操作硬审批单。
-
-    入参说明:
-        card_id: 前端功能卡唯一标识。
-        option_id: 用户点击的卡片选项标识。
-
-    返回值:
-        属于护肤柜删除或替换确认卡片操作时返回 True，否则返回 False。
-    """
     clean_card = str(card_id or "").strip()
     clean_option = str(option_id or "").strip()
     if clean_card.startswith(CABINET_CARD_DELETE_PREFIX):
@@ -85,14 +70,6 @@ def is_cabinet_hitl_card_decision(card_id: str, option_id: str) -> bool:
 
 
 def parse_device_cabinet_hitl_decision(message: str) -> bool | None:
-    """仅在硬件镜前语音场景下解析明确的口头审批口令。
-
-    入参说明:
-        message: 硬件语音转写后的原始用户话术。
-
-    返回值:
-        明确同意时返回 True，明确取消时返回 False，其余模糊表达一律返回 None 交由主循环处理。
-    """
     normalized = _PUNCT_STRIP_RE.sub("", str(message or "").strip())
     if not normalized:
         return None
@@ -104,14 +81,6 @@ def parse_device_cabinet_hitl_decision(message: str) -> bool | None:
 
 
 def _parse_json_payload(raw: Any) -> dict[str, Any]:
-    """将数据库返回的 jsonb 字段统一解析为字典。
-
-    入参说明:
-        raw: 数据库字段原始值，可能是字典或 JSON 字符串。
-
-    返回值:
-        解析后的载荷字典，格式不合法时返回空字典。
-    """
     if isinstance(raw, dict):
         return dict(raw)
     if isinstance(raw, str) and raw.strip():
@@ -133,16 +102,6 @@ async def create_cabinet_hitl_ticket(
     summary: str,
     payload: dict[str, Any],
 ) -> None:
-    """在服务端数据库写入或刷新一条待审批的护肤柜破坏性操作工单。
-
-    入参说明:
-        db: PostgreSQL 异步连接池实例。
-        approval_id: 审批单唯一标识，与确认卡片 card_id 保持一致。
-        user_id: 当前受信租户 UUID。
-        action_type: 审批动作类型，取值 skincare_cabinet_delete 或 skincare_cabinet_replace。
-        summary: 面向审计展示的中文摘要。
-        payload: 服务端锁定的真实执行参数，后续确认直接读取此载荷防止模型二次篡改。
-    """
     if db is None or not hasattr(db, "acquire"):
         raise RuntimeError("数据库实例不可用，无法创建护肤柜审批单")
     clean_approval_id = str(approval_id or "").strip()
@@ -189,16 +148,6 @@ async def find_latest_pending_cabinet_hitl(
     user_id: str,
     max_age_minutes: int = 15,
 ) -> dict[str, Any] | None:
-    """查询指定用户近期仍在等待确认的最新一条护肤柜删除或替换审批单。
-
-    入参说明:
-        db: PostgreSQL 异步连接池实例。
-        user_id: 当前受信租户 UUID。
-        max_age_minutes: 审批单有效期窗口，单位分钟，默认 15 分钟。
-
-    返回值:
-        命中待审批记录时返回包含 approval_id、action_type、summary、payload 的字典，否则返回 None。
-    """
     if db is None or not hasattr(db, "acquire") or not str(user_id or "").strip():
         return None
     ctx = (
@@ -233,13 +182,6 @@ async def find_latest_pending_cabinet_hitl(
 
 
 async def _rollback_pending_ticket(db: Any, approval_id: str, user_id: str) -> None:
-    """在下游业务执行失败时将已认领的审批单回滚为 pending，允许用户重试。
-
-    入参说明:
-        db: PostgreSQL 异步连接池实例。
-        approval_id: 审批单唯一标识。
-        user_id: 当前受信租户 UUID。
-    """
     async with db.acquire() as conn:
         await conn.execute(
             """
@@ -264,19 +206,6 @@ async def resolve_cabinet_hitl_action(
     approved: bool,
     decision_note: str = "",
 ) -> dict[str, Any]:
-    """服务端原子裁决护肤柜删除或替换审批单，零大模型推理直接落库。
-
-    入参说明:
-        db: PostgreSQL 异步连接池实例。
-        cabinet_service: 护肤柜业务服务客户端。
-        approval_id: 审批单唯一标识。
-        user_id: 当前受信租户 UUID，用于强制归属校验防越权。
-        approved: 用户审批结论，True 为同意执行，False 为取消保留。
-        decision_note: 审批来源或备注，例如 card:confirm_delete 或 device_voice。
-
-    返回值:
-        包含 found、already_resolved、status、committed、reply_text、card 的结构化结果字典。
-    """
     if db is None or not hasattr(db, "acquire"):
         raise RuntimeError("数据库实例不可用，无法裁决护肤柜审批单")
     clean_approval_id = str(approval_id or "").strip()
@@ -648,7 +577,6 @@ async def request_cabinet_write_hitl(
     efficacy_tags: list[str] | None = None,
     db: Any | None = None,
 ) -> dict[str, Any]:
-    """启动护肤柜 HITL 审批状态图，并在 ''interrupt()'' 节点挂起等待用户二次确认。"""
     approval_id = f"hitl_{uuid.uuid4().hex[:12]}"
     saver, pool = await create_checkpointer()
     try:
@@ -688,7 +616,6 @@ async def resume_cabinet_write_hitl(
     db: Any | None = None,
     redis_client: Any | None = None,
 ) -> dict[str, Any]:
-    """通过 ''Command(resume=...)'' 恢复已挂起的护肤柜审批图，执行最终入库提交或拒绝回退。"""
     saver, pool = await create_checkpointer()
     try:
         app = build_cabinet_hitl_graph(

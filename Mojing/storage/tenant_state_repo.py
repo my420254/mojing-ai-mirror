@@ -1,5 +1,3 @@
-"""TenantStateRepository — 轻量租户状态存储（Redis + 内存兜底，已从 PG 表下线）。"""
-
 from __future__ import annotations
 
 import json
@@ -12,7 +10,6 @@ _USER_STATE_TTL_S = 30 * 86400
 
 
 class TenantStateRepository:
-    """读写用户阶段状态（Redis 缓存为主，无 Redis 时退化为进程内字典）。"""
 
     def __init__(self, db: Any = None, *, redis_client: Any | None = None) -> None:
         self._db = db

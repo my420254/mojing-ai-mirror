@@ -6,10 +6,6 @@ from Mojing.runtime import SystemActivationRequest
 
 
 class RuntimeActivationService:
-    """业务编排与聚合服务核心组件。
-
-    高可用设计: 统一调度底层仓储、缓存与外部依赖，屏蔽底层通信细节并提供事务与状态一致性保障。
-    """
     def __init__(
         self,
         *,

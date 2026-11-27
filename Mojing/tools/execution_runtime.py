@@ -1,25 +1,3 @@
-"""
-工具执行运行时 (Tool Execution Runtime)
-
-【模块定位与设计哲学】
-让 ReActLoop (智能体推理循环) 保持极简与纯粹，将所有与具体工具执行相关的：
-1. 校验防护 (JSON Schema 校验、业务参数校验、门禁 Lifecycle Gate、权限审批 Permission & Approval)
-2. 执行派发 (Inline 同步执行 vs Durable 持久化异步执行)
-3. 状态审计 (ToolInvocationStore 调用链生命周期追踪、耗时统计、链路 trace_id 穿透)
-4. 结果归一化 (JSON 协议解析、成败状态自动研判、错误提示引导 Prompt 增强)
-全部收敛内聚在此处。
-
-【行业大厂标准化设计与解决的痛点】
-- 痛点 1：LLM 生成的工具调用参数经常存在类型漂移(如数字变字符串、缺少必填字段)。
-  解决：引入严格的 JSON Schema 预校验与 'cast_params' 自动强制类型转换，避免将脏数据抛入业务逻辑引发未捕获崩溃。
-- 痛点 2：高危写操作(如删库、转账、发送外部通知)缺乏安全审批机制。
-  解决：内置基于策略的权限拦截 ('ToolPermissionPolicy') 与人机协同审批暂存器 ('ToolApprovalStore')，支持 "ask" 挂起流程。
-- 痛点 3：长耗时异步任务(Durable Tasks)容易因为进程重启、网络超时丢失上下文。
-  解决：区分同步/持久化任务；Durable 任务通过 'TaskEnvelope' 打包投递到异步任务系统，并强校验多租户与会话上下文，杜绝无主任务。
-- 痛点 4：LLM 遇到工具失败时若直接报错，往往会陷入无意义的重试死循环。
-  解决：在报错信息末尾附带统一的反思引导标记 '_ERROR_HINT'，提示 LLM "分析上方错误并尝试其他途径"。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -58,10 +36,6 @@ from Mojing.tools.invocation import (
 
 
 class ToolExecutionRuntime:
-    """工具统一执行运行时 (ToolExecutionRuntime)
-
-    负责承接来自 LLM 的单个 ToolCall，执行门禁校验、权限鉴权、模式派发、调用记录与结果归一化。
-    """
 
     _ERROR_HINT = "\n\n[Analyze the error above and try a different approach.]"
 
@@ -105,14 +79,6 @@ class ToolExecutionRuntime:
         *,
         tool_cache: object | None = None,
     ) -> None:
-        """初始化工具执行运行时
-
-        Args:
-            runtime_services: 运行时全局底座服务(包含任务提交 submit_task 等能力，持久化异步工具必须)
-            tool_lifecycle: 工具生命周期门禁钩子(在工具调用前后进行前置拦截与后置处理)
-            invocation_store: 工具调用记录持久化存储(用于追踪工具调用链路、状态流转与可观测性)
-            tool_cache: 工具缓存层
-        """
         self._runtime_services = runtime_services
         self._tool_lifecycle = tool_lifecycle
         self._invocation_store = invocation_store
@@ -121,40 +87,32 @@ class ToolExecutionRuntime:
 
     @property
     def runtime_services(self) -> RuntimeServices | None:
-        """获取当前配置的运行时底座服务"""
         return self._runtime_services
 
     def set_runtime_services(self, runtime_services: RuntimeServices | None) -> None:
-        """动态配置或热替换运行时底座服务"""
         self._runtime_services = runtime_services
 
     @property
     def tool_lifecycle(self) -> ToolLifecycle | None:
-        """获取当前生命周期门禁钩子"""
         return self._tool_lifecycle
 
     def set_tool_lifecycle(self, tool_lifecycle: ToolLifecycle | None) -> None:
-        """动态配置或热替换工具生命周期门禁钩子"""
         self._tool_lifecycle = tool_lifecycle
 
     @property
     def invocation_store(self) -> ToolInvocationStore | None:
-        """获取工具调用记录审计存储库"""
         return self._invocation_store
 
     def set_invocation_store(
         self, invocation_store: ToolInvocationStore | None
     ) -> None:
-        """动态配置或热替换工具调用记录存储库"""
         self._invocation_store = invocation_store
 
     @property
     def tool_cache(self) -> Any:
-        """获取工具结果与写状态缓存器"""
         return self._tool_cache
 
     def set_tool_cache(self, tool_cache: Any) -> None:
-        """动态配置或热替换工具结果与写状态缓存器"""
         self._tool_cache = tool_cache
         self._write_idempotency_ledger = None
 
@@ -167,29 +125,6 @@ class ToolExecutionRuntime:
         interrupt_event: asyncio.Event | None = None,
         runtime_context: dict[str, Any] | None = None,
     ) -> ToolResult:
-        """执行单一工具调用的核心总入口
-
-        完整编排流程：
-        1. 存在性检查：检查模型调用的工具名称是否在注册表中，不在则列出可用工具辅助 LLM 纠错。
-        2. 中断事件检测：检查是否已被外部取消或打断(如用户插话打断)。
-        3. 参数 Schema 校验：根据工具声明的 JSON Schema 进行严格的结构与类型校验。
-        4. 参数类型强转：调用 'tool.cast_params' 将松散字符串转为业务所需数据类型。
-        5. 构建调用上下文与审计记录：分配全局唯一的 'invocation_id'，标记为 'running'。
-        6. 自定义业务参数校验：调用 'tool.validate_params' 进行深层业务规则检验。
-        7. 生命周期门禁检查：调用 'tool_lifecycle.before_tool' 判定是否允许放行。
-        8. 权限管控与审批拦截：调用 'permission_policy.check'，若需审批则返回审批挂起卡片。
-        9. 执行派发：根据 'tool.execution_mode' 分流到 Durable 异步执行或 Inline 同步执行。
-        10. 状态审计完成与结果归一化：落盘执行状态并返回标准化的 'ToolResult'。
-
-        Args:
-            call: 大模型生成的工具调用结构 (包含 id, name, arguments)
-            tool: 查找到的对应 Tool 实例(若不存在则为 None)
-            available_tools: 当前轮次大模型可见的所有工具名称列表
-            interrupt_event: 外部异步打断事件通知机制
-
-        Returns:
-            归一化后的标准 ToolResult
-        """
         if tool is None:
             available = ", ".join(available_tools)
             return self._error_result(
@@ -297,7 +232,6 @@ class ToolExecutionRuntime:
         self,
         ctx: ToolInvocationContext,
     ) -> ToolResult | None:
-        """执行生命周期前置门禁钩子 (Lifecycle Gate)"""
         if self._tool_lifecycle is None:
             return None
         try:
@@ -318,7 +252,6 @@ class ToolExecutionRuntime:
         tool: Tool,
         runtime_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """使用单次调用显式传入的 ''runtime_context'' 覆盖合并旧式 ''tool._*'' 上下文属性。"""
         resolved: dict[str, Any] = {}
         for attr in (
             "_agent_name",
@@ -350,7 +283,6 @@ class ToolExecutionRuntime:
         *,
         runtime_context: dict[str, Any] | None = None,
     ) -> ToolInvocationContext:
-        """根据模型调用与工具元数据组装统一的调用上下文 (ToolInvocationContext)"""
         metadata = ToolExecutionRuntime._resolve_runtime_context(tool, runtime_context)
 
         return ToolInvocationContext(
@@ -375,10 +307,6 @@ class ToolExecutionRuntime:
         interrupt_event: asyncio.Event | None = None,
         runtime_context: dict[str, Any] | None = None,
     ) -> ToolResult:
-        """执行同步内联工具 (Inline Tool Execution)
-
-        直接在当前智能体事件循环中异步调用 'tool.execute(**params)'，并进行微秒级耗时监控。
-        """
         if is_interrupted(interrupt_event):
             return interrupted_result(tool.name, "not_started")
         started = time.perf_counter()
@@ -608,16 +536,6 @@ class ToolExecutionRuntime:
         interrupt_event: asyncio.Event | None = None,
         runtime_context: dict[str, Any] | None = None,
     ) -> ToolResult:
-        """执行持久化异步工具 (Durable Tool Execution)
-
-        行业生产级异步任务生命周期编排：
-        1. 准备阶段：调用 'tool.prepare_task(**params)' 打包任务信封 'TaskEnvelope'。
-        2. 上下文绑定：将当前 trace_id 穿透注入到 TaskEnvelope 及载荷中，实现全链路追踪。
-        3. 安全校验：严格核对多租户 tenant_key 与会话 session_key，杜绝跨租户乱入。
-        4. 投递后台：通过 'runtime_services.submit_task' 提交到后台持久化任务队列(如 Postgres/Redis/Celery)。
-        5. 提交后回调：触发 'tool.on_task_submitted' 进行业务级标记或持久化。
-        6. 构造返回：生成包含任务排队信息的 ToolResult 返回给 LLM。
-        """
         if self._runtime_services is None:
             return self._error_result(
                 f"Tool '{tool.name}' requires runtime services for durable execution"
@@ -684,7 +602,6 @@ class ToolExecutionRuntime:
 
     @staticmethod
     def _validate_durable_task_context(tool: Tool, task: TaskEnvelope) -> str | None:
-        """严格校验持久化异步任务的租户与会话有效性，杜绝无主或跨租户任务污染"""
         tenant_key = str(task.tenant_key or "").strip()
         session_key = str(task.session_key or "").strip()
         if not tenant_key or tenant_key == "__default__":
@@ -700,7 +617,6 @@ class ToolExecutionRuntime:
         return None
 
     async def _submit_runtime_task(self, task: TaskEnvelope, *, tool_name: str) -> str:
-        """向底层运行时服务提交任务，自动适配单参或包含 tool_name 关键字的双参接口"""
         if self._runtime_services is None:
             raise RuntimeError("runtime services are not configured")
         from Mojing.runtime.turn_budget import get_current_turn_budget
@@ -718,7 +634,6 @@ class ToolExecutionRuntime:
     async def _record_invocation_started(
         self, ctx: ToolInvocationContext
     ) -> str | None:
-        """在审计存储中记录工具调用已开始 (status=running)"""
         if self._invocation_store is None:
             return None
         invocation_id = uuid.uuid4().hex
@@ -753,7 +668,6 @@ class ToolExecutionRuntime:
         tool: Tool,
         result: ToolResult,
     ) -> None:
-        """在审计存储中回填工具调用的最终结果与状态 (succeeded/failed/deduped/blocked)"""
         if not invocation_id or self._invocation_store is None:
             return
         payload = self._parse_payload(result.content) or {}
@@ -775,12 +689,6 @@ class ToolExecutionRuntime:
             )
 
     def normalize_result(self, result: ToolResult) -> ToolResult:
-        """结果归一化处理器
-
-        【设计目标】
-        统一各工具风格不一的返回值，将 JSON 协议与文本返回解析为严格标准化的 'ToolResult'。
-        自动辨识内部 JSON 中的 'ok'、'action'、'status'、'error' 字段，并在失败时自动追加 '_ERROR_HINT'。
-        """
         payload = self._parse_payload(result.content)
         if payload is None:
             if result.ok:
@@ -825,7 +733,6 @@ class ToolExecutionRuntime:
 
     @classmethod
     def _payload_indicates_success(cls, payload: dict[str, Any]) -> bool:
-        """判定 JSON 字典载荷是否代表业务执行成功"""
         explicit_ok = payload.get("ok")
         if isinstance(explicit_ok, bool):
             return explicit_ok
@@ -839,7 +746,6 @@ class ToolExecutionRuntime:
 
     @staticmethod
     def _parse_payload(content: str) -> dict[str, Any] | None:
-        """安全尝试将文本反序列化为 JSON 字典对象"""
         try:
             value = json.loads(content)
         except Exception:
@@ -848,26 +754,22 @@ class ToolExecutionRuntime:
 
     @staticmethod
     def _stringify(exc: Exception) -> str:
-        """将异常对象安全转为无头尾空白的纯文本描述"""
         return str(exc).strip() or exc.__class__.__name__
 
     @classmethod
     def _with_error_hint(cls, text: str) -> str:
-        """为错误信息追加 LLM 反思与重规划提示词后缀"""
         if not text:
             text = "Tool execution failed"
         return text if text.endswith(cls._ERROR_HINT) else text + cls._ERROR_HINT
 
     @classmethod
     def _error_result(cls, error: str) -> ToolResult:
-        """快捷构造标准失败 ToolResult 并自动注入引导后缀"""
         if not error.startswith("Error"):
             error = f"Error: {error}"
         return ToolResult(content=cls._with_error_hint(error), ok=False)
 
     @staticmethod
     def _gate_result(tool_name: str, decision: ToolGateDecision) -> ToolResult:
-        """将门禁决策包装为标准的 ToolResult"""
         return ToolResult(
             content=json.dumps(
                 decision.to_payload(tool_name=tool_name), ensure_ascii=False
@@ -877,13 +779,11 @@ class ToolExecutionRuntime:
 
 
 def _clean_optional_str(value: Any) -> str | None:
-    """清理字符串空白，空字符串返回 None"""
     text = str(value or "").strip()
     return text or None
 
 
 def _json_schema_errors(schema: dict[str, Any], params: dict[str, Any]) -> list[str]:
-    """在大模型参数进入业务执行前，基于 JSON Schema 进行严格的参数类型与必填校验"""
     try:
         validator_cls = validator_for(schema)
         validator_cls.check_schema(schema)
@@ -906,7 +806,6 @@ def _json_schema_errors(schema: dict[str, Any], params: dict[str, Any]) -> list[
 
 
 def _call_accepts_keyword(func: Any, keyword: str) -> bool:
-    """反射检查函数签名是否接受指定关键字参数或 '**kwargs' 可变参数"""
     try:
         signature = inspect.signature(func)
     except (TypeError, ValueError):
@@ -918,7 +817,6 @@ def _call_accepts_keyword(func: Any, keyword: str) -> bool:
 
 
 def _json_object(value: Any) -> dict[str, Any] | None:
-    """确保入参为有效且可序列化的 JSON 字典"""
     if not isinstance(value, dict):
         return None
     try:
@@ -929,7 +827,6 @@ def _json_object(value: Any) -> dict[str, Any] | None:
 
 
 def _tool_category(tool: Tool | None) -> str:
-    """识别工具类别 (sync_read / async_task 等)"""
     if tool is None:
         return "sync_read"
     explicit = str(getattr(tool, "tool_category", "") or "").strip()
@@ -943,7 +840,6 @@ def _tool_category(tool: Tool | None) -> str:
 
 
 def _invocation_status(tool: Tool, result: ToolResult, payload: dict[str, Any]) -> str:
-    """根据执行结果与载荷状态推断最终审计状态 (failed / deduped / blocked / submitted / succeeded)"""
     if not result.ok:
         return "failed"
 
@@ -973,7 +869,6 @@ def _invocation_status(tool: Tool, result: ToolResult, payload: dict[str, Any]) 
 
 
 def _summary(content: str) -> str:
-    """安全截断过长输出内容，防止单条审计日志撑爆数据库"""
     text = str(content or "")
     if len(text) <= 2000:
         return text
@@ -981,7 +876,6 @@ def _summary(content: str) -> str:
 
 
 def _business_ref_type(tool: Tool, payload: dict[str, Any]) -> str | None:
-    """提取业务对象关联类型(如 work_item, skin_diary)"""
     explicit = _optional_str(payload.get("business_ref_type"))
     if explicit:
         return explicit
@@ -989,7 +883,6 @@ def _business_ref_type(tool: Tool, payload: dict[str, Any]) -> str | None:
 
 
 def _business_ref_id(tool: Tool, payload: dict[str, Any]) -> str | None:
-    """提取业务对象关联 ID"""
     explicit = _optional_str(payload.get("business_ref_id"))
     if explicit:
         return explicit
@@ -1000,33 +893,28 @@ def _business_ref_id(tool: Tool, payload: dict[str, Any]) -> str | None:
 
 
 def _last_error(result: ToolResult, payload: dict[str, Any]) -> str | None:
-    """提取最近一次错误信息"""
     if result.ok:
         return None
     return _optional_str(payload.get("error")) or _summary(result.content)
 
 
 def _optional_str(value: Any) -> str | None:
-    """安全转换为非空字符串或 None"""
     text = str(value or "").strip()
     return text or None
 
 
 def _elapsed_ms(started: float) -> int:
-    """计算自 started 至今的毫秒耗时"""
     ms = int((time.perf_counter() - started) * 1000)
     return max(0, ms)
 
 
 def _log_inline_tool(name: str, elapsed_ms: int) -> None:
-    """记录同步内联工具执行耗时指标"""
     from Mojing.runtime.telemetry import emit_inline_tool
 
     emit_inline_tool(name, elapsed_ms)
 
 
 def _log_durable_tool(name: str, elapsed_ms: int) -> None:
-    """记录持久化异步工具提交耗时指标"""
     from Mojing.runtime.telemetry import emit_durable_tool
 
     emit_durable_tool(name, elapsed_ms)

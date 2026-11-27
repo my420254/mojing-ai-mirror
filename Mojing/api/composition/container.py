@@ -1,5 +1,3 @@
-"""Mojing 应用容器与核心组合根：集中管理基础设施、会话、Agent 与后台服务的装配。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -131,7 +129,6 @@ class AppContainer:
 
 
 async def build_container() -> AppContainer:
-    """构建完整的应用对象依赖图，但不立即启动需要外部托管的后台资源(如监听循环/连接池)。"""
     ingress_handle: BindingHandle[MainSessionIngressCoordinator] = BindingHandle(
         "main_session_ingress"
     )

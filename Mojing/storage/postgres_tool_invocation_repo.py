@@ -1,5 +1,3 @@
-"""Agent 工具调用链路与追踪元数据的 PostgreSQL 持久化存储模块。"""
-
 from __future__ import annotations
 
 import json
@@ -34,7 +32,6 @@ _SELECT_COLUMNS = """
 
 
 class PostgresToolInvocationRepository:
-    """将工具调用关联关系与执行记录持久化写入 ''agent.agent_tool_invocations'' 表。"""
 
     def __init__(self, db: PostgresDatabase) -> None:
         self._db = db

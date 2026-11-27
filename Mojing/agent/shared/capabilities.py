@@ -1,5 +1,3 @@
-"""Mojing 智能体单轮业务能力画像(Capabilities)定义。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,7 +6,6 @@ from typing import Any
 
 @dataclass(frozen=True, slots=True)
 class AgentCapabilities:
-    """控制主 Agent 单轮可用硬件/拍照能力的只读业务开关组合。"""
 
     device_enabled: bool = False
     capture_photo_enabled: bool = True
@@ -22,7 +19,6 @@ def capabilities_from_device_context(
     prompt_surface: str = "app",
     capture_photo_enabled: bool = True,
 ) -> AgentCapabilities:
-    """依据请求入口上下文(设备 ID、端点界面类型、拍照开关)构造单轮能力配置。"""
     surface = str(prompt_surface or "app").strip().lower()
     if surface not in {"app", "device"}:
         surface = "app"

@@ -1,25 +1,3 @@
-"""
-技能动态装载与卸载工具 (Skill Management Tools)
-
-【架构设计背景与物化模式 (Materialization)】
-在现代高阶智能体架构中，一个 Agent 可能具备几十个针对不同复杂业务场景的专业技能 (Skill，通常为 SKILL.md 定义的 SOP 规则)。
-如果将所有技能的完整正文从第一轮开始就塞进 Prompt，不仅消耗高昂 Token，而且各个领域的强规则会互相干扰(例如客服规则与退款审批规则冲突)。
-因此，本模块实现了行业领先的“两阶段动态技能物化 (Progressive Skill Materialization)”机制：
-
-1. observation 物化模式(单次查阅型技能)：
-   - 特点：技能内容作为常规工具执行结果 (ToolResult / ToolResultMessage) 单次返回给 LLM。
-   - 适用场景：查询类、一次性指南、临时代码规范。
-   - 优势：随会话历史自然向后滚动并可被会话截断器或记忆压缩器按需折叠。
-
-2. scene 物化模式(持续场景型技能)：
-   - 特点：调用 'activate_skill(skill_name)'，将技能正文常驻注入到当前轮及后续轮的上下文构造器 (ContextBuilder) 动态 Prompt 尾部！
-   - 历史落盘优化：返回给对话历史的消息仅为一条极短的激活确认语('"场景 skill「xxx」已激活..."')，杜绝全量正文在对话历史中重复冗余落盘。
-   - 适用场景：深层多轮业务流(如进入“护肤日志打卡”流、“多步复杂退换货流程”)，要求后续每一轮生成都严格受此场景规范约束。
-
-3. 退出场景技能 ('unload_skill')：
-   - 当特定多轮流程执行完毕或用户主动切换话题时，调用 'unload_skill' 将该场景从 ContextBuilder 动态尾部中注销。
-"""
-
 from __future__ import annotations
 
 from Mojing.context.assembler import ContextBuilder
@@ -34,13 +12,6 @@ SKILL_UNLOCK_TOOLS: dict[str, tuple[str, ...]] = {
 
 
 class LoadSkillTool(Tool):
-    """动态加载技能工具：按名称加载已注册的 SKILL.md 规范
-
-    两种物化模式行为差异：
-    - observation 技能：在 ToolResult.content 中直接返回该技能的完整 markdown 正文。
-    - scene 技能：将技能正文激活挂载到 ContextBuilder 的动态系统提示词中，
-                 本工具仅向会话历史记录返回极短的确认通知，节省长期记忆 Token。
-    """
 
     name = "load_skill"
 
@@ -69,7 +40,6 @@ class LoadSkillTool(Tool):
     dedupe_writes = False
 
     def __init__(self) -> None:
-        """初始化加载工具，持有对 ContextBuilder 的弱引用插槽"""
         self._context_builder: ContextBuilder | None = None
         self._exposure_state: object | None = None
 
@@ -80,22 +50,11 @@ class LoadSkillTool(Tool):
         exposure_state: object | None = None,
         **_: object,
     ) -> None:
-        """会话绑定：注入当前轮次的上下文构造器 (ContextBuilder) 与工具暴露状态机。"""
         self._context_builder = context_builder
         if exposure_state is not None:
             self._exposure_state = exposure_state
 
     async def execute(self, *, name: str) -> ToolResult:
-        """执行技能动态挂载
-
-        Args:
-            name: 欲加载的已注册技能名称(如 "skin_diary", "code_review")
-
-        Returns:
-            ToolResult:
-            - scene 模式下返回简短激活确认并注入 Prompt 尾部；
-            - observation 模式下返回完整技能 Markdown 文本
-        """
         if self._context_builder is None:
             return ToolResult(
                 content="Error: context_builder is not available for load_skill",
@@ -150,13 +109,6 @@ class LoadSkillTool(Tool):
 
 
 class UnloadSkillTool(Tool):
-    """动态卸载技能工具：退出并停用此前已激活的 scene 场景技能
-
-    【业务价值】
-    当用户与智能体完成了特定场景的业务推进(例如退款申请已提交完毕)，或者用户话题发生突变时，
-    调用此工具将该技能从 ContextBuilder 动态尾部移除，使智能体恢复默认的中立全局人格与规则，
-    彻底避免“上一场景的陈旧规约污染后续无关联对话”。
-    """
 
     name = "unload_skill"
 
@@ -184,24 +136,14 @@ class UnloadSkillTool(Tool):
     dedupe_writes = False
 
     def __init__(self) -> None:
-        """初始化卸载工具"""
         self._context_builder: ContextBuilder | None = None
 
     def set_context(
         self, *, context_builder: ContextBuilder | None = None, **_: object
     ) -> None:
-        """注入上下文构造器引用"""
         self._context_builder = context_builder
 
     async def execute(self, *, name: str) -> ToolResult:
-        """执行技能动态注销
-
-        Args:
-            name: 需要退出的场景技能名称
-
-        Returns:
-            ToolResult: 成功退出通知(标记 persist_to_history=False，不污染长期持久化历史)
-        """
         if self._context_builder is None:
             return ToolResult(
                 content="Error: context_builder is not available for unload_skill",

@@ -1,5 +1,3 @@
-"""Kafka 状态消费者共用的有界幂等去重缓存与数据库终态判重辅助函数。"""
-
 from __future__ import annotations
 
 import inspect
@@ -13,7 +11,6 @@ TERMINAL_TASK_STATUSES: frozenset[str] = frozenset(
 
 
 class BoundedDedupeCache:
-    """兼顾 ''set'' 式 ''add''/''in'' 语义的有界 FIFO/LRU 消费幂等去重缓存，防止无限内存增长。"""
 
     def __init__(self, max_size: int = 4096) -> None:
         self._max_size = max(1, int(max_size))
@@ -51,7 +48,6 @@ def extract_task_status(row: Any) -> str:
 
 
 async def is_terminal_runtime_task(runtime_task_repo: Any, task_id: str) -> bool:
-    """查询 PostgreSQL 判断该运行时任务是否已处于终态(用于消费重平衡后的幂等跳过)。"""
     get_fn = getattr(runtime_task_repo, "get", None)
     if not callable(get_fn) or not str(task_id or "").strip():
         return False

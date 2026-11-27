@@ -1,5 +1,3 @@
-"""公网 IP 静默城市级解析服务（零弹窗天气定位兜底）。"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -15,7 +13,6 @@ _IP_CITY_CACHE_PREFIX = "mojing:ip_city:v1:"
 
 
 def is_public_routable_ip(raw_ip: str) -> str | None:
-    """校验并返回公网可路由 IP；内网/回环/保留/非法 IP 返回 None。"""
     text = str(raw_ip or "").strip()
     if not text:
         return None
@@ -65,7 +62,6 @@ async def resolve_ip_city_location(
     redis_client: Any | None = None,
     fetcher: Callable[[str], Awaitable[dict[str, str] | None]] | None = None,
 ) -> dict[str, str] | None:
-    """仅对公网 IP 静默解析城市级位置，内网/代理/无法解析返回 None。"""
     clean_ip = is_public_routable_ip(raw_ip)
     if clean_ip is None:
         return None

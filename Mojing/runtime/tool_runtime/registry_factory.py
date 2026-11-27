@@ -1,5 +1,3 @@
-"""面向 Mojing 主智能体的按轮次动态工具注册表(ToolRegistry)装配工厂。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -13,16 +11,6 @@ from Mojing.tools.registry import ToolRegistry
 
 
 def clone_tool_for_context(tool: Tool) -> Tool:
-    """执行工具实例浅拷贝，确保单轮并发请求绑定独立租户与会话上下文而不互相污染。
-
-    入参说明:
-        tool: 待克隆的基础工具实例，类型为 Tool。
-
-    返回值:
-        返回浅拷贝后的独立 Tool 实例。
-
-    生产考量: 优先调用工具自定义 clone_for_context，回退至 copy.copy，并防止误返回原实例引发并发竞态。
-    """
     cloner = getattr(tool, "clone_for_context", None)
     cloned = cloner() if callable(cloner) else copy.copy(tool)
     if cloned is tool:
@@ -43,11 +31,6 @@ if TYPE_CHECKING:
 
 
 class MojingToolRegistryFactory:
-    """为 Mojing 构建单轮次隔离的 ''ToolRegistry'' 工具注册表实例。
-
-    ''MainAgent'' 负责外层提示词与上下文治理框架；本工厂负责业务规则层的工具裁剪与装配——
-    决定特定回合画像下暴露哪些工具，以及挂载哪些前置生命周期门禁。
-    """
 
     def __init__(
         self,
@@ -87,11 +70,6 @@ class MojingToolRegistryFactory:
         exposure_state: ToolExposureState | None = None,
         availability_state: ToolAvailabilityState | None = None,
     ) -> ToolRegistry:
-        """为指定租户单次对话回合装配 ''ToolRegistry''。
-
-        无状态基础工具跨请求直接复用；有状态上下文工具必须通过工厂函数现用现建，
-        以确保每位租户的每轮请求拥有严格隔离的服务端上下文绑定。
-        """
         from Mojing.tools.catalog import ToolExposureState
 
         capabilities = capabilities or AgentCapabilities()

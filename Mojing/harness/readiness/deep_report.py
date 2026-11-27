@@ -43,11 +43,6 @@ async def expire_unaccepted_deep_task(
     runtime_task_repo: RuntimeTaskRepository | None,
     task: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """当外部深度研究服务在宽限期内从未受理(accepted)任务时，将其标记为失败过期。
-
-    一旦外部服务返回 accepted 或 progress 进度回调，任务生命周期即归外部服务接管；
-    因此仅对超过宽限期且尚未产生任何 deepResearch 输出的任务执行本地超时过期。
-    """
     if runtime_task_repo is None or not task or status_of(task) != "wait_external":
         return task
     output = task.get("output")
@@ -67,7 +62,6 @@ async def expire_unaccepted_deep_task(
 
 
 class DeepReportReadiness:
-    """计算深度报告相关工具与子智能体的业务就绪状态。"""
 
     def __init__(
         self,
@@ -93,13 +87,11 @@ class DeepReportReadiness:
         self._runtime_task_repo = runtime_task_repo
 
     async def check_deep_report_handoff(self, tenant_key: str) -> CapabilityDecision:
-        """校验主 Agent 当前是否允许将任务移交(handoff)至深度报告子智能体。"""
         return await self._check_deep_report(tenant_key, include_dispatch_running=True)
 
     async def check_deep_research_generation(
         self, tenant_key: str
     ) -> CapabilityDecision:
-        """校验深度报告子智能体当前是否允许向外部深度研究服务提交生成任务。"""
         return await self._check_deep_report(tenant_key, include_dispatch_running=False)
 
     async def _check_deep_report(

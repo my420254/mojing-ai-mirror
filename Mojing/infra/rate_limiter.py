@@ -1,20 +1,3 @@
-"""企业级三层分布式令牌桶限流与高并发准入控制引擎(''Mojing.infra.rate_limiter'')。
-
-整体防护体系参考 LiteLLM、Envoy AI Gateway 与 Portkey 的三层分级架构：
-1. Tier 1：单租户分布式令牌桶(保证多租户公平隔离，防单用户刷量)
-   - 基于 Redis Lua 脚本实现跨多 Worker Pod 的原子扣减；
-   - Redis 断连时优雅降级为进程内本地令牌桶(TokenBucket)；
-   - 触发限流返回 HTTP 429(''tenant_rate_limit_exceeded'')。
-2. Tier 2：下游大模型 RPM 与 TPM 令牌桶(保护上游模型供应商配额)
-   - 严格防击穿模型厂商硬配额阈值(如火山方舟 / OpenAI 180 RPM / 300,000 TPM)；
-   - 同时追踪并发请求频次与预估/真实 Token 消耗量；
-   - 超限返回 HTTP 429(''downstream_model_rpm_exhausted'' / ''downstream_model_tpm_exhausted'')。
-3. Tier 3：全局在途并发准入与按优先级过载降载(Load Shedding)
-   - 实时跟踪进程/集群在途并发槽位(默认上限 35)；
-   - 高水位(>=80% 容量)降载规则：自动丢弃低优先级后台唤醒或预热任务
-     (''load_shed_low_priority_activation'')，全力保障前台交互用户聊天体验。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -69,7 +52,6 @@ class Priority(str, Enum):
 
 @dataclass
 class TokenBucket:
-    """用于单机模式及 Redis 故障切换兜底的进程内本地令牌桶。"""
 
     capacity: float
     refill_rate_per_sec: float
@@ -95,7 +77,6 @@ class TokenBucket:
 
 
 class MultiTierAgentRateLimiter:
-    """支持分布式 Redis 原子控制与本地内存自动降级的企业级三层限流准入控制器。"""
 
     def __init__(
         self,
@@ -149,7 +130,6 @@ class MultiTierAgentRateLimiter:
         cost: float,
         ttl_seconds: int = 3600,
     ) -> tuple[bool, float]:
-        """通过 Redis Lua 脚本原子计算并扣减令牌桶额度。"""
         if self.redis is None:
             raise RuntimeError("Redis client not initialized")
         now_ts = time.time()
@@ -175,7 +155,6 @@ class MultiTierAgentRateLimiter:
         priority: Priority = Priority.NORMAL,
         estimated_tokens: int = 1000,
     ) -> tuple[bool, str]:
-        """对进入网关的请求依次执行非阻塞三层准入评估(全局并发/降载 -> 单租户桶 -> 模型 RPM/TPM)。"""
         async with self._lock:
             if self._inflight >= self.max_global_inflight:
                 self.total_rejected += 1
@@ -324,13 +303,11 @@ class MultiTierAgentRateLimiter:
         return True
 
     async def release_admission(self) -> None:
-        """单个对话回合执行结束时归还全局在途并发计数槽位。"""
         async with self._lock:
             if self._inflight > 0:
                 self._inflight -= 1
 
     def get_metrics(self) -> dict[str, Any]:
-        """返回限流器实时遥测快照，供 Prometheus 导出与在线诊断接口使用。"""
         return {
             "current_inflight": self._inflight,
             "max_global_inflight": self.max_global_inflight,
@@ -348,7 +325,6 @@ class MultiTierAgentRateLimiter:
 
 
 def make_rate_limiter(*, redis_client: Any | None = None) -> MultiTierAgentRateLimiter:
-    """构建接入 Redis(支持本地内存自动回退)的 ''MultiTierAgentRateLimiter'' 实例。"""
     if redis_client is None:
         redis_url = (
             os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()

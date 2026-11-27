@@ -1,5 +1,3 @@
-"""Agent 侧发布 ''skincare_cabinet.requested'' Kafka 请求信封的消息契约构造器。"""
-
 from __future__ import annotations
 
 import inspect
@@ -16,7 +14,6 @@ SKINCARE_CABINET_STATUSES = {"accepted", "progress", "completed", "failed", "can
 
 
 def build_skincare_cabinet_requested_envelope(task: TaskEnvelope, *, timestamp: str | None = None) -> dict[str, Any]:
-    """构造 Mojing Agent 发往 SkinVault 护肤品调研服务的请求信封。"""
     payload = dict(task.payload or {})
     task_id = _required_text(task.task_id, "task_id")
     user_id = _required_text(payload.get("user_id") or payload.get("userId") or task.tenant_key, "user_id")

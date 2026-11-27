@@ -1,22 +1,3 @@
-"""
-【会话入口统一调度协议 (Session Ingress Protocol)】
-
-================================================================================
-【一、模块定位与设计哲学】
-在多用户、全双工的大模型智能体应用中，会话输入不是单一线性的：
-- 用户可能以每秒 3 条的速度连续打字(如“在吗”、“帮我看看这个”、“算了我改主意了”)；
-- 后台异步任务、Cron 定时提醒可能在任意时刻并发尝试敲门唤醒会话；
-- 如果直接让每次输入都并发启动一个 ReActLoop，会话状态必然错乱崩溃！
-
-【二、分层架构职责】
-本模块是会话所有输入的“收口与调度总闸门”：
-1. 它不关心具体的业务逻辑(不关心是查天气还是算护肤报告)；
-2. 它严格定义：谁能申请开一轮对话？以何种优先级排队？遭遇抢占时该保全还是丢弃？
-3. 状态机完备性：清晰界定 'queued -> dispatching -> delivered / dropped / superseded / expired / failed'
-   的完整生命周期流转，杜绝因调度歧义导致的请求丢失。
-================================================================================
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -54,33 +35,11 @@ SessionIngressDispatchStatus = Literal["delivered", "dropped"]
 
 
 def make_ingress_id() -> str:
-    """生成全局唯一的会话入口消息追踪 ID (UUID4 纯十六进制小写)"""
     return uuid.uuid4().hex
 
 
 @dataclass(slots=True)
 class SessionIngressItem:
-    """进入会话等待调度的标准输入项实体
-
-    【属性详解】:
-        session_key (str): 归属的目标会话 ID。
-        message_type (SessionIngressMessageType): 消息类别 ("user_message" / "system_activation")。
-        payload_json (dict[str, Any]): 消息的具体业务载荷字典(如 {"content": "用户发言"})。
-        tenant_key (str | None): 归属的多租户隔离标识。
-        priority (SessionIngressPriority): 调度优先级(默认 "high")。
-        turn_kind (SessionIngressTurnKind): 触发的轮次类型(默认 "user_turn")。
-        delivery_policy (SessionIngressDeliveryPolicy): 投递要求(默认 "must_run" 必达)。
-        preempt_policy (SessionIngressPreemptPolicy): 抢占策略(默认 "keep" 保持等待)。
-        source (str): 请求发起来源(如 "app", "cron", "wechat", "websocket")。
-        dedupe_key (str | None): 去重业务指纹(相同 dedupe_key 的消息防重复入队)。
-        expires_at_ms (int | None): 毫秒过期时间戳，超时自动失效。
-        status (SessionIngressStatus): 当前状态机阶段(默认 "queued")。
-        summary (str | None): 可读摘要(审计与日志呈现)。
-        error (str | None): 调度失败时的错误描述堆栈。
-        ingress_id (str): 唯一流水号。
-        created_at_ms (int): 入队创建时间戳。
-        updated_at_ms (int): 最近状态刷新时间戳。
-    """
 
     session_key: str
     message_type: SessionIngressMessageType
@@ -110,7 +69,6 @@ class SessionIngressItem:
         source: str = "app",
         payload_json: dict[str, Any] | None = None,
     ) -> SessionIngressItem:
-        """快捷工厂方法：构造高优先级、必达、不可丢弃的真实用户发言消息项"""
         payload = {"content": content}
         if payload_json:
             payload.update(payload_json)
@@ -141,7 +99,6 @@ class SessionIngressItem:
         expires_at_ms: int | None = None,
         summary: str | None = None,
     ) -> SessionIngressItem:
-        """快捷工厂方法：构造低优先级、尽力而为、可被用户抢占让路的系统主动唤醒项"""
         return cls(
             session_key=session_key,
             tenant_key=tenant_key,
@@ -158,7 +115,6 @@ class SessionIngressItem:
         )
 
     def is_terminal(self) -> bool:
-        """判定当前消息是否已达到不可逆的生命周期终态"""
         return self.status in {
             "delivered",
             "dropped",
@@ -168,44 +124,32 @@ class SessionIngressItem:
         }
 
     def is_expired(self, now_ms: int | None = None) -> bool:
-        """判定当前消息是否已超过预设的失效时间戳"""
         if self.expires_at_ms is None:
             return False
         current = _now_ms() if now_ms is None else now_ms
         return current >= self.expires_at_ms
 
     def to_dict(self) -> dict[str, Any]:
-        """序列化为字典字典结构"""
         return asdict(self)
 
 
 @dataclass(slots=True)
 class SessionIngressDispatchResult:
-    """Turn 运行器在尝试派发消费某条 ingress 项后的执行收据"""
 
     status: SessionIngressDispatchStatus
     summary: str | None = None
 
     @classmethod
     def delivered(cls, summary: str | None = None) -> SessionIngressDispatchResult:
-        """快捷工厂：成功派发并驱动一轮对话"""
         return cls(status="delivered", summary=summary)
 
     @classmethod
     def dropped(cls, summary: str | None = None) -> SessionIngressDispatchResult:
-        """快捷工厂：按调度规则主动放弃消费本条消息"""
         return cls(status="dropped", summary=summary)
 
 
 @dataclass(slots=True)
 class SessionIngressReceipt:
-    """入队操作完成后立即同步返回给调用方的凭据回执 (Asynchronous Acceptance Receipt)
-
-    【设计考量】
-    当调用方选择异步排队模式时，不能同步阻塞等待大模型思考回答，
-    系统会立刻向其颁发本凭据，包含当前的 'ingress_id' 和 'status="queued"'。
-    调用方后续可凭借该 ID 轮询或通过 WebSocket 监听后续执行进度。
-    """
 
     ingress_id: str
     session_key: str
@@ -220,7 +164,6 @@ class SessionIngressReceipt:
 
     @classmethod
     def from_item(cls, item: SessionIngressItem) -> SessionIngressReceipt:
-        """从 SessionIngressItem 镜像提取只读公开回执字段"""
         return cls(
             ingress_id=item.ingress_id,
             session_key=item.session_key,

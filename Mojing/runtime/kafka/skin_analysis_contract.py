@@ -1,9 +1,3 @@
-"""''skin_analysis.*'' Kafka 生命周期消息的生产构造与消费解析辅助函数。
-
-本模块严格与消息中间件客户端解耦(Broker-free)：Kafka 适配器将解码后的信封传入此处
-公共函数处理，或直接发布由本模块构造的标准化请求信封。
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -23,7 +17,6 @@ SKIN_ANALYSIS_TOPIC = "skin_analysis"
 def build_skin_analysis_requested_envelope(
     task: TaskEnvelope, *, timestamp: str | None = None
 ) -> dict[str, Any]:
-    """根据 ''RuntimeTask'' 构造 Agent 发往 SkinProcessor 的测肤请求 Kafka 信封。"""
     payload = dict(task.payload or {})
     tenant_key = _required_text(
         task.tenant_key or payload.get("tenant_key"), "tenant_key"

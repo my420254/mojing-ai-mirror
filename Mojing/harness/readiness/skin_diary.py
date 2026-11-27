@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 
 
 class SkinDiaryGenerationReadiness:
-    """计算肌肤日记任务移交或触发生成所需的客观前提条件。"""
 
     def __init__(
         self,

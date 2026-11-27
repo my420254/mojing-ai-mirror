@@ -1,5 +1,3 @@
-"""基于子智能体运行时治理数据表的 PostgreSQL 睡眠记忆巩固存储(DreamStore)实现。"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ from Mojing.storage.database import Database
 
 
 class DreamRepository(DreamStore):
-    """将睡眠巩固候选条目、后台作业与沉淀产物持久化写入子智能体运行时治理表。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db

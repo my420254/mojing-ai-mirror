@@ -1,5 +1,3 @@
-"""Agent 专属文档分段区块同步元信息（Ticket 10 已下线该表，保留空实现接口）。"""
-
 from __future__ import annotations
 
 from typing import Any

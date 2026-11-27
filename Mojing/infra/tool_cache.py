@@ -1,11 +1,3 @@
-"""企业级工具执行结果幂等缓存(''Mojing.infra.tool_cache'')。
-
-键格式：
-  ''mojing:tool_cache:{tool_name}:{sha256(canonical_json_args)}''
-
-防止耗时的外部 HTTP API、网页抓取或复杂数据库查询因模型重复调用同类参数而拖慢 ReAct 循环。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -41,7 +33,6 @@ def compute_tool_call_hash(
     tenant_key: str | None = None,
     context: dict[str, Any] | None = None,
 ) -> str:
-    """针对工具名、租户作用域、上下文与规范化入参生成确定性 SHA-256 指纹摘要。"""
     args_for_hash = dict(arguments or {})
     if tool_name == "query_weather":
         args_for_hash = {
@@ -133,7 +124,6 @@ def _decode_cached_payload(raw_text: str) -> tuple[str, list[MediaRef]]:
 
 
 class ToolResultCache:
-    """基于 Redis 的高开销只读工具结果幂等缓存与写链路分布式幂等状态追踪器。"""
 
     def __init__(
         self,
@@ -173,7 +163,6 @@ class ToolResultCache:
         tenant_key: str | None = None,
         context: dict[str, Any] | None = None,
     ) -> tuple[str, list[MediaRef]] | None:
-        """读取缓存的工具执行结果 ''(content, media)''；未命中时返回 ''None''。"""
         key = self._make_key(
             tool_name, arguments, tenant_key=tenant_key, context=context
         )
@@ -200,7 +189,6 @@ class ToolResultCache:
         tenant_key: str | None = None,
         context: dict[str, Any] | None = None,
     ) -> str | None:
-        """读取缓存的工具执行文本内容 ''content''；未命中时返回 ''None''。"""
         entry = await self.get_entry(
             tool_name,
             arguments,
@@ -222,7 +210,6 @@ class ToolResultCache:
         context: dict[str, Any] | None = None,
         media: list[Any] | None = None,
     ) -> None:
-        """将执行成功的工具响应正文及可选媒体列表写入 Redis 缓存。"""
         if not content:
             return
         ttl = max(5, int(ttl_s or self._default_ttl_s))
@@ -238,7 +225,6 @@ class ToolResultCache:
                 logger.warning("Tool cache write failed to Redis: {}", exc)
 
     async def get_write_state(self, idempotency_key: str) -> dict[str, Any] | None:
-        """查询分布式写路径幂等状态机当前阶段(''in_flight'' / ''uncertain_after_timeout'' / ''succeeded'')。"""
         if self._redis is None:
             return None
         redis_key = f"{self._key_prefix}write_idemp:{idempotency_key}"
@@ -260,7 +246,6 @@ class ToolResultCache:
         *,
         ttl_s: int = 300,
     ) -> tuple[bool, dict[str, Any] | None]:
-        """通过 Redis ''SET NX EX'' 原子抢占写路径 ''in_flight'' 执行权(异常时 Fail-Closed 拒绝放行)。"""
         if self._redis is None:
             logger.error("Tool write-idempotency unavailable: redis_client is None")
             return False, {
@@ -298,7 +283,6 @@ class ToolResultCache:
         *,
         ttl_s: int = 300,
     ) -> None:
-        """跨实例持久化更新分布式写路径幂等终态结果。"""
         if self._redis is None:
             return
         ttl = max(5, int(ttl_s))
@@ -315,7 +299,6 @@ class ToolResultCache:
             logger.warning("Tool write-idempotency write failed to Redis: {}", exc)
 
     async def clear_write_state(self, idempotency_key: str) -> None:
-        """当写操作在产生外部副作用前确定性失败时，清理对应的分布式幂等占位记录以允许重试。"""
         if self._redis is None:
             return
         redis_key = f"{self._key_prefix}write_idemp:{idempotency_key}"
@@ -331,7 +314,6 @@ class ToolResultCache:
         *,
         tenant_key: str | None = None,
     ) -> int:
-        """在数据发生写入或更新变更后，主动失效相关读工具缓存条目以保证一致性。"""
         if self._redis is None:
             return 0
         try:

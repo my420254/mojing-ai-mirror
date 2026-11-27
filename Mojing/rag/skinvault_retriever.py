@@ -1,5 +1,3 @@
-"""面向 ''agent.skinvault_rag_chunks'' 成分百科库的 pgvector 向量 + 结构化词法混合检索器。"""
-
 from __future__ import annotations
 
 import json
@@ -119,7 +117,6 @@ _SKIN_DOMAIN_PATTERN = re.compile(
 
 
 def should_pre_retrieve(query: str) -> bool:
-    """当用户提问涉及成分药理、配伍禁忌、皮肤科护理或孕期安全红线时返回 True。"""
     q = str(query or "").strip().lower()
     if not q:
         return False
@@ -129,7 +126,6 @@ def should_pre_retrieve(query: str) -> bool:
 
 
 def format_rag_context(chunks: Sequence[SkinVaultChunk]) -> str:
-    """将检索命中的 SkinVault 成分片段格式化为精简且带出处引用的动态上下文段落。"""
     if not chunks:
         return ""
     lines = [
@@ -147,7 +143,6 @@ def format_skinvault_search_payload(
     *,
     response_format: str = "detailed",
 ) -> dict[str, Any]:
-    """将 SkinVault 检索片段序列化为详尽或精简版 JSON 载荷(未命中时附带 ''next_step'' 指引)。"""
     fmt = (
         "concise"
         if str(response_format or "").strip().lower() == "concise"
@@ -246,7 +241,6 @@ def score_chunk(
     pregnancy_risk: bool,
     vector_score: float = 0.0,
 ) -> float:
-    """计算融合向量余弦相似度、精确成分名命中加权与词面重合度的综合相关性得分。"""
     q_lower = str(query or "").strip().lower()
     if not q_lower:
         return round(vector_score, 4)
@@ -275,7 +269,6 @@ def score_chunk(
 
 
 class SkinVaultRetriever:
-    """查询 ''agent.skinvault_rag_chunks'' 公共药理知识库，结合 pgvector 余弦召回与词法精排。"""
 
     def __init__(self, db: Any) -> None:
         self._db = db

@@ -1,9 +1,3 @@
-"""面向用户提问的证据检索类型路由器。
-
-本模块刻意不引入任何数据库访问或大模型调用，仅负责依据纯规则判断当前用户问题需要何种证据，
-从而让上下文 Provider、预取钩子与检索工具共享同一套路由边界，避免多处散落重复的关键词正则。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -185,11 +179,6 @@ _VISUAL_ACTION_CUES = frozenset(
 def route_evidence_query(
     query: str, *, has_current_media: bool = False
 ) -> EvidenceRoute:
-    """判定当前用户查询所需的证据模态与路由类别(纯文本记忆 vs 历史图片视觉证据)。
-
-    优先级显式偏向图像视觉证据：当用户明确寻求视觉观察判断时优先走图像检索；
-    诸如“我们之前说过/推荐过什么”的回顾类问题则走文本长期记忆检索。
-    """
 
     text = str(query or "")
     history = _matches(text, _HISTORY_ANCHORS)

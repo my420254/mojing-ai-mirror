@@ -1,5 +1,3 @@
-"""Chat 路由：/agent/ingress 与 /agent/history"""
-
 from __future__ import annotations
 
 import json
@@ -106,12 +104,6 @@ async def _register_backend_delivery_route(c, ctx: dict) -> None:
 
 @router.post("/agent/ingress", response_model=None)
 async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
-    """Mojing Agent 统一对话入口路由(''POST /agent/ingress'')。
-
-    当前 V0.1 契约支持两类输入事件：
-      - ''user_message''：小程序/硬件端实时用户输入，通过 SSE 流式返回回复与卡片事件
-      - ''system_activation''：后台系统主动触发唤醒，异步入队并立即返回受理回执
-    """
     c = _get_container(request)
     req_trace_id = getattr(request.state, "trace_id", None)
     try:
@@ -451,7 +443,6 @@ async def get_agent_history(
     tenant_key: str | None = None,
     limit: int = 50,
 ) -> JSONResponse:
-    """从 PostgreSQL 读取指定会话已落盘的 user/assistant 历史消息列表。"""
     sid = session_key or session_id
     tk = tenant_key or request.headers.get("X-Tenant-Key")
     items = await _fetch_session_messages_history(
@@ -475,7 +466,6 @@ async def get_mojing_session_messages(
     tenant_key: str | None = None,
     limit: int = 50,
 ) -> JSONResponse:
-    """与前端 Backend 历史消息契约保持兼容的会话历史查询路由。"""
     tk = tenant_key or request.headers.get("X-Tenant-Key")
     items = await _fetch_session_messages_history(
         _get_container(request), session_id, limit, tenant_key=tk
@@ -534,14 +524,6 @@ async def record_session_boundary(
     request: Request,
     session_id: str,
 ) -> JSONResponse:
-    """在现有会话中记录上下文截断边界(推进 last_consolidated_seq)。
-
-    保证：
-    1. 历史记录在 Postgres agent.agent_messages 中 100% 留存，上滑随时可查；
-    2. 仅清空下一轮送进大模型 Prompt 的短期闲聊上下文；
-    3. 硬件魔镜会话 (main:{设备ID}) 绝对不受影响；
-    4. 长期事实、肤质画像、护肤柜与正在执行的 Kafka 异步任务完全隔离，纹丝不动。
-    """
     c = _get_container(request)
     parsed_boundary = SessionBoundaryPayload()
     try:
@@ -650,7 +632,6 @@ async def record_session_boundary(
 @router.post("/chat/sessions/{session_id}/abort")
 @router.post("/agent/sessions/{session_id}/abort")
 async def abort_session(session_id: str, request: Request) -> JSONResponse:
-    """通过 Redis 发布订阅信号触发跨实例(跨 Pod)的活跃流式生成中断。"""
     c = _get_container(request)
     session_guard = getattr(c, "session_guard", None)
     clean_id = (

@@ -1,5 +1,3 @@
-"""按北京时间自然日切分的每日配额门禁与可配置 Token 成本账本。"""
-
 from __future__ import annotations
 
 import os
@@ -42,7 +40,6 @@ _QUOTA_TTL_SECONDS = 36 * 3600
 
 
 def beijing_natural_date(now: datetime | None = None) -> str:
-    """返回 ''Asia/Shanghai'' 时区下的自然日字符串(格式：''YYYY-MM-DD'')。"""
     dt = now or datetime.now(BEIJING_TZ)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=BEIJING_TZ)
@@ -84,7 +81,6 @@ class DailyQuotaDecision:
 
 
 class DailyQuotaService:
-    """在进入大模型执行链路前校验并强制执行北京自然日级配额门槛。"""
 
     def __init__(self, redis_client: Any | None = None) -> None:
         self._redis = redis_client
@@ -185,7 +181,6 @@ def compute_token_cost(
     input_unit_price: float | None = None,
     output_unit_price: float | None = None,
 ) -> float | None:
-    """严格依据配置的单价表计算本次调用金额；未配置价格时返回 ''None'' 而不硬编码估算。"""
     in_price = (
         input_unit_price
         if input_unit_price is not None
@@ -206,7 +201,6 @@ def compute_token_cost(
 
 
 class PgTokenLedger:
-    """将大模型真实 Token 消耗量及可选配置成本持久化写入 PostgreSQL 账本表。"""
 
     def __init__(self, db: Any | None = None) -> None:
         self._db = db

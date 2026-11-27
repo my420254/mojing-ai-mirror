@@ -88,10 +88,6 @@ class DeviceStatusArgs(BaseModel):
 
 
 class DeviceStatusTool(Tool):
-    """查询魔镜设备的当前状态(电量、信号、音量、灯光、固件版本等)。
-
-    直接读取后端数据库中设备最新上报的状态，不经过 MQTT 下发指令。
-    """
 
     name = "device_status"
     description = (

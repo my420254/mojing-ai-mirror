@@ -11,11 +11,6 @@ from Mojing.context.types import (
 
 @dataclass(slots=True)
 class AsyncOutcomeAttentionDispatcher:
-    """禁止向系统唤醒(System Activation)轮次重复注入异步任务结果提示。
-
-    系统唤醒载荷本身已显式携带本次需要播报的目标任务结果，若在同一构建流程中继续运行
-    异步结果 AttentionProvider，会导致重复播报或混入无关的历史异步任务结果。
-    """
 
     providers: list[AttentionProvider]
 

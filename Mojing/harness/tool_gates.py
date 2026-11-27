@@ -1,5 +1,3 @@
-"""Mojing 工具执行前置门禁(Before-Tool Gates)与生命周期拦截逻辑。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -18,7 +16,6 @@ from Mojing.utils.skin_diary_time import to_beijing_time
 
 @dataclass(slots=True)
 class ToolInvocationContext:
-    """传递给工具执行前置门禁钩子的单次调用上下文。"""
 
     call: Any = None
     tool: Any | None = None
@@ -35,7 +32,6 @@ class ToolInvocationContext:
 
 @dataclass(slots=True)
 class ToolGateDecision:
-    """前置门禁校验后返回的放行或拦截决策结果。"""
 
     allowed: bool
     action: str = "allowed"
@@ -86,7 +82,6 @@ class ToolGateDecision:
 
 
 class ToolLifecycle:
-    """按注册顺序依次执行所有工具前置门禁钩子的生命周期调度器。"""
 
     def __init__(self, before_tool_hooks: list[Any] | None = None) -> None:
         self._before_tool_hooks = list(before_tool_hooks or [])
@@ -99,7 +94,6 @@ class ToolLifecycle:
         self._before_tool_hooks.append(hook)
 
     def reset_turn(self, session_key: str) -> None:
-        """在对话回合开始时重置有状态门禁钩子(如单轮重复调用记录)。"""
         for hook in self._before_tool_hooks:
             reset_fn = getattr(hook, "reset_turn", None)
             if callable(reset_fn):
@@ -127,7 +121,6 @@ _SKIN_DIARY_HANDOFF_TOOL = "notify_skin_diary_chat"
 
 
 class ImageAnalysisGate:
-    """测肤图像分析前置门禁：提交新测肤前拦截重复或活跃中的任务。"""
 
     def __init__(self, readiness: ImageAnalysisReadiness) -> None:
         self._readiness = readiness
@@ -143,7 +136,6 @@ class ImageAnalysisGate:
 
 
 class DeepReportGate:
-    """深度报告前置门禁：校验子智能体移交与外部生成提交的就绪前提(含当日防重)。"""
 
     def __init__(self, readiness: DeepReportReadiness) -> None:
         self._readiness = readiness
@@ -173,7 +165,6 @@ class DeepReportGate:
 
 
 class SkinDiaryGenerationGate:
-    """肌肤日记生成前置门禁：确保满足测肤/自拍等客观前提后再放行。"""
 
     def __init__(self, readiness: SkinDiaryGenerationReadiness) -> None:
         self._readiness = readiness
@@ -247,12 +238,6 @@ def _is_deduped_decision(decision: CapabilityDecision) -> bool:
 
 
 class TurnDuplicateToolCallGate:
-    """接入 ''ToolLifecycle'' 的单轮重复与死循环工具调用拦截钩子。
-
-    在单回合或会话窗口内跟踪 ''(session_key, tool_name, canonical_params)'' 指纹，
-    当检测到同一参数重复调用超限或 A-B-A-B 往复振荡循环时，返回
-    ''ToolGateDecision.deny(action="deduped", ...)'' 或 ''blocked'' 予以拦截。
-    """
 
     def __init__(
         self, *, duplicate_threshold: int = 2, max_calls_per_turn: int = 8

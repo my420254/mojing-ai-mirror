@@ -1,5 +1,3 @@
-"""护肤柜产品调研任务的异步事实注入 provider。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -21,12 +19,6 @@ def _tenant_user_id(tenant_key: str) -> str | None:
 
 @dataclass(slots=True)
 class SkincareCabinetResearchRuntimeTaskAttentionProvider:
-    """Inject sparse facts for cabinet product research task changes.
-
-    只做两件事：
-    1. 调研失败 -> 提醒模型可重试，但不要假装已经查到了
-    2. 调研成功且产品仍未落柜 -> 提醒模型可询问用户是否要加入护肤柜
-    """
 
     runtime_task_repo: Any
     cabinet_repo: Any

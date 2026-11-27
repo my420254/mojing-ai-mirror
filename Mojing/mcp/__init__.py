@@ -1,5 +1,3 @@
-"""Mojing 的模型上下文协议(MCP)服务端与客户端 Hub 集成子包。"""
-
 from Mojing.mcp.device_server import (
     create_device_control_http_app,
     create_device_control_server,

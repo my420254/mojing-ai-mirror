@@ -1,5 +1,3 @@
-"""向 Go Backend 通知持久化硬件语音对话流及实时分片变更的 Kafka 消息契约。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -110,7 +108,6 @@ def build_hardware_dialogue_chunk_envelope(
     owner_user_id: str = "",
     binding_id: str = "",
 ) -> dict[str, Any]:
-    """构造用于硬件端实时流式下发的增量语音对话文本分片载荷。"""
     user_id = _required_text(user_id, "user_id")
     session_id = _required_text(session_id, "session_id")
     source_id = str(ingress_id or message_id or "").strip()

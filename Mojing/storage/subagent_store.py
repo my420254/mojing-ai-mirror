@@ -1,26 +1,3 @@
-"""SubagentStore — 持久化子 Agent 会话的入口。
-
-职责：
-  - 根据 session_key 前缀路由到对应的 SubagentBase 实现
-  - 内存缓存消息历史(与 SessionStore 对齐，避免每轮 DB load)
-  - 调用 SubagentRunner 执行单轮对话
-  - 将新消息写回 SessionRepository
-
-不负责：
-  - LLM 实例管理(由构造参数传入)
-  - 子 Agent 类型注册(由调用方在构造时传入 subagents 列表)
-  - SSE 格式化(on_token 回调由调用方提供)
-
-内存缓存策略(对齐 SessionStore)：
-  - session_key → (messages, last_consolidated) 缓存在 _sessions
-  - scene skill 激活状态单独缓存在 _active_scene_skills
-  - TTL 淘汰：不活跃超过 session_ttl 秒后下次冷启动
-  - 冷启动：从 DB 读完整历史；热路径：直接取内存
-
-消息持久化复用 SessionRepository(agent_messages 表)，
-通过不同的 session_key 前缀与主 Agent 隔离。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -62,7 +39,6 @@ if TYPE_CHECKING:
 
 
 class SubagentStore:
-    """子 Agent 会话的持久化执行入口。"""
 
     def __init__(
         self,
@@ -117,7 +93,6 @@ class SubagentStore:
         coalescer.submit(tenant_key, (hook_obj, ctx))
 
     def clear_tenant_sessions(self, tenant_key: str) -> int:
-        """账号注销时清除指定租户在内存中的全部子智能体会话缓存与活跃执行态。"""
         clean = str(tenant_key or "").strip()
         if not clean:
             return 0
@@ -143,7 +118,6 @@ class SubagentStore:
         return len(matched)
 
     def interrupt(self, session_key: str) -> bool:
-        """在当前进程内安全中断指定子智能体正在执行中的对话轮次。"""
         interrupted = False
         evt = self._active_interrupt_events.get(session_key)
         if evt is not None:
@@ -198,7 +172,6 @@ class SubagentStore:
         self._last_active.pop(session_key, None)
 
     def find_subagent(self, session_key: str) -> SubagentBase | None:
-        """根据 session_key 找到对应的子 Agent 类型，无匹配返回 None。"""
         for agent in self._subagents:
             if agent.matches(session_key):
                 return agent
@@ -340,7 +313,6 @@ class SubagentStore:
         session_guard: Any | None = None,
         interrupt_event: asyncio.Event | None = None,
     ) -> str:
-        """执行单个子智能体回合，并按配置选择性落盘子智能体运行时状态事实。"""
         subagent = self.find_subagent(session_key)
         if subagent is None:
             raise ValueError(f"No subagent registered for session_key={session_key!r}")
@@ -444,28 +416,6 @@ class SubagentStore:
         session_guard: Any | None = None,
         interrupt_event: asyncio.Event | None = None,
     ) -> str:
-        """执行单轮子 Agent 对话，持久化新消息，返回完整回复文本。
-
-        Args:
-            session_key:  子 Agent 会话标识(如 "skin_diary:{tenant_key}")
-            tenant_key:   租户标识
-            message:      本轮用户消息
-            on_token:     流式 token 回调(可选，用于 SSE 实时推送)
-            report_id:    可选的深度报告 ID；仅深度报告子 Agent 会消费，
-                          其他子 Agent 忽略。缺省时子 Agent 走 latest fallback。
-            first_token_agent:
-                          可选的旁路 first_token_llm；仅直连 /agent/ingress 传入，
-                          后台 subagent_dispatch 不启用。
-            on_prompt_messages:
-                          可选调试观察回调。每次子 Agent 调用主模型前，
-                          收到最终 RuntimeInputItem 列表；生产路径通常不传。
-            on_attention_packets:
-                          可选调试观察回调。每次子 Agent 实际注入
-                          attention packets 时触发；生产路径通常不传。
-
-        Returns:
-            完整回复文本(同时已写入 DB)
-        """
         subagent = self.find_subagent(session_key)
         if subagent is None:
             raise ValueError(f"No subagent registered for session_key={session_key!r}")
@@ -851,7 +801,6 @@ class SubagentStore:
         history: list,
         last_consolidated: int,
     ) -> tuple[list, int]:
-        """对子 Agent 历史做与主 Agent 对齐的 pre-turn compression。"""
         if self._compressor is None:
             return history, last_consolidated
 
@@ -956,7 +905,6 @@ class SubagentStore:
     async def _enqueue_post_turn_tasks(
         self, subagent: SubagentBase, ctx: TurnContext
     ) -> None:
-        """把子 Agent 的 post-turn 副作用入队到 runtime。"""
         assert self._postprocess_runtime is not None
 
         payload = {

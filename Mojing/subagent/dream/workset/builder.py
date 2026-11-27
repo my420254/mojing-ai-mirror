@@ -1,5 +1,3 @@
-"""为指定租户构建容量有界的全局睡眠记忆巩固工作集(Dream Workset)。"""
-
 from __future__ import annotations
 
 from typing import Any

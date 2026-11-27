@@ -1,5 +1,3 @@
-"""ImageRepository — 存储并检索租户上传的图片引用。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +11,6 @@ from Mojing.storage.database import Database
 
 
 class ImageRepository:
-    """媒体上传资产记录与测肤图像分析状态机的 PostgreSQL 仓储。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -24,7 +21,6 @@ class ImageRepository:
         session_key: str,
         image_ref: str,
     ) -> None:
-        """存储一条图片记录(每次上传时调用)。"""
         await self.create_job(
             tenant_key=tenant_key,
             session_key=session_key,
@@ -43,7 +39,6 @@ class ImageRepository:
         owner_user_id: str | None = None,
         binding_id: str | None = None,
     ) -> dict[str, Any]:
-        """创建一条图片分析业务 job，并返回可传入 runtime payload 的关键字段。"""
         image_ref = normalize_image_ref(image_ref)
         now = _now()
         job_id = uuid.uuid4().hex
@@ -87,7 +82,6 @@ class ImageRepository:
         }
 
     async def get_latest(self, tenant_key: str) -> str | None:
-        """返回该租户最近一次上传的图片 URL，若无则返回 None。"""
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -106,7 +100,6 @@ class ImageRepository:
     async def get_latest_for_message(
         self, tenant_key: str, message_id: str
     ) -> str | None:
-        """查询单轮用户消息最新上传并登记的一条图像资产记录。"""
         tenant_key = str(tenant_key or "").strip()
         message_id = str(message_id or "").strip()
         if not tenant_key or not message_id:
@@ -131,7 +124,6 @@ class ImageRepository:
     async def get_latest_excluding(
         self, tenant_key: str, exclude_refs: list[str] | None = None
     ) -> str | None:
-        """返回排除指定图片后的最近上传图片 URL，用于重拍时取原图。"""
         row = await self.get_latest_record_excluding(tenant_key, exclude_refs)
         return str(row["image_ref"]) if row else None
 
@@ -140,11 +132,6 @@ class ImageRepository:
         tenant_key: str,
         exclude_refs: list[str] | None = None,
     ) -> dict[str, Any] | None:
-        """返回最近一张已完成图片分析的图片记录。
-
-        历史皮肤照召回只能使用已完成分析的图片，避免把护肤品图等普通上传资产
-        当成可用于肤况判断的历史自拍。
-        """
         return await self._get_latest_record_excluding(
             tenant_key,
             exclude_refs=exclude_refs,
@@ -156,12 +143,6 @@ class ImageRepository:
         tenant_key: str,
         exclude_refs: list[str] | None = None,
     ) -> dict[str, Any] | None:
-        """返回最近一张已提交图片分析的图片记录。
-
-        这个读取路径用于“刚刚上传的自拍是否清晰”等问题，只需要模型重新看到
-        图片本身，不要求外部图片分析已经完成。不要包含 uploaded，避免把
-        尚未被 analyze_image 选中的产品图/普通图片当作自拍候选图。
-        """
         return await self._get_latest_record_excluding(
             tenant_key,
             exclude_refs=exclude_refs,
@@ -173,7 +154,6 @@ class ImageRepository:
         tenant_key: str,
         exclude_refs: list[str] | None = None,
     ) -> dict[str, Any] | None:
-        """返回最近图片记录，可排除本轮用户刚上传的图片。"""
         return await self._get_latest_record_excluding(
             tenant_key, exclude_refs=exclude_refs
         )
@@ -231,13 +211,11 @@ class ImageRepository:
         return None
 
     async def find_latest_job(self, tenant_key: str) -> dict[str, Any] | None:
-        """返回该租户最近一条图片分析 job。"""
         return await self.get_latest_record_excluding(tenant_key)
 
     async def get_job_by_id(
         self, tenant_key: str, job_id: str
     ) -> dict[str, Any] | None:
-        """按 job_id 返回该租户的一条图片分析 job。"""
         job_id = str(job_id or "").strip()
         if not job_id:
             return None
@@ -260,7 +238,6 @@ class ImageRepository:
         return _pg_image_job_record(dict(row)) if row else None
 
     async def get_latest_time(self, tenant_key: str) -> datetime | None:
-        """返回该租户最近一次上传图片的时间(UTC)，若无则返回 None。"""
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -365,7 +342,6 @@ class ImageRepository:
         tenant_key: str,
         profile: dict[str, Any],
     ) -> dict[str, Any] | None:
-        """按 profile 可用字段反查最可能对应的 image job。"""
         candidates = _profile_job_lookup_candidates(profile)
         if not candidates:
             return None
@@ -393,11 +369,6 @@ class ImageRepository:
         return None
 
     async def backdate_job(self, job_id: str, *, created_at: datetime) -> None:
-        """测试回填专用：把 job 的全部时间列整体改写为历史时刻。
-
-        /admin/lab 历史照片回填在分析完成后调用，让 probe/snapshot 视图
-        与 SelfieAgeAttentionProvider 读到的时间一致地落在目标历史日。
-        """
         ts = created_at.strftime("%Y-%m-%d %H:%M:%S")
         async with self._db.acquire() as conn:
             await conn.execute(
@@ -552,7 +523,6 @@ def _pg_image_job_record(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _profile_job_lookup_candidates(profile: dict[str, Any]) -> list[tuple[str, str]]:
-    """生成按优先级排序的 SQL WHERE 过滤条件候选列表，用于将皮肤档案反查映射回对应图像测肤任务。"""
     message_id = str(profile.get("message_id") or "").strip()
     image_ref = normalize_image_ref(profile.get("image_url"))
     analysis_id = str(profile.get("analysis_id") or "").strip()

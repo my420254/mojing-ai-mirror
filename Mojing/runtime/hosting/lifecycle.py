@@ -1,5 +1,3 @@
-"""Mojing 全量后台常驻资源的统一启停生命周期注册表与优雅关闭管理器。"""
-
 from __future__ import annotations
 
 import asyncio

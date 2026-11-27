@@ -1,5 +1,3 @@
-"""主动消息触达(Proactive Delivery)及其网关回调依赖装配。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

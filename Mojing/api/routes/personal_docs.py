@@ -1,5 +1,3 @@
-"""带租户鉴权的个人皮肤档案 RAG 文档上传、列表、状态查询与级联删除路由。"""
-
 from __future__ import annotations
 
 import os
@@ -78,7 +76,6 @@ async def upload_personal_doc(
     file: UploadFile = File(...),
     x_tenant_key: str | None = Header(default=None, alias="X-Tenant-Key"),
 ) -> dict[str, Any]:
-    """校验个人 PDF/DOCX/MD/TXT 文档体积与格式，并将其入队以异步执行切片向量化索引。"""
     tenant_key = _require_tenant(x_tenant_key)
     filename = Path(file.filename or "document.txt").name
     suffix = Path(filename).suffix.lower()
@@ -133,7 +130,6 @@ async def list_personal_docs(
     request: Request,
     x_tenant_key: str | None = Header(default=None, alias="X-Tenant-Key"),
 ) -> dict[str, Any]:
-    """查询当前 ''X-Tenant-Key'' 租户名下的全部个人文档及索引状态。"""
     tenant_key = _require_tenant(x_tenant_key)
     store, _ = _get_store_and_worker(request)
     docs = await store.list_tenant_docs(tenant_key=tenant_key)
@@ -146,7 +142,6 @@ async def get_personal_doc_status(
     request: Request,
     x_tenant_key: str | None = Header(default=None, alias="X-Tenant-Key"),
 ) -> dict[str, Any]:
-    """查询指定个人文档的异步解析入库进度与分块索引状态。"""
     tenant_key = _require_tenant(x_tenant_key)
     _, worker = _get_store_and_worker(request)
     status = worker.get_status(tenant_key=tenant_key, doc_id=doc_id)
@@ -168,7 +163,6 @@ async def delete_personal_doc(
     request: Request,
     x_tenant_key: str | None = Header(default=None, alias="X-Tenant-Key"),
 ) -> dict[str, Any]:
-    """按 ''X-Tenant-Key'' 与 ''doc_id'' 严格隔离，级联删除个人文档的所有向量分块与本地上传文件。"""
     tenant_key = _require_tenant(x_tenant_key)
     _, worker = _get_store_and_worker(request)
     tenant_dir = _UPLOAD_DIR / tenant_key

@@ -1,5 +1,3 @@
-"""皮肤科与检验医学查询扩展、Self-Query 时间/分面约束抽取及查询清洗模块。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -55,7 +53,6 @@ _BLOB_EXPLICIT_MONTH_RE = re.compile(r"(202[4-9]-\d{2})(?=-\d{2}|\b)")
 
 @dataclass(frozen=True, slots=True)
 class SelfQueryConstraints:
-    """从自然语言查询中解析出的结构化时间与文档分面(Facet)约束条件。"""
 
     must_date_tokens: tuple[str, ...] = ()
     must_year_tokens: tuple[str, ...] = ()
@@ -75,7 +72,6 @@ class SelfQueryConstraints:
 
 
 def extract_self_query_constraints(query: str) -> SelfQueryConstraints:
-    """抽取查询中的时间约束(具体日期/月份/年份/时段)与报告/文档类型分面过滤条件。"""
     raw = str(query or "").strip()
     if not raw:
         return SelfQueryConstraints()
@@ -150,7 +146,6 @@ def extract_self_query_constraints(query: str) -> SelfQueryConstraints:
 def score_self_query_match(
     constraints: SelfQueryConstraints, blob_text: str
 ) -> tuple[float, bool]:
-    """计算候选文本的 ''(rrf_adjustment, satisfies_primary_constraints)'' 约束匹配评分与惩罚项。"""
     if not constraints.has_constraints:
         return 0.0, True
 
@@ -192,7 +187,6 @@ def score_self_query_match(
 
 
 def expand_query(query: str) -> tuple[str, str]:
-    """生成注入皮肤科/检验同义词与 ISO 日期格式的 ''(semantic_query, lexical_query)'' 双路查询。"""
     raw = str(query or "").strip()
     if not raw:
         return "", ""

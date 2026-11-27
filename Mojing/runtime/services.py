@@ -1,25 +1,3 @@
-"""
-【运行时底座核心门面服务 (Runtime Services Facade)】
-
-================================================================================
-【一、模块定位与设计哲学】
-'RuntimeServices' 是整个智能体系统执行异步后台任务(Durable Tasks)的顶级统一门面。
-它将任务的状态持久化存储 ('RuntimeTaskStore')、消息队列投递 ('TaskQueue') 与
-租户计费度量 ('action_usage_store') 紧密编排在一起。
-
-【二、经典工业级防孤儿任务设计(DB-First / Write-Ahead Pattern)】
-在异步分布式系统中，最致命的隐患就是“孤儿任务与状态不一致”：
-- 如果先入队列 (Enqueue)，再写数据库：
-  一旦 Redis 入队成功，但数据库连接池耗尽导致写 DB 失败，Worker 从 Redis 消费到该任务时，
-  在数据库中查不到记录，不知道属于哪个租户，任务直接变为黑盒孤儿！
-- 本模块遵循标准的预写审计模式 (DB-First Pattern)：
-  1. 第一步：先向数据库写入处于 'queued' 状态的任务记录('record_queued_required')；
-  2. 第二步：将任务信封塞入消息队列(Redis / 内存队列)，拿到队列消息 ID；
-  3. 第三步(异常自愈)：若第二步队列崩了，立刻回写数据库将该任务标记为 'failed'，绝不留下悬空脏数据；
-  4. 第四步：若入队成功，把队列分配的 'queue_message_id' 回填到数据库记录，实现全链路双向绑定！
-================================================================================
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +15,6 @@ if TYPE_CHECKING:
 
 
 class RuntimeServices:
-    """运行时任务全生命周期调度门面服务"""
 
     def __init__(
         self,
@@ -49,15 +26,6 @@ class RuntimeServices:
         outbox_fast_path: Callable[[str], Awaitable[Any]] | None = None,
         task_card_projector: Callable[[TaskEnvelope], Awaitable[Any]] | None = None,
     ) -> None:
-        """初始化运行时底座服务
-
-        Args:
-            task_queue: 进程内异步消息队列(InMemoryTaskQueue，配合 PG agent_runtime_tasks 自愈)。
-            task_state_store: 任务状态持久化数据库存储库(如 Postgres 仓库)。
-            action_usage_store: 可选的租户动作计费与配额计量存储库。
-            outbox_task_types: 走事务性发件箱的任务类型集合(不进入 Redis Stream)。
-            outbox_fast_path: 可选的快速直发协程回调。
-        """
         self._task_queue = task_queue
         self._task_state_store = task_state_store
         self._task_updater = RuntimeTaskUpdater(task_state_store)
@@ -69,7 +37,6 @@ class RuntimeServices:
     def set_task_card_projector(
         self, projector: Callable[[TaskEnvelope], Awaitable[Any]] | None
     ) -> None:
-        """注册后台自发任务（obligation / skin_profile_sync）的聊天任务卡投影回调。"""
         self._task_card_projector = projector
 
     def set_outbox_handler(
@@ -77,18 +44,15 @@ class RuntimeServices:
         task_types: tuple[str, ...] | set[str] | list[str],
         fast_path: Callable[[str], Awaitable[Any]] | None = None,
     ) -> None:
-        """配置发件箱任务类型与 Fast-Path 直发处理器"""
         self._outbox_task_types = set(task_types)
         self._outbox_fast_path = fast_path
 
     @property
     def task_state_store(self) -> RuntimeTaskStore | None:
-        """获取底层任务状态数据库存储库"""
         return self._task_state_store
 
     @property
     def task_updater(self) -> RuntimeTaskUpdater:
-        """获取任务状态更新驱动器"""
         return self._task_updater
 
     async def submit_task(
@@ -98,27 +62,6 @@ class RuntimeServices:
         tool_name: str | None = None,
         summary: str | None = None,
     ) -> str:
-        """核心方法：安全持久化并投递后台异步任务
-
-        【执行管线】:
-        1. 数据库预写排队记录 (queued)；
-        2. 任务分流处理：
-           - 跨服务外发任务(如 deep_research, image_analysis 等)：
-             坚决不入 Redis Stream，生成 outbox 标记，异步触发 Fast-Path 抢占行锁直发 Kafka；
-           - Agent 内部长耗时任务(如 memory_extract, postprocess, dream 等)：
-             推入 Redis Stream 等待本集群各 Pod 的内部 Worker 竞争消费；
-        3. 队列故障安全降级回滚 (mark_failed)；
-        4. 关联消息 ID 回填；
-        5. 租户配额计量累加。
-
-        Args:
-            task (TaskEnvelope): 打包好的任务标准信封(含 task_id、tenant_key、payload 等)。
-            tool_name (str | None): 触发该任务的工具名称(如 "skin_analysis")。
-            summary (str | None): 任务的可读初始描述摘要。
-
-        Returns:
-            str: 消息队列为该任务分配的消息唯一 ID (queue_message_id)。
-        """
         if self._task_state_store is not None:
             try:
                 await self._task_updater.record_queued_required(
@@ -193,7 +136,6 @@ class RuntimeServices:
             )
 
     async def _record_action_submitted(self, task: TaskEnvelope) -> None:
-        """记录动作提交配额度量(安全容错，非核心阻断链)"""
         store = self._action_usage_store
         if store is None:
             return

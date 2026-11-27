@@ -1,17 +1,3 @@
-"""MainAgent — 主 Agent 的装配层。
-
-对称于 SubagentBase + SkinDiarySubagent：把主 Agent 的"稳定前缀 / 工具 /
-动态上下文 / attention"装配职责从 SessionStore、config、server 三处收拢到这里。
-
-SessionStore 冷启动时调用：
-  - make_context_builder(tenant_key, stage) → ContextBuilder
-  - make_tool_registry(tenant_key, stage)   → ToolRegistry
-
-每次模型调用前：
-  - ReactLoop → ContextBuilder.build_runtime_items()
-  - ContextBuilder 内部调用 dynamic_context_providers / attention_providers
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -66,11 +52,6 @@ if TYPE_CHECKING:
 
 
 class MainAgent:
-    """主 Agent 的装配层。
-
-    持有所有装配所需的依赖；SessionStore / _run_main_turn 只调它的方法，
-    不需要知道 USER.md / 自拍时距 / 话题 attention / stable_sections 的具体来源。
-    """
 
     _VALID_STAGES: tuple[str, ...] = VALID_JOURNEY_STAGES
 
@@ -145,10 +126,6 @@ class MainAgent:
         stage: str = DEFAULT_JOURNEY_STAGE,
         capabilities: AgentCapabilities | None = None,
     ) -> ContextBuilder:
-        """为指定租户 + 阶段创建 ContextBuilder。
-
-        stable_sections 从启动时预热的缓存取；记忆通过 DynamicContextProvider 注入。
-        """
         capabilities = capabilities or AgentCapabilities()
         prompt_surface = str(capabilities.prompt_surface or "app").strip().lower()
         stable = (
@@ -186,7 +163,6 @@ class MainAgent:
         return self._attention_providers()
 
     def _base_dynamic_context_providers(self):
-        """组装 WARM 常驻动态上下文提供者（用户画像/时间/定位/紧凑护肤柜）。"""
         return [
             DocumentContextProvider(
                 document_repo=self._document_repo,
@@ -208,7 +184,6 @@ class MainAgent:
         ]
 
     def _attention_providers(self):
-        """组装单轮事件型注意力提供者（不含关键词劫持规则）。"""
         providers = [
             ImageUploadAttentionProvider(),
             LongTextUploadAttentionProvider(),
@@ -332,12 +307,6 @@ class MainAgent:
         capabilities: AgentCapabilities | None = None,
         **runtime_bindings,
     ) -> ToolRegistry:
-        """为指定租户 + 阶段组装 ToolRegistry。
-
-        base_registry 的工具原样复制；tool_factories 按 tenant_key 实例化；
-        device_tool_factories 只在本轮具备设备上下文时实例化；
-        staged_tool_factories 只在当前 stage 命中时实例化。
-        """
         return self._tool_registry_factory.make_tool_registry(
             tenant_key,
             stage=stage,

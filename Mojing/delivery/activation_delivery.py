@@ -1,5 +1,3 @@
-"""将已持久化落盘的系统唤醒(System Activation)回复异步投影投递至 Go Backend。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -11,10 +9,6 @@ from Mojing.delivery.models import ProjectionRequest
 
 
 class ActivationDeliveryService:
-    """业务编排与聚合服务核心组件。
-
-    高可用设计: 统一调度底层仓储、缓存与外部依赖，屏蔽底层通信细节并提供事务与状态一致性保障。
-    """
     def __init__(
         self,
         *,
@@ -47,7 +41,6 @@ class ActivationDeliveryService:
         dedupe_key: str,
         card: dict[str, Any] | None = None,
     ) -> bool:
-        """以独立后台任务调度投递投影，绝不拖长 Session Scheduler 对话轮次的持有时长。"""
         if not self._projection_enabled:
             return False
         if self._closing:
@@ -75,7 +68,6 @@ class ActivationDeliveryService:
         return True
 
     async def stop(self) -> None:
-        """停止接收新的投递请求，并优雅排空当前已入队的全部在途投递任务。"""
         self._closing = True
         pending = tuple(self._pending_tasks)
         if not pending:

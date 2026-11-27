@@ -1,9 +1,3 @@
-"""Mojing 用户回合核心执行引擎入口。
-
-本模块负责承载入口请求被受理后的真正运行时编排路径；HTTP 路由层仅做鉴权入队与格式封装，
-实际的意图预路由与多步对话循环均由自研预路由器及 ''MojingSessionLoop''(''Mojing.agent.turn_orchestrator'')驱动。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -77,7 +71,6 @@ _PENDING_TELEMETRY_TASKS: set[asyncio.Task[Any]] = set()
 
 
 def _schedule_telemetry_thread(fn: Callable[[], None]) -> None:
-    """将阻塞的 Langfuse 同步 HTTP 上报/Flush 移出事件循环线程，避免拖慢用户 SSE 响应。"""
     try:
         running_loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -714,7 +707,6 @@ async def _run_main_turn_inner(
                     )
 
         def _export_langfuse_sync() -> None:
-            """在独立线程中同步上报本轮子跨度、生成记录与确定性评测分到 Langfuse。"""
             try:
                 for sp in turn_spans:
                     if hasattr(telemetry, "trace_child_span"):
@@ -838,7 +830,6 @@ async def _run_main_turn_inner(
         safety_gate = StreamSafetyGate(leak_canary)
 
         async def _emit_raw(token: str) -> None:
-            """直接发送通过安全门禁的增量文本并记录首字时间戳。"""
             nonlocal main_first_token_logged
             if not token:
                 return
@@ -852,16 +843,13 @@ async def _run_main_turn_inner(
             await asyncio.sleep(0)
 
         async def _emit_checked(token: str) -> None:
-            """经流式安全门禁（处方药/canary 拦截）推送分片。"""
             for piece in safety_gate.push(token):
                 await _emit_raw(piece)
 
         async def _on_lane_token(token: str) -> None:
-            """主/Lite/Pro 通道逐 token 回调，直接过 StreamSafetyGate。"""
             await _emit_checked(token)
 
         async def _flush_safety_gate() -> None:
-            """冲刷流式安全门禁尾缓冲，确保末尾文本不丢失。"""
             safety_tail = safety_gate.finish()
             if safety_tail:
                 await _emit_raw(safety_tail)

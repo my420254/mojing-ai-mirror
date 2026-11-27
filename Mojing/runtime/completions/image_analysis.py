@@ -1,5 +1,3 @@
-"""协调 ''skin_analysis'' Kafka 完成/失败回调事件与 Mojing 运行时任务状态的同步。"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -13,7 +11,6 @@ from Mojing.runtime.task_types import MojingTaskType
 
 
 class ImageAnalysisCompletionCoordinator:
-    """将外部图像测肤分析生命周期事件转换为 Mojing 运行时异步任务状态与后续档案同步调度。"""
 
     def __init__(
         self,

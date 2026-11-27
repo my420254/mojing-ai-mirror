@@ -1,5 +1,3 @@
-"""上下文 Token 估算、锚点迭代摘要压缩(Anchored Iterative Summarization)及探针评测工具。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -126,10 +124,6 @@ class ContextCompressionEvent:
 
 @dataclass(slots=True)
 class ContextCompressionResult:
-    """业务上下文与交互状态传递载体。
-
-    数据规范: 统一跨层通信数据结构，明确字段边界与默认值，便于序列化与全链路排查追踪。
-    """
     changed: bool
     dropped: list[Any]
     current: list[Any]
@@ -143,7 +137,6 @@ class ContextCompressionResult:
 
 
 def strip_historical_images(messages: list[Any]) -> tuple[list[Any], bool]:
-    """将较早历史消息中的 ''image_url''/''input_image'' 多模态载荷替换为简短占位文本，以大幅节省视觉 Token。"""
     if len(messages) <= 1:
         return list(messages), False
     out: list[Any] = []
@@ -210,7 +203,6 @@ def _canonical_item_key(item: str) -> str:
 
 
 def parse_anchored_summary(text: str) -> dict[str, list[str]]:
-    """将结构化 Markdown 锚点摘要文本解析为有序的“分节名称 -> 条目列表”映射。"""
     sections: dict[str, list[str]] = {sec: [] for sec in ANCHORED_SECTION_ORDER}
     current_sec: str | None = None
     for raw_line in str(text or "").splitlines():
@@ -232,7 +224,6 @@ def parse_anchored_summary(text: str) -> dict[str, list[str]]:
 
 
 def extract_anchored_sections(messages: Sequence[Any]) -> dict[str, list[str]]:
-    """从待裁剪消息切片中确定性地抽取简洁、去重的领域锚点关键事实(约束、ID、决策等)。"""
     sections: dict[str, list[str]] = {sec: [] for sec in ANCHORED_SECTION_ORDER}
     global_seen: set[str] = set()
 
@@ -279,7 +270,6 @@ def merge_anchored_sections(
     cycle: int = 1,
     max_items_per_section: int = 10,
 ) -> dict[str, list[str]]:
-    """将既有锚点摘要与新淘汰切片的锚点事实合并，确保早期关键业务约束与偏好永不因滚动摘要而丢失。"""
     merged: dict[str, list[str]] = {sec: [] for sec in ANCHORED_SECTION_ORDER}
     for sec in ANCHORED_SECTION_ORDER:
         seen_keys: set[str] = set()
@@ -316,7 +306,6 @@ def format_anchored_summary(sections: dict[str, list[str]]) -> str:
 
 
 class ContextCompressor:
-    """带容量上限的有界上下文压缩器：实现锚点迭代摘要，并严格保证工具调用对(tool_call/tool_result)原子完整性。"""
 
     def __init__(
         self,
@@ -352,14 +341,12 @@ class ContextCompressor:
     def get_session_summary(
         self, *, session_key: str = "", tenant_key: str = ""
     ) -> str:
-        """读取指定租户与会话的当前锚点摘要文本（无则空字符串）。"""
         state = self._anchor_states.get((str(tenant_key or ""), str(session_key or "")))
         return state[1] if state else ""
 
     def get_anchor_state(
         self, *, session_key: str = "", tenant_key: str = ""
     ) -> tuple[int, str]:
-        """读取 (compression_cycle, summary_text) 状态元组，供持久化层落库。"""
         state = self._anchor_states.get((str(tenant_key or ""), str(session_key or "")))
         return (int(state[0]), str(state[1])) if state else (0, "")
 
@@ -371,7 +358,6 @@ class ContextCompressor:
         cycle: int = 0,
         summary_text: str = "",
     ) -> None:
-        """冷启动或进程重启后恢复锚点迭代压缩状态。"""
         clean_summary = str(summary_text or "").strip()
         if not clean_summary:
             return
@@ -444,7 +430,6 @@ class ContextCompressor:
     def _ensure_no_orphan_head_tool(
         kept: list[Any], dropped: list[Any]
     ) -> tuple[list[Any], list[Any]]:
-        """确保保留窗口头部绝不残留孤立的 ToolResultMessage(缺失对应发起方 AssistantMessage)。"""
         while kept and isinstance(kept[0], ToolResultMessage):
             if (
                 dropped
@@ -641,7 +626,6 @@ class CompressionABComparison:
 def evaluate_compression_probes(
     context_text: str, probes: Sequence[CompressionProbe]
 ) -> ProbeEvalReport:
-    """通过召回(Recall)、产物引用(Artifact)、决策与连贯性四维探针评测上下文压缩的信息保留度。"""
     body = str(context_text or "")
     scores: list[ProbeScore] = []
     for p in probes:
@@ -674,7 +658,6 @@ async def compare_compression_strategies(
     session_key: str = "",
     tenant_key: str = "",
 ) -> CompressionABComparison:
-    """对比朴素滑窗截断与“锚点增量摘要 + 最近保留窗口”策略的信息保留率 A/B 基准测试函数。"""
     res = await compressor.compress_window(
         messages, session_key=session_key, tenant_key=tenant_key
     )

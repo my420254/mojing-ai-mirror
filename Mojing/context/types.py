@@ -1,5 +1,3 @@
-"""Mojing 上下文提供者、注意力数据包与标准化消息载荷协议定义。"""
-
 from __future__ import annotations
 
 import json
@@ -14,7 +12,6 @@ AttentionLifetime = Literal["one_turn", "until_changed", "periodic", "always"]
 
 @dataclass(slots=True)
 class MediaRef:
-    """用户上传媒体资产(图片/音频/文档文件)的标准化引用结构。"""
 
     type: str = "image"
     url: str | None = ""
@@ -59,7 +56,6 @@ class MediaRef:
 
 @dataclass(slots=True)
 class ContextBuildContext:
-    """传递给各 ContextProvider 的轮次级不可变元信息快照。"""
 
     history: list[Any] = field(default_factory=list)
     query: str | None = ""
@@ -77,7 +73,6 @@ class ContextBuildContext:
 
 @dataclass(slots=True)
 class ContextSection:
-    """注入到稳定系统前缀区或动态上下文区的结构化提示分节。"""
 
     content: str
     key: str = ""
@@ -96,7 +91,6 @@ class ContextSection:
 
 @dataclass(slots=True)
 class AttentionPacket:
-    """按指定注入位置插入的高优先级单轮注意力提示包。"""
 
     content: Content
     key: str = ""
@@ -172,7 +166,6 @@ class MemoryDynamicContextProvider:
 
 @dataclass(slots=True)
 class ToolCall:
-    """统一标准化后的工具调用请求结构(与 LangChain AssistantMessage.tool_calls 兼容)。"""
 
     id: str
     name: str
@@ -218,7 +211,6 @@ class AttentionEmissionRecord:
 
 
 def normalize_tool_arguments(raw: Any) -> dict[str, Any]:
-    """将持久化或流式传输的工具调用参数规范化解析为字典类型。"""
     if isinstance(raw, dict):
         return dict(raw)
     if isinstance(raw, str):

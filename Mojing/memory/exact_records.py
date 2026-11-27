@@ -1,10 +1,3 @@
-"""把商品型号和护肤柜编号按原文留下。
-
-话题记忆可以改写，这两类不行。值必须是用户原话或工具 JSON 里真实出现过的子串。
-同一条型号后来被用户改口，新的为准，旧的标成已作废。工具返回的 product_id
-和用户嘴里的型号分成两条，数字对不上就两张都留着，不合成一个新编号。
-"""
-
 from __future__ import annotations
 
 import re
@@ -50,7 +43,6 @@ def is_exact_record_topic(topic: str) -> bool:
 def extract_exact_facts(
     messages: list, *, seq_base: int | None = None
 ) -> list[ExactFact]:
-    """从一轮将被移出窗口的消息里抄下型号和柜内编号。"""
     base = int(time.time() * 1000) if seq_base is None else int(seq_base)
     facts: list[ExactFact] = []
     tool_names = _tool_names_by_call(messages)
@@ -69,7 +61,6 @@ def extract_exact_facts(
 
 
 def merge_exact_fact(existing: Any | None, incoming: ExactFact) -> ExactFact | None:
-    """同一键的新说法覆盖旧说法。更旧的重放不再改写。完全相同则不写。"""
     if existing is None:
         return incoming
     old_seq = int((getattr(existing, "metadata", None) or {}).get("seq") or 0)
@@ -115,7 +106,6 @@ def format_pinned_records(items: list) -> str:
 async def retain_exact_records(
     memory: Any, messages: list, *, seq_base: int | None = None
 ) -> list[str]:
-    """经 MemoryKeeper 统一门面写入原文记录，返回本次真正落盘的键。"""
     incoming = extract_exact_facts(messages, seq_base=seq_base)
     if not incoming:
         return []

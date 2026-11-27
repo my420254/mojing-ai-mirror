@@ -1,5 +1,3 @@
-"""对接真实外部 SkinDiary 服务(支持 Kafka MQ 或 HTTP 直连)的肌肤日记生成任务执行器。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,7 +36,6 @@ def make_skin_diary_generation_executor(
     diary_generator: Callable[..., Awaitable[Any]] | None = None,
     personal_rag_store: PersonalRagStore | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """通过 Kafka MQ 投递 ''skin_diary.requested'' 或直连外部 SkinDiary HTTP 接口触发生成。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         if mq_submitter is not None:
@@ -82,7 +79,6 @@ async def _execute_external_skin_diary(
     diary_generator: Callable[..., Awaitable[Any]] | None = None,
     personal_rag_store: PersonalRagStore | None = None,
 ) -> TaskExecutionResult:
-    """调用外部 SkinDiary 服务(或测试注入生成器)，落盘写入 ''backend.skin_diaries'' 并自动通道 A 入库 PersonalRagStore。"""
     payload = dict(task.payload or {})
     tenant_key = str(task.tenant_key or payload.get("tenant_key") or "").strip()
     session_key = str(
@@ -487,7 +483,6 @@ async def _call_external_skin_diary_http(
     session_id: str,
     source_task_id: str,
 ) -> dict[str, Any]:
-    """请求外部 ''SKIN_DIARY_SERVICE_BASE_URL'' 接口触发并获取真实生成的肌肤日记内容。"""
     async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
         gen_resp = await client.post(
             f"{base_url}/v2/diaries/generate",
@@ -677,7 +672,6 @@ async def _enrich_chips_from_recent_findings(
     user_id: str,
     chips: list[Any],
 ) -> list[Any]:
-    """当传入 chips 仅有纯标题而缺乏问题解析、护理建议或局部切片图时，从近期深度报告/检测信号补齐。"""
     normalized_chips = [
         dict(c)
         for c in (chips or [])
@@ -900,7 +894,6 @@ async def _bind_cabinet_products_to_steps(
     morning_steps: list[dict[str, Any]],
     evening_steps: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """将用户 ''backend.skincare_cabinet_products'' 中的活跃产品精准绑定到肌肤日记早晚护肤步骤。"""
     m_steps = [dict(s) for s in (morning_steps or []) if isinstance(s, dict)]
     e_steps = [dict(s) for s in (evening_steps or []) if isinstance(s, dict)]
 

@@ -1,5 +1,3 @@
-"""Agent 内部轻量异步任务基于 PostgreSQL agent_runtime_tasks 的启动与周期崩溃自愈服务。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +15,6 @@ _EXCLUDED_TASK_TYPES: tuple[str, ...] = (
 
 
 class InternalTaskRecoveryService:
-    """在启动阶段与后台周期巡检中扫描 PG 残留内部任务并幂等重放入进程内异步队列。"""
 
     def __init__(
         self,

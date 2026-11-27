@@ -1,12 +1,3 @@
-"""外部面部皮肤报告的固定 Markdown 模板渲染与自动入库模块(写入 ''PersonalRagStore'')。
-
-实现个人面部健康知识库“双通道入库架构”中的通道 A：
-- 通道 A：自动将来自 SkinProcessor(多维测肤分析)、DeepResearch(深度护肤报告)与
-  SkinDiary(每日肌肤日记与生活建议)的已完成外部报告格式化为结构化模板，并索引至
-  ''agent.personal_rag_chunks''；完整保留 ''detected_at''、''task_id''/''report_id''、
-  五维雷达分、分区肤况发现、''image_url'' 与 ''face_crop_urls''，确保跨天照片与肤况对比开箱即用。
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -43,7 +34,6 @@ def format_skin_analysis_markdown(
     service_content: dict[str, Any] | None = None,
     summary_payload: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """将 SkinProcessor 四层测肤分析结果渲染为固定结构化的 Markdown 档案模板。"""
     sc = service_content if isinstance(service_content, dict) else {}
     sp = summary_payload if isinstance(summary_payload, dict) else {}
     data_obj = sc.get("data") if isinstance(sc.get("data"), dict) else {}
@@ -207,7 +197,6 @@ def format_deep_report_markdown(
     report_payload: dict[str, Any],
     image_analysis_task_id: str = "",
 ) -> tuple[str, dict[str, Any]]:
-    """将 DeepResearch 深度护肤报告结构化渲染为固定 Markdown 档案模板。"""
     rp = report_payload if isinstance(report_payload, dict) else {}
     dt_str = str(created_at or rp.get("created_at") or datetime.now(UTC).isoformat())
     date_short = dt_str[:10]
@@ -301,7 +290,6 @@ def format_skin_diary_markdown(
     diary_payload: dict[str, Any],
     source_task_id: str = "",
 ) -> tuple[str, dict[str, Any]]:
-    """将每日肌肤日记与作息饮食建议渲染为固定 Markdown 档案模板。"""
     dp = diary_payload if isinstance(diary_payload, dict) else {}
     date_short = str(diary_date or dp.get("diary_date") or dp.get("date") or datetime.now(UTC).isoformat()[:10])[:10]
     state = str(dp.get("stateLabel") or dp.get("state") or "状态稳定").strip()
@@ -384,7 +372,6 @@ async def ingest_external_report_to_personal_rag(
     metadata: dict[str, Any] | None = None,
     recorded_at: datetime | str | None = None,
 ) -> int:
-    """对外部服务生成的面部报告执行父子切块、向量编码并幂等写入 ''agent.personal_rag_chunks''。"""
     if personal_rag_store is None:
         return 0
     tkey = str(tenant_key or "").strip()

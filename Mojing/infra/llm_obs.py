@@ -1,9 +1,3 @@
-"""单 Agent 进程级 LLM 可观测性计数器：模型延迟、Token 消耗、工具耗时与回合终态统计。
-
-指标通过 ''prometheus_client'' 暴露为标准 Prometheus 文本格式；单轮对话结束时，
-亦可抽出挂载在当前任务上的 Generation 明细并异步上报至 Langfuse 追踪。
-"""
-
 from __future__ import annotations
 
 from contextvars import ContextVar, Token
@@ -161,7 +155,6 @@ _AB_TOOL_EVENTS = Counter(
 
 
 def open_turn() -> tuple[Token, Token, Token]:
-    """初始化单轮对话的 Generation、工具统计与子 Span 缓冲区，并返回供 finally 归位的 Token 元组。"""
     return (
         _pending.set([]),
         _turn_tool_stats.set({"calls": 0, "retries": 0, "failures": 0}),
@@ -170,7 +163,6 @@ def open_turn() -> tuple[Token, Token, Token]:
 
 
 def close_turn(tokens: tuple[Token, Token, Token] | None) -> None:
-    """成对恢复单轮 ContextVar，防止协程复用导致的跨请求统计串联。"""
     if tokens is None:
         return
     t_pending, t_stats, t_spans = tokens
@@ -189,7 +181,6 @@ def drain_turn() -> list[dict[str, Any]]:
 
 
 def drain_turn_spans() -> list[dict[str, Any]]:
-    """提取并清空本轮采集的非 Generation 子观测(router/retriever/tool)。"""
     buf = _turn_spans.get()
     if not buf:
         return []
@@ -211,7 +202,6 @@ def record_turn_span(
     level: str | None = None,
     status_message: str | None = None,
 ) -> None:
-    """记录单轮内部的关键子阶段耗时与入出参摘要，供回合结束统一关联到 Langfuse Trace。"""
     buf = _turn_spans.get()
     if buf is None:
         return

@@ -1,5 +1,3 @@
-"""Mojing 内部后台异步任务 Worker 池的应用级依赖装配与启动入口。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

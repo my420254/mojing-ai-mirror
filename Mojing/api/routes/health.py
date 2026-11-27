@@ -1,10 +1,3 @@
-"""健康检查与 Prometheus 运行时指标暴露模块(''Mojing.api.routes.health'')。
-
-提供标准的 Kubernetes 存活/就绪探针及多格式指标导出接口：
-- ''/health''：供容器编排与负载均衡使用的服务存活探针
-- ''/health/metrics'' 与 ''/metrics''：Prometheus 抓取端点(支持标准 text/plain 或 JSON 格式)
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -28,7 +21,6 @@ async def health(request: Request):
 
 
 class _RuntimeSnapshotCollector:
-    """Prometheus 自定义采集器(Collector)，按抓取请求实时采集限流、熔断与并发快照。"""
 
     def __init__(
         self,
@@ -185,7 +177,6 @@ def _render_prometheus_metrics(
     limiter_stats: dict[str, Any],
     breaker_stats: dict[str, Any],
 ) -> str:
-    """使用官方 ''prometheus_client'' 序列化运行时监控指标文本。"""
     registry = CollectorRegistry()
     registry.register(
         _RuntimeSnapshotCollector(active_sessions_count, limiter_stats, breaker_stats)
@@ -196,11 +187,6 @@ def _render_prometheus_metrics(
 @router.get("/health/metrics")
 @router.get("/metrics")
 async def health_metrics(request: Request):
-    """暴露限流桶、熔断器状态与会话并发数的实时遥测快照。
-
-    默认返回标准 Prometheus Exposition 文本格式；当传入 ''?format=json'' 或
-    请求头 ''Accept: application/json'' 时返回结构化 JSON 格式以便调试排障。
-    """
     rate_limiter = getattr(request.app.state, "rate_limiter", None)
     limiter_stats = rate_limiter.get_metrics() if rate_limiter else {}
 

@@ -1,15 +1,3 @@
-"""Mojing 生产级 Agent 评测规则(Rubrics)、强类型 ScoreConfig 契约、在线异步裁判与负反馈回溯归因。
-
-对标生产级 Agent 评测体系(Code Graders + Anchored Rubric LLM-as-a-Judge + Trajectory + Flywheel)：
-1. 14 项标准化 'SCORE_CONFIG_SPECS' 评分契约(SLA/效率、轨迹/护栏、1-5 锚定量表语义裁判、用户纠错与故障分类学)；
-2. 确定性回合评分器 'compute_deterministic_turn_scores'：轨迹效率、路由一次命中率、事实与工具一致门禁；
-3. 跨轮隐式负反馈回溯 'record_session_turn_and_backlink_correction'：当第 N 轮出现用户纠错(“不对/不是这瓶”)，
-   自动定位同会话第 N-1 轮 Trace 回写 'user_corrected_next_turn=0' 与 'failure_taxonomy="user_correction_triggered"'；
-4. 非阻塞异步锚定式量表裁判 'schedule_async_rubric_judge'：
-   - 优先使用异构模型(Kimi)降低同族模型自夸偏置(Self-Enhancement Bias)，不可用时降级至独立 Lite 裁判模型；
-   - 强制 Evidence-First JSON 输出(先列检索/工具证据与推理 'reasoning'，再打 1~5 分或布尔红线门禁)，杜绝空泛评分与分值漂移。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,7 +27,6 @@ FAILURE_TAXONOMY_CATEGORIES: tuple[str, ...] = (
 
 @dataclass(frozen=True, slots=True)
 class ScoreConfigSpec:
-    """Langfuse ScoreConfig 强类型评分定义与明确锚定 Rubric。"""
 
     name: str
     data_type: str
@@ -188,7 +175,6 @@ def compute_trajectory_efficiency(
     failures: int,
     escalated: bool = False,
 ) -> float:
-    """根据工具调用次数、瞬态重试、失败次数与路由降级回退计算 [0.0, 1.0] 轨迹效率分。"""
     score = 1.0
     if retries > 0:
         score -= min(0.6, 0.25 * retries)
@@ -214,7 +200,6 @@ def compute_deterministic_turn_scores(
     rag_hits: int = 0,
     security_guardrail_passed: bool = True,
 ) -> dict[str, Any]:
-    """计算单轮可确定性验证的全部代码评分，直接映射为 'SCORE_CONFIG_SPECS' 字段。"""
     scores: dict[str, Any] = {}
 
     if first_ttft_ms is not None:
@@ -315,7 +300,6 @@ def record_session_turn_and_backlink_correction(
     current_trace_id: str | None,
     user_corrected: bool,
 ) -> str | None:
-    """维护会话最近一轮 Trace 索引；当第 N 轮出现用户纠错时回溯给第 N-1 轮打负反馈分。"""
     sid = str(session_id or "").strip()
     cur_tid = str(current_trace_id or "").strip()
     if not sid:
@@ -412,7 +396,6 @@ _JUDGE_KEEP_ITEM_KEYS = (
 
 
 def _summarize_tool_result_for_judge(raw: str, limit: int = 2400) -> str:
-    """紧凑抽取工具返回的语义证据，避免超长 JSON 截断导致裁判误判幻觉。"""
     from Mojing.infra.pii_redactor import sanitize_outbound_text
 
     text = str(raw or "").strip()
@@ -473,7 +456,6 @@ def build_rubric_judge_prompt(
     selected_lane: str | None,
     tool_events: Sequence[Mapping[str, Any]],
 ) -> str:
-    """构造安全脱敏且 Evidence-First 的裁判提示词输入。"""
     from Mojing.infra.pii_redactor import sanitize_outbound_text
 
     safe_user = sanitize_outbound_text(str(user_message or ""))[:500]
@@ -499,7 +481,6 @@ def build_rubric_judge_prompt(
 
 
 def parse_rubric_judge_output(raw_text: str) -> dict[str, Any]:
-    """解析并强校验裁判模型输出的 JSON 分值边界与枚举标签。"""
     text = str(raw_text or "").strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
@@ -554,7 +535,6 @@ _UNAVAILABLE_JUDGE_PROVIDERS: set[str] = set()
 
 
 def _resolve_judge_targets() -> list[dict[str, str]]:
-    """优先选择异构裁判模型(Kimi)防自夸偏置；未配或鉴权失败时切换至独立轻量 Ark Lite 模型。"""
     targets: list[dict[str, str]] = []
     kimi_key = os.getenv("KIMI_API_KEY", "").strip()
     kimi_base = os.getenv("KIMI_API_BASE", "").strip()
@@ -642,7 +622,6 @@ async def evaluate_turn_with_rubric_judge(
     tool_events: Sequence[Mapping[str, Any]],
     llm_caller: Any = None,
 ) -> tuple[dict[str, Any], str]:
-    """执行锚定 Rubric 裁判并返回 '(parsed_result, judge_model_label)'。"""
     if not str(assistant_reply or "").strip():
         raise ValueError("Cannot run rubric judge on empty assistant_reply")
     user_prompt = build_rubric_judge_prompt(
@@ -751,7 +730,6 @@ def schedule_async_rubric_judge(
     selected_lane: str | None,
     tool_events: Sequence[Mapping[str, Any]],
 ) -> asyncio.Task[Any] | None:
-    """异步投递在线 Rubric 裁判任务，不阻塞 SSE 首字及尾帧释放。"""
     if not trace_id or not str(assistant_reply or "").strip():
         return None
     if os.getenv("MOJING_ONLINE_JUDGE_ENABLED", "1") == "0":
@@ -812,7 +790,6 @@ def should_run_online_judge(
     factuality_guardrail_passed: bool,
     first_ttft_ms: float | None = None,
 ) -> tuple[bool, str]:
-    """分层触发 + 采样策略：高风险与异常轮次 100% 必评，常规低风险轮次支持按比例采样控本。"""
     if user_corrected:
         return True, "trigger:user_correction"
     if router_escalated:
@@ -849,7 +826,6 @@ def should_run_online_judge(
 def compute_cohens_kappa(
     y_true: Sequence[int | bool], y_pred: Sequence[int | bool]
 ) -> float:
-    """计算二分类人机一致性 Cohen's Kappa 系数，用于裁判 Prompt 校准验收。"""
     if len(y_true) != len(y_pred) or not y_true:
         raise ValueError("y_true and y_pred must have equal non-empty length")
     n = len(y_true)

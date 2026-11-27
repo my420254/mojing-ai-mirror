@@ -1,5 +1,3 @@
-"""对接真实外部 SkinProcessor 服务(支持 Kafka MQ 或 HTTP 直连)的测肤图像分析任务执行器。"""
-
 from __future__ import annotations
 
 import os
@@ -45,7 +43,6 @@ def make_image_analysis_executor(
     activation_service: Any | None = None,
     personal_rag_store: PersonalRagStore | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """通过 Kafka MQ 投递或 HTTP 直连方式向外部 SkinProcessor 服务提交图像测肤任务。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = task.payload
@@ -90,7 +87,6 @@ async def _execute_external_skin_processor_http(
     activation_service: Any | None,
     personal_rag_store: PersonalRagStore | None,
 ) -> TaskExecutionResult:
-    """调用外部 SkinProcessor HTTP 接口(''SKIN_PROCESSOR_SERVICE_BASE_URL'')，持久化测肤结果并自动通道 A 入库 PersonalRagStore。"""
     payload = dict(task.payload or {})
     tenant_key = str(task.tenant_key or payload.get("tenant_key") or "").strip()
     session_key = str(

@@ -1,5 +1,3 @@
-"""延迟承诺(Obligation)自动派发组件的兼容重导出包。"""
-
 from __future__ import annotations
 
 from Mojing.runtime.obligations.actions import (

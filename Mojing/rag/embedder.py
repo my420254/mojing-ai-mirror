@@ -1,5 +1,3 @@
-"""共享的 BAAI/bge-m3 向量编码与 Cross-Encoder 精排模块(优先调用 SiliconFlow 云端 API，本地模型兜底)。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -64,7 +62,6 @@ def _get_reranker():
 
 
 def embed_texts_sync(texts: Sequence[str]) -> list[list[float]]:
-    """使用本地 BAAI/bge-m3 模型(1024 维)同步批量生成文本向量嵌入，并写入进程内 LRU 缓存。"""
     cleaned = [str(t or "").strip() or " " for t in texts]
     if not cleaned:
         return []
@@ -99,7 +96,6 @@ def embed_texts_sync(texts: Sequence[str]) -> list[list[float]]:
 
 
 def rerank_texts_sync(query: str, texts: Sequence[str]) -> list[float]:
-    """使用本地 BAAI/bge-reranker-v2-m3-int8 交叉编码器同步计算 (query, doc) 相关性得分。"""
     cleaned = [str(t or "").strip() or " " for t in texts]
     if not cleaned or not str(query or "").strip():
         return [0.0] * len(cleaned)
@@ -118,14 +114,12 @@ def _siliconflow_config() -> tuple[str, str]:
 
 
 def clear_embed_caches() -> None:
-    """清空内存中的向量化与重排 LRU 缓存(常用于无缓存冷启动延迟基准压测)。"""
     with _CACHE_LOCK:
         _EMBED_CACHE.clear()
         _RERANK_CACHE.clear()
 
 
 def _get_loop_http_client(timeout: float):
-    """返回绑定到当前活跃事件循环的长连接 Keep-Alive ''httpx.AsyncClient'' 实例。"""
     import httpx
 
     loop = asyncio.get_running_loop()
@@ -277,7 +271,6 @@ async def _cloud_rerank_texts(
 
 
 async def arerank_texts(query: str, texts: Sequence[str]) -> list[float]:
-    """异步对候选文本列表进行精排打分(优先 SiliconFlow 云端接口，失败或未配置时自动回退本地模型)。"""
     global _SILICONFLOW_FAIL_UNTIL
     cleaned = [str(t or "").strip() or " " for t in texts]
     if not cleaned:
@@ -299,7 +292,6 @@ async def arerank_texts(query: str, texts: Sequence[str]) -> list[float]:
 
 
 async def aembed_texts(texts: Sequence[str]) -> list[list[float]]:
-    """异步将文本列表编码为向量(优先 SiliconFlow 云端接口，未显式允许时不静默冷拉 2.2GB 本地模型抢占主循环 GIL)。"""
     global _SILICONFLOW_FAIL_UNTIL
     cleaned = [str(t or "").strip() or " " for t in texts]
     if not cleaned:
@@ -329,13 +321,11 @@ async def aembed_texts(texts: Sequence[str]) -> list[list[float]]:
 
 
 async def aembed_query(query: str) -> list[float]:
-    """异步对单条查询文本生成稠密向量嵌入。"""
     vecs = await aembed_texts([query])
     return vecs[0] if vecs else [0.0] * EMBED_DIMS
 
 
 def vector_literal(vec: Sequence[float]) -> str:
-    """将浮点向量序列化为 PostgreSQL pgvector 扩展要求的字面量字符串格式。"""
     return "[" + ",".join(f"{float(v):.6f}" for v in vec) + "]"
 
 
@@ -345,7 +335,6 @@ def rrf_fuse(
     weights: Sequence[float] | None = None,
     k: int = 60,
 ) -> dict[str, float]:
-    """跨多路排序 ID 列表执行倒数排名融合(Reciprocal Rank Fusion，RRF)。"""
     lists = list(ranked_lists)
     if weights is None:
         w_list = [1.0] * len(lists)

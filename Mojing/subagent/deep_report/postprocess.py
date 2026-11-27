@@ -203,7 +203,6 @@ class _RemoveSoulNoteTool(_TrackedDocumentTool):
 
 
 class DeepReportPostprocessHook(PostrunHook):
-    """深度报告子智能体对话回合结束后的异步档案文档维护处理器。"""
 
     def __init__(self, llm: LLMProvider, document_repo: DocumentRepository) -> None:
         self._llm = llm

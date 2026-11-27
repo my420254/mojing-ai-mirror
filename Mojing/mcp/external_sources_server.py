@@ -1,14 +1,3 @@
-"""对外暴露实时天气查询与 SkinVault 成分药理检索工具的 FastMCP 服务端。
-
-遵循 MCP 工具开发规范：
-- 服务端与工具名均采用小写蛇形命名并带服务前缀(''mojing_external_sources_mcp''、
-  ''mojing_weather_query''、''mojing_skinvault_search'')
-- 严格的 Pydantic v2 入参校验模型(''str_strip_whitespace=True''、''extra="forbid"'')
-- 准确声明 MCP ''ToolAnnotations''(''readOnlyHint''、''destructiveHint''、''idempotentHint''、''openWorldHint'')
-- 支持无状态 Streamable HTTP ASGI 应用部署及命令行 ''--transport streamable-http|stdio''
-- 严格 Fail-Closed 返回结构化 JSON 错误，绝不伪造天气或成分药理事实
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -28,7 +17,6 @@ from Mojing.services.weather import VolcengineWeatherSearchService
 
 
 class WeatherQueryInput(BaseModel):
-    """查询实时外部天气卡片的工具输入模型。"""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -49,7 +37,6 @@ class WeatherQueryInput(BaseModel):
 
 
 class SkinVaultSearchInput(BaseModel):
-    """在 SkinVault 中执行成分药理、配伍禁忌与孕期安全红线混合检索的输入模型。"""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -81,7 +68,6 @@ class SkinVaultSearchInput(BaseModel):
 
 
 class ProductIngredientLookupInput(BaseModel):
-    """只读查询已确认单品成分专论档案的输入模型。"""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -117,7 +103,6 @@ def create_external_sources_server(
     weather_service: Any | None = None,
     skinvault_db: Any | None = None,
 ) -> FastMCP:
-    """创建并装配暴露 Mojing 外部数据源与成分检索工具的 FastMCP 服务端实例。"""
     mcp = FastMCP(
         name="mojing_external_sources_mcp",
         instructions=(
@@ -143,7 +128,6 @@ def create_external_sources_server(
         focus: Literal["general", "outing", "skincare"] = "general",
         time_scope: Literal["today", "tomorrow", "next_days"] = "today",
     ) -> str:
-        """查询国内指定城市或区县的实时天气，并返回对应的护肤防晒与保湿环境建议。"""
         if weather_service is None:
             return _fail_json(
                 "weather_service_unconfigured",
@@ -193,7 +177,6 @@ def create_external_sources_server(
         top_k: int = 3,
         response_format: Literal["detailed", "concise"] = "detailed",
     ) -> str:
-        """在 SkinVault 知识库中混合检索成分药理功效、叠加配伍风险与孕哺期安全红线。"""
         if retriever is None:
             return _fail_json(
                 "skinvault_db_unconfigured",
@@ -244,7 +227,6 @@ def create_external_sources_server(
         product_name: str,
         top_k: int = 3,
     ) -> str:
-        """在 SkinVault 中只读检索已确认护肤品的成分全表与安全专论(绝不写入或修改护肤柜)。"""
         try:
             parsed = ProductIngredientLookupInput(
                 brand=brand, product_name=product_name, top_k=top_k
@@ -295,7 +277,6 @@ def create_external_sources_http_app(
     skinvault_db: Any | None = None,
     path: str = "/mcp",
 ) -> Any:
-    """创建可独立部署的无状态 Streamable HTTP ASGI 应用实例。"""
     server = create_external_sources_server(
         weather_service=weather_service,
         skinvault_db=skinvault_db,

@@ -1,9 +1,3 @@
-"""将既有工具调用语义转换为 Go Backend 标准化业务事件的兼容适配层。
-
-视觉展示样式字段刻意不跨过该传输边界；基于内容与上下文生成的确定性事件 ID
-允许 SSE 实时通道与后台补推通道安全重放同一业务事件而实现消费幂等。
-"""
-
 from __future__ import annotations
 
 import hashlib

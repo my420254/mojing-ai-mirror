@@ -1,5 +1,3 @@
-"""Mojing 主从 Agent 与工具注册表(ToolRegistry)依赖装配模块。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

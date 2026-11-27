@@ -1,5 +1,3 @@
-"""向主 Agent 暴露 SkinVault 成分药理与临床护肤知识库 RAG 检索能力的工具封装。"""
-
 from __future__ import annotations
 
 import json
@@ -37,7 +35,6 @@ class SearchSkincareKnowledgeArgs(BaseModel):
 
 
 class SearchSkincareKnowledgeTool(Tool):
-    """面向 ''agent.skinvault_rag_chunks'' 成分药理库的只读混合检索工具。"""
 
     name = "search_skincare_knowledge"
     description = (

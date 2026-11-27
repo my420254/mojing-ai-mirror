@@ -1,5 +1,3 @@
-"""Agent 与 Go Backend 间主动消息投递的请求与响应数据结构契约。"""
-
 from __future__ import annotations
 
 from typing import Any

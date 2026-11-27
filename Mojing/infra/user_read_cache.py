@@ -1,10 +1,3 @@
-"""用户高频只读数据 Redis Cache-Aside 旁路缓存模块。
-
-面向 USER.md 用户档案、护肤柜产品列表与产品防幻觉摘要三类低频写高频读数据，
-统一遵循先写 PostgreSQL 再精准删除缓存键的旁路缓存模式，并内置随机抖动 TTL、
-空值短缓存防穿透与 Redis 故障自动回源降级机制。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +11,6 @@ from loguru import logger
 _T = TypeVar("_T")
 
 class _AsyncSingleFlightGroup:
-    """同进程异步防击穿合并锁：同一键并发回源仅执行一次 loader，并隔离单个调用方取消。"""
 
     def __init__(self) -> None:
         self._inflight: dict[str, asyncio.Task[Any]] = {}
@@ -50,41 +42,14 @@ _CABINET_SCOPES = ("all", "in_cabinet", "researched_not_recorded")
 
 
 def document_cache_key(tenant_key: str, doc_name: str) -> str:
-    """生成用户文档的 Redis 缓存键。
-
-    入参说明:
-        tenant_key: 租户唯一标识。
-        doc_name: 文档名称，例如 USER.md。
-
-    返回值:
-        按租户与文档名严格隔离的 Redis 键名。
-    """
     return f"mojing:cache:doc:v1:{str(tenant_key or '').strip()}:{str(doc_name or '').strip()}"
 
 
 def cabinet_scope_cache_key(user_id: str, scope: str) -> str:
-    """生成用户护肤柜按范围过滤列表的 Redis 缓存键。
-
-    入参说明:
-        user_id: 用户 UUID。
-        scope: 查询范围标识，取值 all、in_cabinet 或 researched_not_recorded。
-
-    返回值:
-        按用户与范围隔离的 Redis 键名。
-    """
     return f"mojing:cache:cabinet:v1:{str(user_id or '').strip()}:{str(scope or 'in_cabinet').strip()}"
 
 
 def _with_jitter(base_seconds: int, jitter_seconds: int) -> int:
-    """为缓存过期时间叠加随机抖动，避免大批量热点键同时失效引发雪崩。
-
-    入参说明:
-        base_seconds: 基础过期秒数。
-        jitter_seconds: 随机抖动上限秒数。
-
-    返回值:
-        叠加抖动后的正整数过期秒数。
-    """
     if jitter_seconds <= 0:
         return max(1, int(base_seconds))
     return max(1, int(base_seconds) + random.randint(0, int(jitter_seconds)))
@@ -95,16 +60,6 @@ async def get_cached_document(
     tenant_key: str,
     doc_name: str,
 ) -> tuple[bool, str | None]:
-    """从 Redis 读取用户文档缓存，区分命中空值与未命中两种状态。
-
-    入参说明:
-        redis_client: 异步 Redis 客户端，为 None 时直接视作未命中。
-        tenant_key: 租户唯一标识。
-        doc_name: 文档名称。
-
-    返回值:
-        二元组，首元素表示是否命中缓存，次元素为文档正文或 None。
-    """
     clean_tenant = str(tenant_key or "").strip()
     clean_doc = str(doc_name or "").strip()
     if redis_client is None or not clean_tenant or not clean_doc:
@@ -136,14 +91,6 @@ async def set_cached_document(
     doc_name: str,
     content: str | None,
 ) -> None:
-    """将用户文档正文或空值哨兵写入 Redis 旁路缓存。
-
-    入参说明:
-        redis_client: 异步 Redis 客户端。
-        tenant_key: 租户唯一标识。
-        doc_name: 文档名称。
-        content: 文档正文；为 None 时写入短 TTL 空值哨兵防穿透。
-    """
     clean_tenant = str(tenant_key or "").strip()
     clean_doc = str(doc_name or "").strip()
     if redis_client is None or not clean_tenant or not clean_doc:
@@ -166,13 +113,6 @@ async def invalidate_cached_document(
     tenant_key: str,
     doc_name: str,
 ) -> None:
-    """在 PostgreSQL 文档写入成功后精准删除对应的 Redis 缓存键。
-
-    入参说明:
-        redis_client: 异步 Redis 客户端。
-        tenant_key: 租户唯一标识。
-        doc_name: 文档名称。
-    """
     clean_tenant = str(tenant_key or "").strip()
     clean_doc = str(doc_name or "").strip()
     if redis_client is None or not clean_tenant or not clean_doc:
@@ -189,16 +129,6 @@ async def get_cached_cabinet_scope(
     user_id: str,
     scope: str,
 ) -> list[dict[str, Any]] | None:
-    """从 Redis 读取指定用户在某范围下的护肤柜完整产品列表缓存。
-
-    入参说明:
-        redis_client: 异步 Redis 客户端。
-        user_id: 用户 UUID。
-        scope: 查询范围标识。
-
-    返回值:
-        命中时返回产品字典列表，未命中或异常降级时返回 None。
-    """
     clean_uid = str(user_id or "").strip()
     if redis_client is None or not clean_uid:
         return None
@@ -226,14 +156,6 @@ async def set_cached_cabinet_scope(
     scope: str,
     products: list[dict[str, Any]],
 ) -> None:
-    """将指定用户在某范围下的护肤柜列表写入 Redis 旁路缓存。
-
-    入参说明:
-        redis_client: 异步 Redis 客户端。
-        user_id: 用户 UUID。
-        scope: 查询范围标识。
-        products: 标准化后的产品字典列表。
-    """
     clean_uid = str(user_id or "").strip()
     if redis_client is None or not clean_uid:
         return
@@ -250,12 +172,6 @@ async def invalidate_cached_cabinet(
     redis_client: Any | None,
     user_id: str,
 ) -> None:
-    """在护肤柜发生任何写入、确认、替换或删除后，一次性清空该用户的全部护肤柜缓存键。
-
-    入参说明:
-        redis_client: 异步 Redis 客户端。
-        user_id: 用户 UUID。
-    """
     clean_uid = str(user_id or "").strip()
     if redis_client is None or not clean_uid:
         return
@@ -272,7 +188,6 @@ async def get_or_load_document(
     doc_name: str,
     loader: Callable[[], Awaitable[str | None]],
 ) -> str | None:
-    """带同进程 singleflight 合并锁、60s 空值哨兵与 Redis 断连降级的文档读取入口。"""
     clean_tenant = str(tenant_key or "").strip()
     clean_doc = str(doc_name or "").strip()
     if not clean_tenant or not clean_doc:
@@ -301,7 +216,6 @@ async def get_or_load_cabinet_scope(
     scope: str,
     loader: Callable[[], Awaitable[list[dict[str, Any]]]],
 ) -> list[dict[str, Any]]:
-    """带同进程 singleflight 合并锁、随机抖动 TTL 与 Redis 断连降级的护肤柜范围读取入口。"""
     clean_uid = str(user_id or "").strip()
     clean_scope = str(scope or "in_cabinet").strip()
     if not clean_uid:

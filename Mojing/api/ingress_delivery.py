@@ -1,5 +1,3 @@
-"""Mojing 入口请求受理后的 SSE 流式事件投递适配器。"""
-
 from __future__ import annotations
 
 import asyncio

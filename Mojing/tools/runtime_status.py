@@ -32,7 +32,6 @@ class CheckRuntimeStatusArgs(BaseModel):
 
 
 class CheckRuntimeStatusTool(Tool):
-    """查询当前用户近期异步业务任务(测肤/深度报告/肌肤日记)的最新执行进展。"""
 
     name = "check_runtime_status"
     description = (
@@ -600,7 +599,6 @@ def _fmt(value: Any) -> str:
 
 
 def _previous_business_day_label(task: dict[str, Any]) -> str | None:
-    """若任务创建时间落在上一个北京业务日(以 04:00 为日界线)，则返回 ''YYYY-MM-DD'' 日期标记。"""
     raw_ts = task.get("updated_at") or task.get("created_at")
     dt = parse_time(raw_ts)
     if dt is None:

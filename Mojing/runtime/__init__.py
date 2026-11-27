@@ -1,28 +1,3 @@
-"""
-【SimpleClaw 运行时底座核心模块 (Runtime Core Substrate)】
-
-================================================================================
-【一、模块定位与系统全貌】
-'Mojing.runtime' 是整个智能体操作系统的“内核底座(Kernel Substrate)”。
-如果把 'ReActLoop' 比作 CPU 的单次运算指令，把 'Tools' 比作外部 I/O 设备，
-那么 'Runtime' 模块就是负责多进程调度、并发控制、后台异步作业队列、会话排队与系统主动唤醒的操作系统内核。
-
-本模块划分为四大核心支柱体系：
-1. 会话入口与防抖调度流水线 (Session Ingress & Scheduling):
-   - 'SessionIngressQueue' / 'SessionTurnScheduler': 彻底解决用户连续打字(如 1 秒发 3 条消息)
-     导致的会话并发竞争(Race Condition)与打断抢占(Preemption)。
-2. 持久化异步后台任务体系 (Durable Tasks & Asynchronous Workers):
-   - 'TaskEnvelope' / 'TaskQueue' / 'RuntimeTaskStore': 承载长耗时重度任务(如 30 秒的医学图像分析、
-     长文档爬取与知识库切片)。通过 Redis 或内存队列异步投递，让主对话线程毫秒级响应。
-3. 任务完工主动通知与主动激活体系 (Runtime Completion & System Activation):
-   - 'RuntimeCompletionRouter' / 'SystemActivationRequest': 当后台任务处理完毕，智能体如何主动
-     敲门给用户发通知？如何根据会话空闲/忙碌状态智能决定是“弹窗通知”还是“注入下一轮注意力”？
-4. 强类型通信协议项 (Runtime Input & Content Protocol):
-   - 'RuntimeMessageItem' / 'RuntimeFunctionCallItem' / 'RuntimeFunctionOutputItem':
-     抹平各厂商 API 差异的通用数据通信原语。
-================================================================================
-"""
-
 from Mojing.runtime.attention import RuntimeTaskAttentionProvider
 from Mojing.runtime.completion import (
     DefaultRuntimeCompletionRenderer,

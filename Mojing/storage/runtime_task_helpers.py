@@ -1,5 +1,3 @@
-"""PostgreSQL 存储层共用的运行时异步任务协议辅助函数与状态映射工具。"""
-
 from __future__ import annotations
 
 from datetime import datetime

@@ -1,5 +1,3 @@
-"""记忆账本与记忆演进治理记录的 PostgreSQL 持久化仓储。"""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +26,6 @@ _PG_SELECT_COLUMNS = """
 
 
 class MemoryLedgerRepository:
-    """将长期记忆账本变更与巩固轨迹写入 ''agent.agent_memory_ledgers'' 表。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db

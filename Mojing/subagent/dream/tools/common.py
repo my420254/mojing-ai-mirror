@@ -1,5 +1,3 @@
-"""''DreamSubagent'' 各读写工具共享的上下文解析与格式校验辅助函数。"""
-
 from __future__ import annotations
 
 import json

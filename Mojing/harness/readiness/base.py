@@ -1,5 +1,3 @@
-"""各业务能力就绪状态(Readiness)检查的共享契约与通用辅助函数。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field

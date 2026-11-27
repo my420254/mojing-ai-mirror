@@ -1,5 +1,3 @@
-"""Mojing 应用组合根所需的底层基础设施依赖(数据库、Redis、Kafka、LLM 客户端等)装配。"""
-
 from __future__ import annotations
 
 import os

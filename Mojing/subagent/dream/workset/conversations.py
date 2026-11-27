@@ -1,5 +1,3 @@
-"""加载主对话与受治理子智能体历史会话片段以装入单次 Dream 工作集。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable

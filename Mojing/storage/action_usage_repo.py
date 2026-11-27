@@ -1,5 +1,3 @@
-"""面向高成本持久化业务动作的租户级使用频次计数器（Redis 自动过期计数）。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -12,7 +10,6 @@ _ACTION_USAGE_TTL_S = 48 * 3600
 
 
 class ActionUsageRepository:
-    """读写 Redis 中的租户业务动作配额使用计数（已从 PostgreSQL 迁出）。"""
 
     def __init__(self, db: Any = None, *, redis_client: Any | None = None) -> None:
         self._db = db

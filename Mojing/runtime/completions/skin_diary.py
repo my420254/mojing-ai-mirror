@@ -1,5 +1,3 @@
-"""协调外部 ''skin_diary'' 肌肤日记生命周期事件与 Mojing 运行时主动唤醒的流转。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -15,7 +13,6 @@ from Mojing.runtime.task_types import MojingTaskType
 
 
 class SkinDiaryCompletionCoordinator:
-    """将外部肌肤日记服务生命周期事件归并为 ''RuntimeTask'' 终态并触发完成事件通知。"""
 
     def __init__(
         self,

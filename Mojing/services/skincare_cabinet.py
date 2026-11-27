@@ -1,5 +1,3 @@
-"""用户护肤柜仓储适配器：当本地 PostgreSQL 启用时优先直连本地库而不跨调用 SkinVault。"""
-
 from __future__ import annotations
 
 import json
@@ -18,11 +16,10 @@ from Mojing.services._pg_helpers import parse_json_dict, parse_json_list
 
 
 class CabinetQueryError(RuntimeError):
-    """本地护肤柜数据库查询失败异常：调用方绝不能将查询异常误判为空护肤柜。"""
+    pass
 
 
 class SkincareCabinetServiceClient:
-    """基于本地 PostgreSQL 或远程 SkinVault HTTP API 读写用户护肤柜中的在用产品记录。"""
 
     def __init__(
         self,
@@ -40,11 +37,6 @@ class SkincareCabinetServiceClient:
         self._redis = redis_client
 
     def set_redis_client(self, redis_client: Any | None) -> None:
-        """动态绑定异步 Redis 客户端，启用护肤柜高频读缓存与写后失效。
-
-    入参说明:
-        redis_client: 异步 Redis 客户端实例，传 None 时回退直连后端存储。
-        """
         self._redis = redis_client
 
     @property
@@ -239,7 +231,6 @@ class SkincareCabinetServiceClient:
         core_ingredients: list[str] | None = None,
         risk_ingredients: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
-        """在同一事务内将护肤柜中的既有产品原子替换为新确认的标准单品。"""
         clean_user_id = _required_text(user_id, "user_id")
         clean_old_id = str(old_product_id).strip()
         clean_brand = str(brand or "").strip()
@@ -269,7 +260,6 @@ class SkincareCabinetServiceClient:
     async def delete_product(
         self, *, user_id: str, product_id: int | str
     ) -> bool:
-        """在获得用户二次确认后，对护肤柜中的指定单品执行软删除标记。"""
         clean_user_id = _required_text(user_id, "user_id")
         clean_product_id = str(product_id).strip()
         if not clean_product_id:
@@ -349,27 +339,11 @@ class SkincareCabinetServiceClient:
         return items[:safe_limit]
 
     def _acquire_readonly(self, user_id: str) -> Any:
-        """获取带有引擎级只读事务与租户上下文隔离的数据库连接。
-
-    入参说明:
-        user_id: 当前受信租户 UUID。
-
-    返回值:
-        只读异步连接上下文管理器。
-        """
         if hasattr(self._db, "acquire_readonly"):
             return self._db.acquire_readonly(tenant_key=user_id)
         return self._db.acquire()
 
     def _acquire_for_tenant(self, user_id: str) -> Any:
-        """获取带有租户事务局部隔离参数的读写数据库连接。
-
-    入参说明:
-        user_id: 当前受信租户 UUID。
-
-    返回值:
-        绑定 app.current_tenant 的读写异步连接上下文管理器。
-        """
         if hasattr(self._db, "acquire_for_tenant"):
             return self._db.acquire_for_tenant(user_id, readonly=False)
         return self._db.acquire()

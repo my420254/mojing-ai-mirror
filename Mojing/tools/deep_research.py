@@ -1,19 +1,3 @@
-"""深度分析工具 — 通过 Kafka 向深度报告服务发起异步生成请求。
-
-DeepResearchTool 是耦合工具(needs_followup=True)：
-LLM 调用后等待工具返回，Agent 可在第 2 轮向用户确认「报告生成中」。
-
-执行流程：
-  1. prepare_task() 构造 durable task
-  2. ToolExecutionRuntime 统一 submit_task()
-  3. 立即返回 {"ok": true, "action": "submitted", "runtime_task_status": "queued"}
-  4. Worker 消费 deep_research stream → 发布 deep_research.requested → 等外部状态回推
-
-去重双层：
-  1. 同 turn 内：_submitted_this_turn 内存标志，避免一次 LLM 调用里多次提交。
-  2. 跨 turn 运行中任务：time_window_dedupe，只在 RuntimeTask 仍为 active 时短路。
-"""
-
 from __future__ import annotations
 
 import json
@@ -54,7 +38,6 @@ EmptyArgs = DeepResearchArgs
 
 
 class DeepResearchTool(Tool):
-    """针对用户当前核心皮肤诉求触发生成一份详细的深度护肤分析报告。"""
 
     name = "deep_research"
     description = (
@@ -303,7 +286,6 @@ class DeepResearchTool(Tool):
         session_key: str,
         origin_session_key: str,
     ) -> str:
-        """将主 Agent 的规范会话 ID 透传绑定到外部深度报告生成请求。"""
         origin = str(origin_session_key or "").strip()
         if origin:
             if origin.startswith("main:"):

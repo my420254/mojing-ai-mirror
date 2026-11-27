@@ -1,5 +1,3 @@
-"""基于 Docling 与 LlamaIndex 父子分块(Parent-Child Chunking)的复杂文档解析入库模块。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +13,6 @@ from loguru import logger
 
 @dataclass(frozen=True)
 class ParsedDocument:
-    """Docling 文档转换后的结构化输出载体(正文 Markdown 与提取的表格列表)。"""
 
     doc_id: str
     doc_name: str
@@ -30,7 +27,6 @@ class ParsedDocument:
 
 @dataclass(frozen=True)
 class ParentChildChunk:
-    """子索引分块单元(Child Chunk)，关联至完整的父章节(Parent Section)或完整 Markdown 表格。"""
 
     chunk_id: str
     doc_id: str
@@ -54,7 +50,6 @@ def _has_markdown_table(text: str) -> bool:
 
 
 def compute_file_sha256(file_path: str | Path) -> str:
-    """按有界内存分块流式计算文件的 SHA-256 十六进制摘要，用于去重与完整性校验。"""
     path = Path(file_path).expanduser().resolve()
     h = hashlib.sha256()
     with path.open("rb") as fh:
@@ -64,7 +59,6 @@ def compute_file_sha256(file_path: str | Path) -> str:
 
 
 def _parse_docx_with_python_docx(path: Path) -> tuple[str, int]:
-    """当 Docling 解析 DOCX 失败时，降级使用 python-docx 提取段落文本与 Markdown 表格。"""
     from docx import Document as DocxDocument
 
     doc = DocxDocument(str(path))
@@ -102,7 +96,6 @@ def _parse_docx_with_python_docx(path: Path) -> tuple[str, int]:
 
 
 def _parse_image_with_vlm_or_ocr(path: Path) -> str:
-    """校验上传图片清晰度，并通过 Docling OCR 或火山引擎视觉大模型(VLM)提取测肤报告文本与表格。"""
     import base64
     import os
     import httpx
@@ -183,7 +176,6 @@ _CONVERTERS: dict[bool, Any] = {}
 
 
 def _get_docling_converter(enable_ocr: bool):
-    """按 OCR 模式缓存重量级的 Docling DocumentConverter 实例，避免重复加载模型权重。"""
     if enable_ocr not in _CONVERTERS:
         from docling.datamodel.base_models import InputFormat
         from docling.datamodel.pipeline_options import PdfPipelineOptions
@@ -204,7 +196,6 @@ def parse_document_sync(
     doc_id: str | None = None,
     enable_ocr_fallback: bool = True,
 ) -> ParsedDocument:
-    """使用 IBM Docling 解析 PDF/DOCX/Markdown，支持原生电子档快路径解析与 OCR 降级兜底。"""
     path = Path(file_path).expanduser().resolve()
     if not path.exists():
         raise FileNotFoundError(f"Document not found: {path}")
@@ -311,7 +302,6 @@ async def aparse_document(
     doc_id: str | None = None,
     enable_ocr_fallback: bool = True,
 ) -> ParsedDocument:
-    """异步包装器：将 CPU 密集型的 Docling 解析卸载到工作线程池执行，避免阻塞事件循环。"""
     return await asyncio.to_thread(
         parse_document_sync,
         file_path,
@@ -321,7 +311,6 @@ async def aparse_document(
 
 
 def _extract_markdown_table_header(parent_text: str) -> str:
-    """若 ''parent_text'' 包含 Markdown 表格，则提取其表头与分隔行('| col | ...\\n| --- | ...')。"""
     lines = [ln.rstrip() for ln in str(parent_text or "").splitlines()]
     for idx in range(len(lines) - 1):
         hdr = lines[idx].strip()
@@ -358,7 +347,6 @@ def chunk_document_parent_child(
     child_chunk_overlap: int = 48,
     doc_type: str = "medical_report",
 ) -> list[ParentChildChunk]:
-    """基于 LlamaIndex ''MarkdownNodeParser'' 与 ''SentenceSplitter'' 执行父子层级分块切分。"""
     from llama_index.core import Document
     from llama_index.core.node_parser import MarkdownNodeParser, SentenceSplitter
 

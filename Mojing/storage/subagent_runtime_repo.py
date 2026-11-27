@@ -1,5 +1,3 @@
-"""受治理子智能体(Subagent)执行生命周期与产物档案的 PostgreSQL 持久化仓储。"""
-
 from __future__ import annotations
 
 import json
@@ -18,7 +16,6 @@ from Mojing.subagent.runtime import (
 
 
 class SubagentRuntimeRepository:
-    """持久化维护子智能体运行记录、状态迁移及生成产物关联信息。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db

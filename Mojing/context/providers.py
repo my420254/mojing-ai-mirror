@@ -1,9 +1,3 @@
-"""面向 SimpleClaw 上下文与注意力机制的 Mojing 业务信息提供者(Context / Attention Providers)。
-
-SimpleClaw 框架层持有提供者协议与渲染排序规则，本模块负责 Mojing 专属的
-PostgreSQL 租户档案读取、实时状态计算与提示词文案拼装。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -45,7 +39,6 @@ DocumentFormatter = Callable[[str], str]
 
 @dataclass(frozen=True, slots=True)
 class DocumentContextSpec:
-    """定义单个租户持久化文档渲染注入动态上下文时的规范与标题元信息。"""
 
     doc_name: str
     formatter: DocumentFormatter
@@ -92,7 +85,6 @@ def filter_expired_user_memory(
     now: datetime | None = None,
     has_realtime_location: bool = False,
 ) -> str:
-    """过滤已过期的易变临时事实(''expires_at=...'')与任何历史城市/经纬度记录（零位置记忆污染）。"""
     del has_realtime_location
     if not user_md:
         return ""
@@ -116,7 +108,6 @@ def filter_expired_user_memory(
 
 @dataclass(slots=True)
 class DocumentContextProvider:
-    """读取租户动态持久化文档(如 USER.md、MEMORY.md)，过滤过期项后注入动态上下文尾区。"""
 
     document_repo: DocumentRepository
     specs: list[DocumentContextSpec]
@@ -158,7 +149,6 @@ class DocumentContextProvider:
 
 @dataclass(slots=True)
 class CurrentTimeContextProvider:
-    """向动态上下文注入当前北京时间(Asia/Shanghai)，供日程提醒与定时任务计算时效。"""
 
     source: str = "current_time"
 
@@ -172,7 +162,6 @@ class CurrentTimeContextProvider:
 
 @dataclass(slots=True)
 class AuthorizedLocationContextProvider:
-    """将入口网关解析且经用户授权的行政区划或 GPS 定位信息安全渲染进 WARM 动态上下文。"""
 
     source: str = "authorized_user_location"
     redis_client: Any = None
@@ -182,7 +171,6 @@ class AuthorizedLocationContextProvider:
         self,
         ctx: ContextBuildContext,
     ) -> list[ContextSection]:
-        """异步调用接口: 解析并渲染用户本轮授权位置到 WARM 上下文（天气查询统一走 query_weather 工具接口）。"""
         location = ctx.metadata.get("authorized_location")
         if not isinstance(location, dict):
             return []
@@ -253,7 +241,6 @@ class AuthorizedLocationContextProvider:
 
 @dataclass(slots=True)
 class SkincareCabinetContextProvider:
-    """向 WARM 动态上下文注入用户当前在用护肤柜紧凑产品清单（带防注入标注）。"""
 
     skincare_cabinet_repo: SkincareCabinetServiceClient | None
     source: str = "skincare_cabinet_warm"
@@ -263,7 +250,6 @@ class SkincareCabinetContextProvider:
         self,
         ctx: ContextBuildContext,
     ) -> list[ContextSection]:
-        """读取活跃护肤柜产品摘要（Cache-Aside）并附带非系统指令防注入标签。"""
         tenant_key = str(ctx.tenant_key or "").strip()
         if not tenant_key or self.skincare_cabinet_repo is None:
             return []
@@ -403,7 +389,6 @@ _WEATHER_MAJOR_CITIES: tuple[str, ...] = (
 
 
 def extract_weather_city_from_query(query: Any) -> str:
-    """从用户提问中无损提取显式点名的城市名，避开“超市/都市/省心”等伪地名后缀。"""
     raw = str(query or "").strip()
     if not raw:
         return ""
@@ -423,7 +408,6 @@ def _is_weather_intent_query(query: Any) -> bool:
 
 @dataclass(slots=True)
 class WeatherContextProvider:
-    """从 Redis 热缓存（及天气意图单跳预取）注入目标城市的今明天气摘要，消除天气 2 跳延迟。"""
 
     redis_client: Any = None
     weather_service: Any = None
@@ -587,7 +571,6 @@ class WeatherContextProvider:
 
 @dataclass(slots=True)
 class SelfieAgeAttentionProvider:
-    """基于真实测肤就绪态注入单轮测肤状态提示，消除“未测先撞门禁”与“刚传图误报就绪”。"""
 
     image_repo: ImageRepository
     stale_after_hours: int = 8
@@ -656,7 +639,6 @@ class SelfieAgeAttentionProvider:
 
 @dataclass(slots=True)
 class ImageUploadAttentionProvider:
-    """当本轮用户新上传了图片时，在单轮注意力区提示模型结合视觉上下文处理。"""
 
     source: str = "image_upload_state"
     priority: int = 10
@@ -693,7 +675,6 @@ class ImageUploadAttentionProvider:
 
 @dataclass(slots=True)
 class LongTextUploadAttentionProvider:
-    """当用户在聊天框直接粘贴超长文本时，注入单轮提示：本轮完整回答，并温和建议通过个人文档上传建档。"""
 
     char_threshold: int = LONG_TEXT_UPLOAD_HINT_CHARS
     token_threshold: int = LONG_TEXT_UPLOAD_HINT_TOKENS
@@ -749,7 +730,6 @@ async def _retire_stale_completion_event(
 
 @dataclass(slots=True)
 class SkinDiaryCompletionAttentionProvider:
-    """当最近一次肌肤日记生成任务达到终态时，向主 Agent 注入一次性结果通知。"""
 
     runtime_task_repo: RuntimeTaskRepository
     emission_state: dict[str, Any]
@@ -906,7 +886,6 @@ class SkinDiaryCompletionAttentionProvider:
 
 @dataclass(slots=True)
 class ImageAnalysisCompletionAttentionProvider:
-    """当最近一次测肤图像分析任务成功完成时，向主 Agent 注入一次性完成事实通知。"""
 
     runtime_task_repo: RuntimeTaskRepository
     emission_state: dict[str, Any]
@@ -1055,7 +1034,6 @@ class ImageAnalysisCompletionAttentionProvider:
 
 @dataclass(slots=True)
 class ImageAnalysisFailureAttentionProvider:
-    """当最近一次测肤图像分析任务最终失败时，向主 Agent 注入一次性失败原因通知。"""
 
     runtime_task_repo: RuntimeTaskRepository
     emission_state: dict[str, Any]
@@ -1205,7 +1183,6 @@ class ImageAnalysisFailureAttentionProvider:
 
 @dataclass(slots=True)
 class DeepReportOutcomeAttentionProvider:
-    """当最近一次深度护肤报告生成任务达到终态时，向主 Agent 注入一次性结果通知。"""
 
     runtime_task_repo: RuntimeTaskRepository
     emission_state: dict[str, Any]
@@ -1473,11 +1450,6 @@ _DEEP_REPORT_BLOCKED_STATUSES = {"blocked", "deduped"}
 
 @dataclass(slots=True)
 class DeepReportGateAttentionProvider:
-    """针对近期深度报告前置门禁拦截记录注入实时校正事实。
-
-    历史对话中可能留存着旧的 blocked/deduped 拦截结果；本提供者实时读取最近一次
-    门禁拦截记录与最新就绪快照，使主 Agent 能基于客观事实修正过时认知，避免依赖脆弱正则。
-    """
 
     tool_invocation_repo: Any
     readiness: DeepReportReadiness
@@ -1597,7 +1569,6 @@ def _parse_invocation_payload(value: Any) -> dict[str, Any]:
 
 
 def main_agent_document_specs() -> list[DocumentContextSpec]:
-    """为主 Agent 构建需持久化加载并渲染的租户文档规格列表。"""
 
     return [
         DocumentContextSpec("USER.md", _plain_document),

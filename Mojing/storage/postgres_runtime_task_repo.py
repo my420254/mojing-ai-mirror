@@ -1,5 +1,3 @@
-"""Agent PostgreSQL 迁移架构下的 ''RuntimeTask'' 持久化仓储。"""
-
 from __future__ import annotations
 
 import json
@@ -60,7 +58,6 @@ _PG_SELECT_COLUMNS = """
 
 
 class PostgresRuntimeTaskRepository:
-    """''agent.agent_runtime_tasks'' 运行时异步任务表的读写适配器。"""
 
     def __init__(self, db: PostgresDatabase) -> None:
         self._db = db
@@ -387,11 +384,6 @@ class PostgresRuntimeTaskRepository:
             "cabinet_product_research",
         ),
     ) -> dict[str, Any] | None:
-        """借助条件行级锁原子认领一条事务发件箱(Outbox)任务。
-
-        基于 PostgreSQL ''FOR UPDATE SKIP LOCKED'' 彻底消除多 Pod Worker 间的并发争抢竞态，
-        确保同一任务在任意时刻有且仅有 1 个实例认领并原子切换至 ''sending'' 状态。
-        """
         target_types = list(task_types)
         candidate_ids = (
             list(candidate_task_ids) if candidate_task_ids is not None else None
@@ -468,7 +460,6 @@ class PostgresRuntimeTaskRepository:
         *,
         error: str = "",
     ) -> RuntimeTaskRecord | None:
-        """将发送/派发失败的任务安全回退至 ''queued'' 状态以便退避重试。"""
         task_id = resolve_task_id(task)
         async with self._db.acquire() as conn:
             update_status = await conn.execute(
@@ -586,7 +577,6 @@ class PostgresRuntimeTaskRepository:
         tenant_key: str | None = None,
         error_message: str = "EXTERNAL_TIMEOUT: 任务执行超时或外部服务无响应",
     ) -> int:
-        """扫描并收割长时间未更新的僵尸任务(默认 wait_external / running)，置为 failed 并记录审计流水。"""
         if max_age_s <= 0:
             return 0
         cutoff = datetime.now(UTC) - timedelta(seconds=max(max_age_s, 1))
@@ -635,7 +625,6 @@ class PostgresRuntimeTaskRepository:
         return record_from_item(row) if row else None
 
     async def get_retry_envelope(self, task_id: str) -> TaskEnvelope | None:
-        """用户重试触发时保留原任务的路由键与串行化互斥作用域。"""
         row = await self._fetch_task(str(task_id))
         if not row:
             return None
@@ -659,7 +648,6 @@ class PostgresRuntimeTaskRepository:
         running_stale_s: float = 300.0,
         limit: int = 200,
     ) -> list[TaskEnvelope]:
-        """扫描并认领挂起或因进程中断卡住的 Agent 内部轻量任务，实现零 Redis Streams 下的 PG 崩溃自愈。"""
         excluded = [str(t) for t in excluded_task_types if str(t)]
         q_age = max(0.0, float(queued_min_age_s or 0.0))
         r_age = max(5.0, float(running_stale_s or 300.0))

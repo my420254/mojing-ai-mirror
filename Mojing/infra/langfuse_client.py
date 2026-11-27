@@ -1,22 +1,3 @@
-"""Mojing Agent Langfuse 可观测性与全链路分布式 Trace 追踪系统。
-
-功能定位：
-1. 生产级 LLM 可观测性与评测闭环：接入 Langfuse v4/v5 OpenTelemetry Ingestion；
-2. 隔离与零污染：
-   - 当处于 pytest 单测环境(PYTEST_CURRENT_TEST 且未显式开启 MOJING_LANGFUSE_FORCE_ENABLE=1)
-     或显式关闭(MOJING_LANGFUSE_DISABLED=1)时自动降级为 No-op，避免单测数据污染线上看板；
-   - 使用独立 OpenTelemetry TracerProvider 与上下文 ID 生成器，既保证 Root Span 无悬空父级
-     (parentObservationId=null)，又与网关 'X-Trace-Id' 保持一致，同时不劫持外部 OTel Span；
-3. 完整子阶段追踪树与精确耗时：
-   - Trace Root ('dialogue_turn') -> 'intent_router' -> 'retriever:*' -> 'tool:*' -> 'llm' ('completion_start_time' TTFT)；
-   - 使用 'propagate_attributes' 向所有子 Span 传播 'user.id' / 'session.id' / 'langfuse.trace.name' / 'tags'，
-     确保 Langfuse 'Sessions' 与 'Users' 聚合统计(Token / 花费 / 时长)准确非零；
-4. 火山方舟 Doubao 计费核算与在线质量评分(Scores)：
-   - 对 cached_tokens 去重拆分未命中输入与前缀缓存命中，并计算精确 'cost_details'；
-   - 回合结束自动上报 'ttft_ms'、'ttft_sla_pass'、'prefix_cache_hit_rate'、'factuality_guardrail_pass'、
-     'tool_success_rate'、'user_no_correction' 等标准化在线护栏评分。
-"""
-
 from __future__ import annotations
 
 import json
@@ -65,7 +46,6 @@ _DEFAULT_MODEL_PRICING_USD_PER_1M: dict[str, dict[str, float]] = {
 
 
 class _ContextTraceIdGenerator(RandomIdGenerator):  # type: ignore[misc]
-    """优先使用当前协程绑定的 Mojing Turn TraceId，确保前后端与 Langfuse Trace ID 一致。"""
 
     def generate_trace_id(self) -> int:
         override = _TRACE_ID_OVERRIDE.get()
@@ -145,12 +125,6 @@ def _lookup_model_pricing(model: str) -> dict[str, float] | None:
 def compute_generation_cost_and_usage(
     model: str, usage: Mapping[str, Any] | None
 ) -> tuple[dict[str, int] | None, dict[str, float] | None]:
-    """将火山方舟 Token 计数归一化为无重复计数的 Langfuse usage_details，并计算 USD cost_details。
-
-    火山方舟 'usage.input_tokens' 已包含 'cached_tokens'；若直接把 'input_tokens' 赋给
-    Langfuse 的 'input' 并同时传 'cache_read_input_tokens'，会导致总额重复翻倍。
-    此处拆分为 'input = max(0, total_input - cached)' 与 'cache_read_input_tokens = cached'。
-    """
     if not usage:
         return None, None
 
@@ -224,14 +198,6 @@ class _NoopTrace(_NoopSpan):
 def _build_langfuse_proxy_kwargs(
     *, host: str, public_key: str, secret_key: str
 ) -> dict[str, Any]:
-    """根据 MOJING_LANGFUSE_PROXY 构造独立于国内业务流量的 Langfuse HTTP/OTLP 代理配置。
-
-    支持：
-    - 未设置：遵循默认环境行为；
-    - 'direct' / 'none' / '0'：显式关闭代理直连（trust_env=False）；
-    - 'http://...' / 'https://...' / 'socks5://...'：仅 Langfuse REST 与 OTLP 上报走该代理，
-      不影响火山方舟 LLM、Go 网关、天气与 MQTT 的国内直连。
-    """
     raw = os.getenv("MOJING_LANGFUSE_PROXY", "").strip()
     if not raw:
         return {}
@@ -273,7 +239,6 @@ def _build_langfuse_proxy_kwargs(
 
 
 class MojingTelemetry:
-    """Langfuse 遥测门面(Facade)，支持配置自适应、属性传播与全链路评分埋点。"""
 
     _instance: MojingTelemetry | None = None
     _client: Any = None
@@ -364,7 +329,6 @@ class MojingTelemetry:
         fallback_version: int = 1,
         cache_ttl_seconds: int = 300,
     ) -> int:
-        """动态解析 Langfuse Prompt 当前激活标签对应的版本号(带线程安全 TTL 缓存与失败回退)。"""
         if not self._enabled or self._client is None:
             return int(fallback_version)
 
@@ -486,7 +450,6 @@ class MojingTelemetry:
         tags: list[str] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> Any:
-        """开始一次对话 Root Trace，并通过 OpenTelemetry 传播上下文绑定用户、会话与标签。"""
         if not self._enabled or self._client is None:
             return _NoopTrace()
 
@@ -559,7 +522,6 @@ class MojingTelemetry:
         level: str | None = None,
         status_message: str | None = None,
     ) -> None:
-        """在 Root Trace 下挂接 router/retriever/tool 子观测并保留真实起止时间戳。"""
         if not self._enabled or isinstance(trace, _NoopSpan):
             return
         from Mojing.infra.pii_redactor import sanitize_observability_value
@@ -607,7 +569,6 @@ class MojingTelemetry:
         end_time_ns: int | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        """记录意图路由分流决策。"""
         meta = dict(metadata or {})
         meta.update({"lane": lane, "decision_duration_ms": duration_ms})
         self.trace_child_span(
@@ -638,7 +599,6 @@ class MojingTelemetry:
         prompt_name: str | None = None,
         prompt_version: int | None = None,
     ) -> None:
-        """记录大模型单次生成(含真实耗时、TTFT、无重复 Token 计数与 Doubao USD 成本)。"""
         if not self._enabled or isinstance(trace, _NoopSpan):
             return
         usage_details, computed_cost = compute_generation_cost_and_usage(model, usage)
@@ -707,7 +667,6 @@ class MojingTelemetry:
         end_time_ns: int | None = None,
         failure: bool = False,
     ) -> None:
-        """记录工具执行完整入参与返回（不截断，仅脱敏身份凭证与密钥）。"""
         from Mojing.infra.pii_redactor import (
             redact_for_observability,
             sanitize_observability_value,
@@ -780,7 +739,6 @@ class MojingTelemetry:
         *,
         scores: Mapping[str, Any],
     ) -> None:
-        """向当前 Trace 上报标准化在线质量/SLA/护栏评分，填充 Langfuse Scores 与 Dashboard。"""
         if not self._enabled or isinstance(trace, _NoopSpan) or not scores:
             return
         trace_id = getattr(trace, "trace_id", None)
@@ -824,7 +782,6 @@ class MojingTelemetry:
         session_id: str | None = None,
         scores: Mapping[str, Any],
     ) -> None:
-        """按 trace_id 异步或跨轮回溯打分(Langfuse API 规定 traceId 与 sessionId 二选一，不能同传)。"""
         if not self._enabled or self._client is None or not scores:
             return
         if not hasattr(self._client, "create_score"):
@@ -879,7 +836,6 @@ class MojingTelemetry:
         error: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        """幂等地完成 Trace 收集并更新最终输出，防止重复 end() 告警。"""
         if not self._enabled or isinstance(trace, _NoopSpan):
             return
         if getattr(trace, "_mojing_ended", False):
@@ -903,7 +859,6 @@ class MojingTelemetry:
             logger.warning("Langfuse finish_trace error: {}", e)
 
     def flush(self) -> None:
-        """刷新后台上报队列。"""
         if self._enabled and self._client is not None:
             try:
                 self._client.flush()

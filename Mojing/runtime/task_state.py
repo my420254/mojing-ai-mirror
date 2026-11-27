@@ -1,10 +1,3 @@
-"""RuntimeTask 状态存储协议与默认内存实现。
-
-框架层只定义状态事实协议，不规定业务表。生产业务可以用 Postgres、
-Redis、日志系统等实现 RuntimeTaskStore；默认内存实现仅用于
-本地开发和 smoke test，进程退出即丢失。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -24,7 +17,6 @@ TERMINAL_RUNTIME_TASK_STATUSES: set[str] = {"succeeded", "failed", "cancelled"}
 
 
 class RuntimeTaskStore(Protocol):
-    """运行时异步任务状态事实(''RuntimeTask'')的存储边界抽象协议。"""
 
     async def record_queued(
         self,
@@ -139,7 +131,6 @@ class RuntimeTaskStore(Protocol):
 
 
 class InMemoryRuntimeTaskStore:
-    """供本地开发与单元测试使用的进程内内存版 ''RuntimeTask'' 存储实现。"""
 
     def __init__(self) -> None:
         self._tasks: dict[str, RuntimeTaskRecord] = {}
@@ -403,7 +394,6 @@ class InMemoryRuntimeTaskStore:
             "cabinet_product_research",
         ),
     ) -> dict[str, Any] | None:
-        """内存版原子认领任务模拟，逻辑与 PostgreSQL FOR UPDATE SKIP LOCKED 严格等价"""
         import time
 
         now_ts = time.time()
@@ -452,7 +442,6 @@ class InMemoryRuntimeTaskStore:
         *,
         error: str = "",
     ) -> RuntimeTaskRecord | None:
-        """内存版将发送失败的任务回滚为 queued 状态"""
         task_id = task.task_id if isinstance(task, TaskEnvelope) else str(task)
         async with self._lock:
             record = self._tasks.get(task_id)

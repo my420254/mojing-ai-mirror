@@ -1,13 +1,3 @@
-"""基于 ''AsyncPostgresSaver'' 检查点持久化的 5 步 LangGraph 深度护肤研究流水线。
-
-核心步骤：
-  1. ''plan''              (20%): 综合审阅 USER.md、最新测肤结果与护肤柜现状 -> 输出 ResearchPlan；
-  2. ''parallel_retrieve'' (40%): 并行召回 SkinVault 知识库、肌肤日记与护肤柜记录(支持单源独立重试)；
-  3. ''reconcile''         (60%): 对照用户过敏史、不耐受记录与医学红线完成配方冲突消解；
-  4. ''synthesize''        (80%): 生成 Pydantic 结构化五栏报告及 Markdown 全文并落盘保存本地产物；
-  5. ''verify''           (100%): 评论家 Critic 质检审核；未通过则退回 ''synthesize'' 修正一次，通过则持久化写入 ''backend.deep_reports''。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -111,7 +101,7 @@ class DeepResearchState(TypedDict, total=False):
 
 
 class SimulatedWorkerCrashError(RuntimeError):
-    """用于断点续跑演练测试的受控异常，专门模拟 Worker 在步骤途中崩溃中断场景。"""
+    pass
 
 
 def _default_llm() -> VolcengineChatModel:
@@ -220,7 +210,6 @@ async def _retrieve_rag_chunks(db: Any | None, query: str) -> list[str]:
 async def _invoke_structured(
     model: Any, schema_cls: type[BaseModel], messages: list[Any]
 ) -> Any:
-    """调用大模型强制输出结构化 JSON 并通过 Pydantic v2 校验(兼容火山引擎 Responses API 响应结构)。"""
     schema_hint = json.dumps(schema_cls.model_json_schema(), ensure_ascii=False)
     augmented = [
         SystemMessage(
@@ -242,7 +231,6 @@ async def _invoke_structured(
 async def _synthesize_report_tabs(
     state: DeepResearchState, *, model: Any
 ) -> dict[str, Any]:
-    """综合检索与冲突校验结论生成 5 Tab 结构化深度护肤报告载荷并保存本地产物文件。"""
     plan = state.get("plan") or {}
     nickname = str(plan.get("nickname") or "小主")
     topic = str(plan.get("topic") or state.get("topic") or "综合肤质与屏障修护")
@@ -371,7 +359,6 @@ async def _synthesize_report_tabs(
 async def _verify_and_persist_report(
     state: DeepResearchState, *, db: Any | None
 ) -> dict[str, Any]:
-    """校验生成的报告分栏完整性，并在数据库连接可用时持久化写入 ''backend.deep_reports'' 表。"""
     task_id = state["task_id"]
     user_id = state["user_id"]
     report_id = str(state.get("report_id") or "")
@@ -478,7 +465,6 @@ def build_deep_research_graph(
     checkpointer: Any | None = None,
     crash_before_step: str | None = None,
 ):
-    """组装并编译带有持久化检查点的 5 步深度护肤研究 LangGraph ''StateGraph''。"""
     model = llm or _default_llm()
 
     async def node_plan(state: DeepResearchState) -> dict[str, Any]:
@@ -658,7 +644,6 @@ def build_deep_research_graph(
 
 
 class _PgTaskRowStepStore:
-    """将无状态步骤函数(Step-Function)的阶段进度快照持久化写入 ''agent.agent_runtime_tasks.output_json''。"""
 
     def __init__(self, db: Any | None) -> None:
         self._db = db
@@ -715,7 +700,6 @@ async def run_deep_research_pipeline(
     task_row_store: Any | None = None,
     crash_before_step: str | None = None,
 ) -> DeepResearchState:
-    """以任务行表持久化为断点凭据，执行或断点恢复 4 步轻量化深度报告步进流水线。"""
     store = task_row_store or _PgTaskRowStepStore(db)
     model = llm or _default_llm()
     loaded = (

@@ -1,5 +1,3 @@
-"""面向 Mojing Backend 的内部多模态(VLM)护肤品包装识别接口。"""
-
 from __future__ import annotations
 
 import json
@@ -27,10 +25,6 @@ class _RiskIngredient(BaseModel):
 
 
 class _CabinetRecognizeResult(BaseModel):
-    """业务上下文与交互状态传递载体，继承自 BaseModel。
-
-    数据规范: 统一跨层通信数据结构，明确字段边界与默认值，便于序列化与全链路排查追踪。
-    """
     is_skincare_product: bool = Field(
         default=False, description="图片中是否为可辨识的护肤品/化妆品包装"
     )
@@ -150,7 +144,6 @@ def _format_barcode_url(barcode: str) -> str:
 
 @router.post("/internal/cabinet/barcode")
 async def lookup_cabinet_barcode(body: _BarcodeLookupRequest) -> JSONResponse:
-    """根据条形码查询 Open Beauty Facts 开源数据库，并将返回元数据结构化为护肤品入柜草稿。"""
     barcode = str(body.barcode or "").strip()
     if not _BARCODE_RE.match(barcode):
         return JSONResponse(

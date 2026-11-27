@@ -1,5 +1,3 @@
-"""对接真实外部 DeepResearch 服务(支持 Kafka MQ 与 HTTP 直连)的深度护肤报告任务执行器。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,7 +45,6 @@ _STAGE_PROGRESS_MAP: dict[str, tuple[str, int]] = {
 def _map_external_progress(
     ext_status: str, ext_stage: str | None, ext_progress: Any
 ) -> tuple[str, int]:
-    """将外部 DeepResearch 服务的执行阶段与子进度映射约束至小程序展示进度区间。"""
     stage_key = str(ext_stage or ext_status or "").strip().lower()
     mapped_stage, default_pct = _STAGE_PROGRESS_MAP.get(stage_key, ("deep_content", 45))
     try:
@@ -108,7 +105,6 @@ async def _update_backend_task(
     failure_message: str | None = None,
     result_summary: str | None = None,
 ) -> None:
-    """Single-Writer 边界收口：Python Executor 严禁直写 backend.backend_tasks / backend.chat_messages，仅维护自身 agent_runtime_tasks 心跳，并通过 Go 后端 /internal/agent/tasks/{task_id}/progress 投影进度与终态产物。"""
     if db is not None and hasattr(db, "acquire") and task_id:
         try:
             async with db.acquire() as conn:
@@ -169,7 +165,6 @@ async def _update_backend_task(
 
 
 def _is_expired_presigned_url(url: str) -> bool:
-    """判断火山引擎对象存储(TOS)预签名 URL 是否已过期或距离过期不足 60 秒。"""
     raw = str(url or "").strip()
     if not raw.startswith("http") or "X-Tos-Date=" not in raw:
         return False
@@ -189,7 +184,6 @@ def _is_expired_presigned_url(url: str) -> bool:
 
 
 async def _is_task_cancelled(db: Any, task_id: str) -> bool:
-    """检查当前深度报告任务是否已被用户或后台接口标记为取消。"""
     if db is None or (not hasattr(db, "acquire_readonly") and not hasattr(db, "acquire")) or not task_id:
         return False
     acq = db.acquire_readonly if hasattr(db, "acquire_readonly") else db.acquire
@@ -235,7 +229,6 @@ async def _refresh_via_backend(
 
 
 async def _resolve_reachable_image_url(db: Any, tenant_key: str, raw_url: str) -> str:
-    """通过 Go Backend 单点签名接口将本地 '/media/assets/{uuid}'、过期签名 URL 或对象键刷新为可达 HTTPS 直链。"""
     url = str(raw_url or "").strip()
     if (
         url.startswith("https://")
@@ -351,7 +344,6 @@ async def _ensure_external_skin_analysis(
     topic: str,
     trace_id: str = "",
 ) -> str:
-    """校验前置 ''image_analysis_task_id'' 在外部 SkinProcessor 是否就绪；必要时先行触发一次测肤分析。"""
     sp_base = (
         str(
             os.getenv("SKIN_PROCESSOR_SERVICE_BASE_URL")
@@ -539,7 +531,6 @@ async def _persist_completed_deep_report(
     detail_data: dict[str, Any],
     fallback_image_url: str,
 ) -> None:
-    """将外部 DeepResearch 返回的已生成深度报告持久化写入 ''backend.deep_reports'' 表。"""
     if db is None or not hasattr(db, "acquire") or not tenant_key:
         return
     ov = (
@@ -644,7 +635,6 @@ def make_deep_research_executor(
     skin_profile_repo: Any | None = None,
     dream_wakeup: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """向外部 Kafka MQ 投递 ''deep_research.requested'' 消息或直连外部 DeepResearch HTTP 接口生成报告。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = task.payload

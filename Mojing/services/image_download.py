@@ -1,10 +1,3 @@
-"""将持久化照片存储地址刷新为可直连下载的临时签名 URL。
-
-历史对话回合中保存的是上传时的原始媒体引用，它可能是 Go Backend 的稳定媒体路径，
-也可能是已过期的对象存储(TOS)预签名链接；多模态视觉模型与异步报告执行器必须统一通过
-Go Backend 单点管钥接口签发有时效限制的直连下载链接（禁止 Agent 持有云对象存储 AK/SK）。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -18,11 +11,10 @@ from Mojing.config import (
 
 
 class ImageDownloadError(RuntimeError):
-    """当存储的旧照片引用无法置换为有效的可下载直链时抛出的显式异常。"""
+    pass
 
 
 def needs_fresh_download_url(image_url: str) -> bool:
-    """判断当前存储的照片引用在提交给大模型前是否需要向后端重新申请直链签名。"""
 
     parsed = urlparse(str(image_url or "").strip())
     if not parsed.scheme or not parsed.netloc:
@@ -41,7 +33,6 @@ async def fresh_download_url(
     object_key: str | None = None,
     user_id: str | None = None,
 ) -> str:
-    """调用 Go Backend 媒体签名接口，为照片引用/资产 ID/对象键签发短时效直连下载 URL。"""
 
     base_url = make_backend_service_base_url()
     token = make_backend_agent_projection_token()

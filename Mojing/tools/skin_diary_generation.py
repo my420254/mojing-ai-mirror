@@ -1,5 +1,3 @@
-"""Agent 侧用于持久化入队外部肌肤日记生成任务的业务工具。"""
-
 from __future__ import annotations
 
 import json
@@ -45,7 +43,6 @@ class GenerateSkinDiaryArgs(BaseModel):
 
 
 class GenerateSkinDiaryTool(Tool):
-    """向外部 SkinDiary 服务提交一条带事务保证的肌肤日记生成 ''RuntimeTask''。"""
 
     name = "generate_skin_diary"
     description = (

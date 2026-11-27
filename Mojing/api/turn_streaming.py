@@ -1,5 +1,3 @@
-"""流式推送门控、硬件端文本微批分片(Chunk Batching)、业务卡片提取与异常归一化模块。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -13,11 +11,6 @@ from Mojing.delivery.cards import normalize_card
 
 
 def _extract_card(result: Any) -> dict[str, Any] | None:
-    """从结构化工具返回结果中提取经过校验的前端卡片对象。
-
-    原始工具返回 JSON 仍保留对大模型的可见性，仅将合法的 ''card'' 字段
-    单独投影为 SSE 卡片事件推送给小程序前端展示。
-    """
     if not isinstance(result, str):
         return None
     try:
@@ -34,7 +27,6 @@ def _extract_card(result: Any) -> dict[str, Any] | None:
 
 
 def format_user_facing_error(raw_error: str) -> str:
-    """将底层 LLM 调用或网络传输异常归一化为对终端用户友好的提示文案。"""
     if any(
         kw in raw_error
         for kw in (
@@ -73,7 +65,6 @@ async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:
 
 
 class _HardwareChunkBatcher:
-    """将硬件端高频增量 token 按时间/字符阈值聚合为 ''hardware_dialogue.chunk'' 事件，降低端侧 TTS/UI 抖动。"""
 
     def __init__(
         self,
@@ -124,7 +115,6 @@ class _HardwareChunkBatcher:
             self.flush(final=False)
 
     def abort(self) -> None:
-        """在硬件语音被打断时安全终止推送流，丢弃未发出的陈旧尾部缓冲。"""
         self._buf = []
         self.flush(final=True, persisted=False)
 

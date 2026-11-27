@@ -1,5 +1,3 @@
-"""外部肌肤日记服务(SkinDiary)客户端与读取适配器。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -11,11 +9,10 @@ from Mojing.services._pg_helpers import parse_json_dict
 
 
 class DiaryQueryError(RuntimeError):
-    """本地肌肤日记查询异常：调用方绝不能将数据库异常误判为“当日日记缺失”。"""
+    pass
 
 
 class SkinDiaryServiceClient:
-    """从 PostgreSQL 或外部 SkinDiary HTTP 接口读取由日记服务归属的内容正文。"""
 
     def __init__(
         self,

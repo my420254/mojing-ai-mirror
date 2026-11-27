@@ -1,5 +1,3 @@
-"""护肤柜(SkinVault 调研/匹配)相关运行时异步任务执行器。"""
-
 from __future__ import annotations
 
 import inspect
@@ -25,7 +23,6 @@ async def _recognize_skinvault_image(
     image_url: str,
     user_id: str,
 ) -> dict[str, Any] | None:
-    """有产品图片时，预签名私有桶链接后调用远端 SkinVault 真实识图接口 POST /api/v2/cabinet/recognize。"""
     base_url = (
         str(
             os.getenv("SKINVAULT_SERVICE_BASE_URL")
@@ -118,7 +115,6 @@ async def _lookup_local_skinvault_rag(
     brand: str,
     product_name: str,
 ) -> dict[str, Any] | None:
-    """纯文本调研且本地无 MQ 时，检索 agent.skinvault_rag_chunks 公共成分库匹配真实成分。"""
     if db is None:
         return None
     query = f"{brand} {product_name}".strip()
@@ -156,7 +152,6 @@ async def _lookup_skinvault_product(
     user_id: str = "",
     db: Any = None,
 ) -> dict[str, Any] | None:
-    """统一产品调研入口：有图走 /api/v2/cabinet/recognize，纯文本走本地 SkinVault RAG 成分库。"""
     if image_url:
         recognized = await _recognize_skinvault_image(
             image_url=image_url, user_id=user_id
@@ -174,7 +169,6 @@ def make_cabinet_product_research_executor(
     skincare_cabinet_service: Any | None = None,
     runtime_task_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """向 Kafka 投递 ''skincare_cabinet.requested'' 消息，或在单机模式执行本地回退处理。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         if mq_submitter is not None:
@@ -348,7 +342,6 @@ def make_cabinet_product_record_executor(
     *,
     cabinet_repo,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """把已调研产品正式加入护肤柜，用于 cold path obligation 自动履约。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = dict(task.payload or {})

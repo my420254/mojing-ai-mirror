@@ -1,5 +1,3 @@
-"""单次 Agent 用户回合的访问日志链路标识：TraceId + UserId。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -115,7 +113,6 @@ def format_turn_interrupted_message(reply: str | None = None) -> str:
 
 
 def normalize_trace_id(trace_id: str | None) -> str:
-    """返回规范化的 32 位十六进制 W3C trace-id；若输入均无效则返回空字符串。"""
     text = str(trace_id or "").strip().lower().replace("-", "")
     if len(text) == 32 and all(c in "0123456789abcdef" for c in text):
         return text
@@ -125,7 +122,6 @@ def normalize_trace_id(trace_id: str | None) -> str:
 
 
 def format_traceparent(trace_id: str | None, *, span_id: str | None = None) -> str:
-    """为发往大模型的出站 HTTP 请求构造 W3C ''00-{trace-id}-{span-id}-01'' 格式的 traceparent 值。"""
     tid = normalize_trace_id(trace_id)
     if not tid:
         return ""
@@ -136,7 +132,6 @@ def format_traceparent(trace_id: str | None, *, span_id: str | None = None) -> s
 
 
 def llm_call_headers() -> dict[str, str]:
-    """构造需附加到本回合大模型出站 HTTP 请求的追踪头；若存在有效 OTel Span 则优先复用之。"""
     link = current()
     trace_id = str(link.trace_id or "").strip() if link is not None else ""
     if not trace_id:
@@ -161,7 +156,6 @@ def llm_call_headers() -> dict[str, str]:
 
 
 def parse_w3c_traceparent(val: str | None) -> str:
-    """从标准 W3C traceparent 请求头(00-{trace_id}-{span_id}-{flags})中提取 32 位 trace_id。"""
     if not val:
         return ""
     parts = str(val).strip().split("-")
@@ -179,7 +173,6 @@ def resolve_trace_id(*, header: str | None = None, body: str | None = None) -> s
 
 
 def resolve_active_trace_id(explicit: str | None = None) -> str:
-    """优先保留显式 trace_id 或当前请求链路的 X-Trace-Id，缺失时才兜底生成新 ID。"""
     clean = str(explicit or "").strip()
     if clean:
         return clean
@@ -192,7 +185,6 @@ def resolve_active_trace_id(explicit: str | None = None) -> str:
 
 
 def mask_identifier(value: str | None) -> str:
-    """对租户/用户/设备 UUID 等敏感标识做短掩码，严禁在日志中输出完整明文 UUID。"""
     text = str(value or "").strip()
     if not text:
         return "-"
@@ -202,7 +194,6 @@ def mask_identifier(value: str | None) -> str:
 
 
 def has_valid_internal_gateway_auth(request) -> bool:
-    """校验网关/业务总管内部共享密钥（constant-time comparison）。"""
     import hmac
 
     from Mojing.config import make_backend_agent_projection_token
@@ -228,12 +219,6 @@ def resolve_user_id(ctx: dict) -> str:
 
 
 def attach_http_request_link(ctx: dict, request) -> None:
-    """从当前 HTTP 请求提取 TraceId、UserId、请求方法与路径，用于全链路访问日志关联。
-
-    method 与 path 严格保留 ''request'' 上的原始到达值，绝不伪造回填为
-    POST /agent/ingress；缺失值渲染为 ''-''。由于 Agent 侧不直接持有客户端真实 IP，
-    IP 字段保持为空并同样渲染为 ''-''。同时兼容 X-Trace-Id 与标准 W3C traceparent 请求头。
-    """
     raw_header = _header(request, "X-Trace-Id")
     if not raw_header:
         raw_header = parse_w3c_traceparent(_header(request, "traceparent"))

@@ -1,9 +1,3 @@
-"""定时计划任务工具：cron_schedule / cron_list / cron_remove。
-
-运行时优先通过 LangGraph / ToolExecutionRuntime 的 'InjectedToolArg'('tenant_key'、'session_key')
-每轮无状态注入租户上下文，避免共享工具实例的可变状态串租户；同时保留 'set_context()' 作为旧调用方回退。
-"""
-
 from __future__ import annotations
 
 import json
@@ -88,7 +82,6 @@ _EXPLICIT_REMINDER_TERMS = ("提醒", "闹钟", "定时", "每天", "每晚", "�
 
 
 class CronScheduleTool(Tool):
-    """统一提醒与定时调度工具：支持一次性定时(once)、固定间隔(interval)与 Cron 表达式模式。"""
 
     name = "cron_schedule"
     description = (
@@ -455,7 +448,6 @@ class ManageReminderArgs(BaseModel):
 
 
 class ManageReminderTool(Tool):
-    """合并后的单一提醒管理工具（create/list/delete），受 Skill 抽屉按需解锁与确认门禁约束。"""
 
     name = "manage_reminder"
     description = (

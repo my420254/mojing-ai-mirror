@@ -1,5 +1,3 @@
-"""向 Go Backend 推送主动 Agent 消息的异步 HTTP 客户端。"""
-
 from __future__ import annotations
 
 from typing import Any

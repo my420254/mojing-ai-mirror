@@ -1,9 +1,3 @@
-"""面向大模型可见的 Mojing 工具标准化结构返回信封构造方法。
-
-此类辅助函数仅客观描述工具“调用提交本身”的状态(如已入队或被去重拦截)，
-刻意不对异步后台业务任务是否已最终完成做出虚假声明。
-"""
-
 from __future__ import annotations
 
 import json
@@ -26,7 +20,6 @@ _DEFAULT_NO_CHANGE_GUIDANCE = (
 
 
 def json_tool_result(payload: dict[str, Any], *, ok: bool | None = None) -> ToolResult:
-    """剔除 ''None'' 空值字段后返回紧凑规整的 JSON ''ToolResult'' 载荷。"""
     clean = {key: value for key, value in payload.items() if value is not None}
     if "card" in clean and clean["card"] is not None:
         clean["card"] = normalize_card(clean["card"], required=True)
@@ -48,7 +41,6 @@ def tool_submitted(
     runtime_task_status: str = "queued",
     **extra: Any,
 ) -> ToolResult:
-    """持久化工具已通过门禁检验并成功提交了一条后台 ''RuntimeTask'' 时的返回载荷。"""
     payload: dict[str, Any] = {
         "ok": True,
         "action": "submitted",
@@ -76,7 +68,6 @@ def tool_deduped(
     model_guidance: str | None = None,
     **extra: Any,
 ) -> ToolResult:
-    """当工具调用被前置防重门禁刻意短路拦截为重复请求时返回的说明载荷。"""
     payload: dict[str, Any] = {
         "ok": True,
         "action": "deduped",
@@ -100,7 +91,6 @@ def tool_no_change(
     model_guidance: str | None = None,
     **extra: Any,
 ) -> ToolResult:
-    """同步工具检查成功且发现无需额外新发起外部业务写操作时返回的友好载荷。"""
     payload: dict[str, Any] = {
         "ok": True,
         "action": "no_change",

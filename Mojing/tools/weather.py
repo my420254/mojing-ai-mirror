@@ -33,12 +33,10 @@ _CURRENT_AUTHORIZED_LOCATION: ContextVar[dict[str, Any] | None] = ContextVar(
 def set_turn_authorized_location(
     location: dict[str, Any] | None,
 ) -> Token[dict[str, Any] | None]:
-    """为当前异步请求回合绑定用户授权的位置上下文，供工具在本地安全回填真实定位。"""
     return _CURRENT_AUTHORIZED_LOCATION.set(location)
 
 
 def reset_turn_authorized_location(token: Token[dict[str, Any] | None]) -> None:
-    """在当前请求回合结束时恢复定位 ContextVar，避免跨请求串扰。"""
     _CURRENT_AUTHORIZED_LOCATION.reset(token)
 
 
@@ -46,7 +44,6 @@ def resolve_weather_location_arg(
     location: str,
     authorized_location: dict[str, Any] | None = None,
 ) -> str:
-    """将模型传入的隐私安全定位占位符在本地解析为真实城市名或经纬度坐标。"""
     raw = str(location or "").strip()
     if raw.lower() not in _LOCATION_PLACEHOLDERS and "[已脱敏坐标]" not in raw:
         return raw
@@ -105,7 +102,6 @@ class QueryWeatherArgs(BaseModel):
 
 
 class QueryWeatherTool(Tool):
-    """以极简的大模型参数暴露面查询国内指定地区当前实时天气与护肤环境指数。"""
 
     name = "query_weather"
     description = (

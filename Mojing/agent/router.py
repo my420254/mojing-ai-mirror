@@ -1,11 +1,3 @@
-"""Mojing 三档一次性轻量意图路由器（L0 协议级硬信号 + L1 本地语义分类器）。
-
-单次判别直达三档执行通道之一：
-- chat（Mini 档）：纯寒暄、致谢、礼貌短应答（0 工具，极速响应）；
-- standard（Lite 主力档）：日常高频问答、常规单跳工具调用、媒体附件、交互卡片回传与系统事件（完整工具池 + Prefix Cache）；
-- hard（Pro 档）：复杂多步推理与长链路工作流（Pro + Prefix Cache）。
-"""
-
 from __future__ import annotations
 
 import re
@@ -21,7 +13,6 @@ from Mojing.agent.semantic_router import (
 
 
 class RouteLane(str, Enum):
-    """三档路由通道枚举（与 semantic_router.VALID_LANES 严格对齐）。"""
 
     CHAT = "chat"
     STANDARD = "standard"
@@ -30,7 +21,6 @@ class RouteLane(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class RouteDecision:
-    """单轮意图路由决策详情，用于可观测埋点、基准评测与故障诊断。"""
 
     lane: RouteLane
     source: str
@@ -54,7 +44,6 @@ _HARD_SYSTEM_EVENTS = (
 
 
 def _l0_decision(lane: RouteLane, source: str) -> RouteDecision:
-    """构造 L0 协议级硬信号决策（0 向量推理开销）。"""
     return RouteDecision(
         lane=lane,
         source=source,
@@ -68,7 +57,6 @@ def _l0_decision(lane: RouteLane, source: str) -> RouteDecision:
 
 
 def _from_semantic_result(res: SemanticRouteResult) -> RouteDecision:
-    """将 L1 ONNX 语义路由输出映射为统一的 RouteDecision。"""
     return RouteDecision(
         lane=RouteLane(res.lane),
         source=res.source,
@@ -88,7 +76,6 @@ def _check_l0_protocol_signals(
     card_id: str | None = None,
     option_id: str | None = None,
 ) -> RouteDecision | None:
-    """L0 仅检测协议级硬信号：媒体附件、交互卡片回传、系统事件、空文本。"""
     if media and len(media) > 0:
         return _l0_decision(RouteLane.STANDARD, "l0_media")
 
@@ -134,7 +121,6 @@ def classify_turn_intent_detailed(
     option_id: str | None = None,
     last_assistant_reply: str = "",
 ) -> RouteDecision:
-    """结合 L0 协议硬信号与 L1 本地 ONNX 语义分类器输出三档路由决策（同步版）。"""
     cleaned = (message or "").strip()
     l0_res = _check_l0_protocol_signals(
         cleaned, media=media, card_id=card_id, option_id=option_id
@@ -167,7 +153,6 @@ async def aclassify_turn_intent_detailed(
     option_id: str | None = None,
     last_assistant_reply: str = "",
 ) -> RouteDecision:
-    """结合 L0 协议硬信号与非阻塞 L1 异步 ONNX 语义分类器的在线三档路由入口。"""
     cleaned = (message or "").strip()
     l0_res = _check_l0_protocol_signals(
         cleaned, media=media, card_id=card_id, option_id=option_id
@@ -200,7 +185,6 @@ def classify_turn_intent(
     option_id: str | None = None,
     last_assistant_reply: str = "",
 ) -> RouteLane:
-    """同步三档分流便捷入口。"""
     return classify_turn_intent_detailed(
         message,
         media=media,
@@ -219,7 +203,6 @@ async def classify_turn_intent_with_context(
     recent_history: list[tuple[str, str]] | None = None,
     precomputed_decision: RouteDecision | None = None,
 ) -> RouteLane:
-    """一次性三档路由（无 L2 串行回退，直接映射 Mini/Lite/Pro）。"""
     last_assistant_reply = ""
     if recent_history:
         for role, text in reversed(recent_history):
@@ -241,7 +224,6 @@ async def classify_turn_intent_with_context(
 
 
 def reset_router_cache_for_tests() -> None:
-    """供测试套件重置路由器关联状态的统一钩子。"""
     return None
 
 

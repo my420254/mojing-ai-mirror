@@ -1,5 +1,3 @@
-"""向下游业务工具透传最新测肤档案上下文的结构化拼装工具。"""
-
 from __future__ import annotations
 
 import json
@@ -18,7 +16,6 @@ async def resolve_latest_skin_profile_context(
     skin_profile_repo: Any | None,
     source_task_id: str = "",
 ) -> dict[str, Any]:
-    """解析并返回用于生成肌肤日记的最新一次已完成测肤皮肤档案。"""
     tenant_key = _text(tenant_key)
     if not tenant_key or runtime_task_repo is None or skin_profile_repo is None:
         return {}
@@ -45,7 +42,6 @@ async def resolve_latest_skin_profile_context(
 
 
 def skin_profile_context_from_profile(profile: dict[str, Any] | None) -> dict[str, Any]:
-    """将 SkinProcessor 返回的原始肤质档案行记录转换为格式稳定的肌肤日记上下文对象。"""
     if not isinstance(profile, dict):
         return {}
     signals = _json_value(profile.get("signals_json"), default=[])

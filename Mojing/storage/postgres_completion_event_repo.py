@@ -1,5 +1,3 @@
-"""供后台系统唤醒调度器与上下文提供者共享的 PostgreSQL 任务完成事件仓储。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -34,7 +32,6 @@ _SELECT_COLUMNS = """
 
 
 class PostgresCompletionEventRepository:
-    """基于 ''agent.agent_completion_events'' 表实现异步任务完成事件的持久化一次语义移交。"""
 
     def __init__(self, db: PostgresDatabase) -> None:
         self._db = db

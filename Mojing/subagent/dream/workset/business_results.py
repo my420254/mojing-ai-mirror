@@ -1,5 +1,3 @@
-"""通过现有业务服务客户端按 ''RuntimeTask'' ID 反向解析关联的外部结果详情。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -8,7 +6,6 @@ from Mojing.runtime.task_types import MojingTaskType
 
 
 class DreamBusinessResultResolver:
-    """面向 Dream 睡眠巩固阶段的统一业务结果反查门面服务。"""
 
     def __init__(
         self,

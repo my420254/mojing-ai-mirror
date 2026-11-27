@@ -1,5 +1,3 @@
-"""扫描并派发前置依赖条件已成立的待执行承诺(Pending Obligations)。"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
@@ -28,7 +26,6 @@ async def dispatch_obligations_for_dependency(
     document_repo: "DocumentRepository | None" = None,
     skin_profile_context: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """触发派发所有因其依赖任务/条件刚变为成立而就绪的待办承诺。"""
     tenant_key = str(tenant_key or "").strip()
     dependency_type = str(dependency_type or "").strip()
     if obligation_repo is None or runtime is None or not tenant_key or not dependency_type:

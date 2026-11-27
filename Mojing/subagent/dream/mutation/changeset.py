@@ -1,5 +1,3 @@
-"""将大模型生成的记忆变更集 JSON 校验解析为强类型业务变更对象。"""
-
 from __future__ import annotations
 
 from typing import Any

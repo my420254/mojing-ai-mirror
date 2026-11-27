@@ -1,14 +1,3 @@
-"""皮肤记忆数字护栏(纯函数)。
-
-落库前校验 LLM 写的 skin 条目里的方向叙述是否与代码算的趋势矛盾。
-矛盾则拒该行、回退到代码骨架(描述层)，宁可少叙事也不写错数字(spec §4.3)。
-
-严重度实为两档(轻/重)，方向标签为：持续轻度 / 持续重度 / 先加重后改善 /
-加重 / 改善 / 先改善后反复 / 仅一次记录 / 无有效记录。护栏按"叙述声称的方向家族"
-(加重 / 改善 / 无变化)与实际趋势比对，仅在 LLM 的声称被所有实际趋势否定时才判矛盾
-(保守：避免误杀，只拦明显矛盾)。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -34,10 +23,6 @@ _CLAIM_CONTRADICTED_BY: dict[str, set[str]] = {
 
 @dataclass(frozen=True)
 class GuardrailResult:
-    """业务上下文与交互状态传递载体。
-
-    数据规范: 统一跨层通信数据结构，明确字段边界与默认值，便于序列化与全链路排查追踪。
-    """
     ok: bool
     violations: list[str] = field(default_factory=list)
     skeleton_description: str = ""
@@ -50,7 +35,6 @@ def verify_skin_memory(
     content: str,
     trends: list[ConcernTrend],
 ) -> GuardrailResult:
-    """校验 description/content 的方向叙述与 trends 是否矛盾。"""
     if not trends:
         return GuardrailResult(ok=True)
 

@@ -1,5 +1,3 @@
-"""Mojing 后台运行时拓扑装配(定时巡检、冷路径巩固与任务调度器等)。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable

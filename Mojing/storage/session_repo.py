@@ -1,14 +1,3 @@
-"""会话仓库 — 读写 agent.agent_sessions 与 agent.agent_messages 表。
-
-使用 PostgreSQL agent schema 中的会话与消息表。
-
-last_consolidated
------------------
-agent_sessions.last_consolidated_seq 是定义 LLM 工作窗口的指针：
-仅 seq >= last_consolidated 的消息才会送入模型。
-指针之前的消息已被提取到 agent_memory_entries，不再属于活跃上下文。
-"""
-
 from __future__ import annotations
 
 import json
@@ -23,7 +12,6 @@ from Mojing.storage.postgres_database import PostgresDatabase
 
 
 class SessionRepository:
-    """从 PostgreSQL 读写会话消息历史。"""
 
     def __init__(self, db: Database | PostgresDatabase) -> None:
         self._db = db
@@ -36,11 +24,6 @@ class SessionRepository:
         *,
         device_scoped: bool = False,
     ) -> tuple[list[dict], int]:
-        """返回该会话的 (messages, last_consolidated)。
-
-        messages          — 按 seq ASC 排序的全部已存储消息(OpenAI 字典格式)
-        last_consolidated — 来自 agent_sessions 的工作窗口起始指针
-        """
         return await self._pg_load_messages(
             tenant_key,
             session_key,
@@ -125,11 +108,6 @@ class SessionRepository:
         tenant_key: str,
         session_key: str,
     ) -> datetime | None:
-        """返回该会话最后一条用户消息的时间(UTC)，无则返回 None。
-
-        用于判断 session 静默时长——不被后台写回/consolidation 误重置。
-        复用 idx_messages_role 索引。
-        """
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -262,7 +240,6 @@ class SessionRepository:
         dedupe_key: str,
         ingress_id: str | None = None,
     ) -> dict[str, Any]:
-        """在同一数据库事务内原子落盘系统唤醒消息并核销对应完成事件。"""
         content = str(content or "").strip()
         dedupe_key = str(dedupe_key or "").strip()
         if not tenant_key or not session_key or not content or not dedupe_key:
@@ -395,11 +372,6 @@ class SessionRepository:
         owner_user_id: str | None = None,
         binding_id: str | None = None,
     ) -> None:
-        """仅追加本轮新产生的消息。
-
-        对于长会话比全量保存更高效。
-        last_consolidated 同步写入 agent_sessions，确保指针持久化。
-        """
         if not new_messages:
             return start_seq, 0
 
@@ -421,11 +393,6 @@ class SessionRepository:
         start_seq: int,
         message_count: int,
     ) -> bool:
-        """二次核验本轮预期的每条消息是否均已真正成功落盘。
-
-        由于 ''agent_messages'' 对 ''(session_id, seq)'' 冲突采用了忽略策略，
-        此处显式核对确定性消息 ID 是否在库，避免把序号冲突跳过误判为落盘成功。
-        """
         if message_count <= 0:
             return False
         expected_ids = [
@@ -554,7 +521,6 @@ class SessionRepository:
         tenant_key: str,
         session_key: str,
     ) -> tuple[int, str]:
-        """从 agent_sessions.metadata_json->'compression' 读取锚点迭代摘要状态。"""
         if not tenant_key or not session_key:
             return 0, ""
         async with self._db.acquire() as conn:
@@ -590,7 +556,6 @@ class SessionRepository:
         cycle: int,
         summary_text: str,
     ) -> None:
-        """将 ContextCompressor 锚点摘要与压缩轮次持久化至 agent_sessions.metadata_json。"""
         clean_summary = str(summary_text or "").strip()
         if not tenant_key or not session_key or not clean_summary:
             return
@@ -628,10 +593,6 @@ class SessionRepository:
         session_key: str,
         last_consolidated: int,
     ) -> None:
-        """冷路径压缩后推进工作窗口指针。
-
-        当记忆被提取、旧消息被淘汰时，仅需执行此写操作——不从数据库删除任何消息。
-        """
         async with self._db.acquire() as conn:
             await conn.execute(
                 """

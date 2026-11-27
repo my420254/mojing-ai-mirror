@@ -1,20 +1,3 @@
-"""皮肤趋势计算器(纯函数)。
-
-输入外部皮肤画像多行，输出每 (concern, region) 的 severity 序列、
-方向、窗口、coverage，并渲染"趋势事实块"(喂 memory_extract prompt)与
-"逐日时间线"(写入 memory content)。
-
-设计约束(来自 spec D6 + 真实数据核实 2026-06-08)：
-- 趋势数字(严重度/日期/方向)一律由代码算，LLM 不许直接出数。
-- **严重度实为两档**：真实 signals_json 的 'severity' 只有 轻度/重度(无中度)，
-  且约 1/3 信号的 severity 为 null。映射 轻度→1、重度→2(中度若偶现亦折叠为 2，
-  与 skin_profile_sync 展示层一致)；**无可识别严重度 → None，单独跳过，绝不当作 0**。
-- 因数据只有两档，方向不做"连续曲线/峰值"拟合，改用端点 + 档位出现情况判定。
-- 兼容两种 signals_json schema：常见 schema 用 signalCode/locationText；少数 schema
-  用 code/regions(列表)。concern 取 signalCode|code，region 取 locationText|regions。
-- business_date 按 04:00 边界(复用 skin_diary_time 的北京时区语义)。
-"""
-
 from __future__ import annotations
 
 import json
@@ -47,10 +30,6 @@ _LEVEL_TEXT = {1: "轻度", 2: "重度"}
 
 
 def severity_to_level(signal: dict[str, Any]) -> int | None:
-    """两档映射：轻度→1、重度→2；无可识别严重度 → None(单独跳过，绝不当作 0)。
-
-    severity 文本(中文档位)优先；severityLevel 仅作历史兼容回退(真实数据恒为 null)。
-    """
     raw = str(signal.get("severity") or "").strip()
     if raw in _SEVERITY_TEXT_TO_LEVEL:
         return _SEVERITY_TEXT_TO_LEVEL[raw]
@@ -69,7 +48,6 @@ def severity_to_level(signal: dict[str, Any]) -> int | None:
 
 
 def concern_theme(concern: str) -> str:
-    """concern → 固定主题组；未知 concern 兜底为"其他皮肤问题"。"""
     for key, theme in _CONCERN_THEME.items():
         if key in concern:
             return theme
@@ -77,7 +55,6 @@ def concern_theme(concern: str) -> str:
 
 
 def business_date_of(moment: datetime) -> date:
-    """按 04:00 边界取业务日：北京时间减 4 小时后取日期。"""
     beijing = to_beijing_time(moment)
     return (beijing - timedelta(hours=4)).date()
 
@@ -101,7 +78,6 @@ class ConcernTrend:
 
 
 def _signal_concern(signal: dict[str, Any]) -> str:
-    """兼容双 schema：常见用 signalCode，少数用 code。"""
     return str(
         signal.get("signalCode")
         or signal.get("signal_code")
@@ -111,7 +87,6 @@ def _signal_concern(signal: dict[str, Any]) -> str:
 
 
 def _signal_regions(signal: dict[str, Any]) -> list[str]:
-    """兼容双 schema：locationText(字符串，· 分隔)或 regions(列表)。"""
     loc = signal.get("locationText") or signal.get("location_text")
     if loc:
         parts = [p.strip() for p in str(loc).split("·") if p.strip()]
@@ -127,7 +102,6 @@ def _signal_regions(signal: dict[str, Any]) -> list[str]:
 
 
 def _classify_direction(levels: list[int]) -> str:
-    """两档(1=轻,2=重)方向判定：基于端点 + 档位出现情况，不做连续曲线拟合。"""
     if not levels:
         return "无有效记录"
     if len(levels) == 1:
@@ -148,11 +122,6 @@ def _classify_direction(levels: list[int]) -> str:
 
 
 def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
-    """聚合多行 profiles → 每 (concern, region) 一条趋势。
-
-    profiles 顺序不限(内部按 business_date 排序)。同一业务日多行取该日最高严重度。
-    无可识别严重度(severity 为 null)的信号整条跳过。
-    """
     buckets: dict[tuple[str, str], dict[date, int]] = {}
     for profile in profiles:
         created = profile.get("created_at")
@@ -213,7 +182,6 @@ def _fmt_date(d: date) -> str:
 
 
 def render_trend_facts(trends: list[ConcernTrend]) -> str:
-    """渲染喂给 memory_extract prompt 的"趋势事实块"(代码供数，权威)。"""
     if not trends:
         return "（暂无可用皮肤画像，跳过皮肤趋势刷新）"
     lines = [
@@ -230,7 +198,6 @@ def render_trend_facts(trends: list[ConcernTrend]) -> str:
 
 
 def render_timeline(trends: list[ConcernTrend]) -> str:
-    """渲染写入 memory content 的逐日时间线(代码维护，可整体重算)。"""
     if not trends:
         return ""
     blocks: list[str] = []

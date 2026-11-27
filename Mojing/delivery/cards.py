@@ -1,9 +1,3 @@
-"""Agent 与 Go Backend 边界上使用的版本化功能卡片(Function Card)契约定义。
-
-卡片仅承载纯粹的业务语义数据，前端小程序独立掌握视觉布局；此处严格白名单校验
-可防止敏感凭据、任意前端布局字段以及不稳定选项结构外泄至公开消息投影流。
-"""
-
 from __future__ import annotations
 
 import json
@@ -31,7 +25,6 @@ MAX_CARD_BYTES = 64 * 1024
 
 
 def normalize_card(value: Any, *, required: bool = False) -> dict[str, Any] | None:
-    """校验证件化卡片结构并返回深拷贝隔离的规范化卡片字典。"""
     if value is None:
         if required:
             raise ValueError("card is required")
@@ -241,11 +234,6 @@ def async_status_card(
     detail_url: str = "",
     retryable: bool = True,
 ) -> dict[str, Any]:
-    """将异步任务状态事件映射为标准化“进行中/失败任务卡片”或“已完成结果卡片”。
-
-    仅当完成态事件明确携带有效的结果或内容引用(result_ref)时，才生成可点击查看的结果卡片；
-    若引用缺失则降级为失败任务卡片，避免客户端收到无法跳转的死链按钮。
-    """
     task_id = str(task_id or "").strip()
     result_ref = str(result_id or content_id or "").strip()
     normalized = str(status or "").strip()

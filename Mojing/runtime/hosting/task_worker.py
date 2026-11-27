@@ -1,28 +1,3 @@
-"""TaskWorker — 后台任务消费循环。
-
-每个 Worker 绑定一个 stream，循环消费 + 分发 + ack。
-失败时最多重试 max_attempts 次，超限写入 dead-letter stream。
-
-用法(在 server.py 启动时)：
-    postprocess_worker = TaskWorker(
-        task_queue, "postprocess",
-        consumer_group="mojing",
-        executors={
-            "postprocess":        execute_postprocess,
-            "structured_memory":  execute_structured_memory,
-        },
-    )
-    background_worker = TaskWorker(
-        task_queue, "background",
-        consumer_group="mojing",
-        executors={
-            "dream": execute_dream,
-        },
-    )
-    asyncio.create_task(postprocess_worker.run())
-    asyncio.create_task(background_worker.run())
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,7 +22,6 @@ FinalFailureHandler = Callable[[TaskEnvelope, str], Awaitable[None]]
 
 
 class TaskWorker:
-    """单 stream 消费 worker。"""
 
     def __init__(
         self,
@@ -81,7 +55,6 @@ class TaskWorker:
         return self._name
 
     async def run(self) -> None:
-        """主循环：持续消费直到 stop() 被调用。"""
         self._running = True
         logger.info(
             "TaskWorker started: stream={} consumer={} executors={}",
@@ -241,7 +214,6 @@ class TaskWorker:
             logger.warning("TaskWorker.ack failed: {}", exc)
 
     async def _requeue_without_attempt(self, msg, task: TaskEnvelope) -> None:
-        """当抢占分布式锁未命中时将同一尝试重新放回待执行队列，且不计为一次业务失败重试。"""
         retry = TaskEnvelope(
             task_type=task.task_type,
             payload=task.payload,

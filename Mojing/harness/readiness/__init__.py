@@ -1,5 +1,3 @@
-"""Mojing 工具与子智能体能力的业务就绪状态检查服务。"""
-
 from __future__ import annotations
 
 from Mojing.harness.readiness.base import CapabilityDecision

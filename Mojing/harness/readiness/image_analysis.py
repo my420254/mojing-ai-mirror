@@ -33,7 +33,6 @@ MINOR_CONSENT_REQUIRED_MSG = (
 
 
 def is_minor_unauthorized(user_md: str) -> bool:
-    """检查 USER.md 档案是否标记了未获监护人同意的未成年人(<18 岁)。"""
     text = str(user_md or "")
     if not text:
         return False
@@ -49,11 +48,6 @@ def is_minor_unauthorized(user_md: str) -> bool:
 
 
 def normalize_image_analysis_phase(status: Any) -> str:
-    """将测肤任务数据库状态映射为规范化的业务阶段标识。
-
-    RuntimeTask 仅负责承载 queued/running/wait_external 等运行时调度态；
-    测肤图像任务表则记录可持久化的业务资产与结果终态。
-    """
     raw = normalize_status(status)
     if raw in {"", "unknown"}:
         return "asset_available"
@@ -79,7 +73,6 @@ class ImageAnalysisStatus:
 
 
 class ImageAnalysisReadiness:
-    """读取指定租户最新一次测肤图像分析任务的业务状态快照。"""
 
     def __init__(
         self,

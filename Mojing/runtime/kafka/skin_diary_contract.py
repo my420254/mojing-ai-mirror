@@ -1,5 +1,3 @@
-"""Agent 侧发布 ''skin_diary.requested'' Kafka 请求信封的消息契约构造器。"""
-
 from __future__ import annotations
 
 import inspect
@@ -21,7 +19,6 @@ SKIN_DIARY_STATUSES = {"accepted", "progress", "completed", "failed", "cancelled
 def build_skin_diary_requested_envelope(
     task: TaskEnvelope, *, timestamp: str | None = None
 ) -> dict[str, Any]:
-    """构造 Mojing Agent 发往 SkinDiary 肌肤日记服务的请求信封。"""
     payload = dict(task.payload or {})
     tenant_key = _required_text(
         task.tenant_key or payload.get("tenant_key"), "tenant_key"

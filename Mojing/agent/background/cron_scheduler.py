@@ -1,16 +1,3 @@
-"""CronScheduler — 后台定时任务轮询执行器。
-
-每 30 分钟查询一次 agent_cron_jobs,对所有到期任务发起一次 system activation。
-配置 activation_service 时,cron 只负责把到期事实转换为统一激活协议;
-未配置时保留旧的直接 ReactLoop.run() fallback。
-
-设计约束:
-  - 同一 session_key 同一时刻只允许一个任务在运行(_running_sessions 锁)
-  - 每个 job 独立 create_task,互不阻塞
-  - 失败时只记录日志,不停止调度器主循环
-  - once 类型执行后 mark_done;interval/cron 类型执行后 update_next_run
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +30,6 @@ DREAM_MAINTENANCE_CRON_EXPR = "0 3 * * *"
 
 
 async def ensure_system_dream_cron_job(cron_repo: CronRepository) -> str:
-    """幂等注册每日凌晨 03:00（Asia/Shanghai）低峰 Dream 记忆巩固定时任务。"""
     next_run = next_cron_run(DREAM_MAINTENANCE_CRON_EXPR)
     if next_run is None:
         raise RuntimeError(f"Invalid dream maintenance cron expression: {DREAM_MAINTENANCE_CRON_EXPR}")
@@ -58,7 +44,6 @@ async def ensure_system_dream_cron_job(cron_repo: CronRepository) -> str:
 
 
 class CronScheduler:
-    """后台轮询调度器,随 FastAPI lifespan 启动/停止。"""
 
     POLL_INTERVAL = 30 * 60
     CLAIM_LIMIT = 50
@@ -84,12 +69,10 @@ class CronScheduler:
 
 
     def start(self) -> None:
-        """在 event loop 中启动后台轮询任务。"""
         self._task = asyncio.create_task(self._loop(), name="cron_scheduler")
         logger.info("CronScheduler 已启动(poll_interval={}s)", self.POLL_INTERVAL)
 
     async def stop(self) -> None:
-        """优雅停止调度器。"""
         if self._task and not self._task.done():
             self._task.cancel()
             try:
@@ -108,7 +91,6 @@ class CronScheduler:
             await asyncio.sleep(self.POLL_INTERVAL)
 
     async def _tick(self) -> None:
-        """单次轮询:回收僵尸 running job 与超时任务,并认领到期 job。"""
         released = await self._repo.release_stale_running(
             max_age_s=self.STALE_RUNNING_TTL_S
         )
@@ -212,7 +194,6 @@ class CronScheduler:
             self._running_sessions.discard(session_key)
 
     async def _enqueue_activation(self, job: dict) -> None:
-        """将到期的定时提醒任务转换为统一的系统主动激活请求(SystemActivationRequest)并投递入队。"""
         from Mojing.runtime import SystemActivationRequest
 
         job_id = str(job.get("id") or "").strip()
@@ -253,10 +234,6 @@ class CronScheduler:
     async def _execute_turn(
         self, tenant_key: str, session_key: str, message: str
     ) -> None:
-        """在目标 session 中运行一轮 ReactLoop,消耗所有事件但不推送 SSE。
-
-        与主 Agent 共用同一把 session 锁,防止和用户正在进行的对话并发写入消息列表。
-        """
         from Mojing.context.types import AttentionPacket
 
         session_lock = self._sessions.get_lock(session_key)
@@ -365,7 +342,6 @@ class CronScheduler:
 
 
 def _build_cron_trigger(task: str) -> str:
-    """构造本轮临时系统触发语,不写入会话历史。"""
     return (
         "【定时任务触发】这不是用户刚刚发来的新消息,也不要在回复里提及定时器、调度器、"
         "cron 或“你刚刚设置了提醒”。现在到了约定时间,请根据下面的任务,主动自然地给用户发一条消息:\n"

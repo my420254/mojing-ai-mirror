@@ -1,5 +1,3 @@
-"""严格租户隔离的个人知识库存储(pgvector + BM25 + 时间衰减 RRF + 父子分块)。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -37,7 +35,6 @@ _DDL_STATEMENTS: tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class PersonalRagHit:
-    """''PersonalRagStore'' 返回的按父节点去重后的完整父章节命中结果。"""
 
     chunk_id: str
     parent_id: str
@@ -56,7 +53,6 @@ class PersonalRagHit:
 
 @dataclass(frozen=True)
 class PersonalRagResult:
-    """携带 Agentic 自检置信度分级的混合检索结果(用于纠错与拒识降级决策)。"""
 
     hits: list[PersonalRagHit]
     confidence: str
@@ -117,7 +113,6 @@ def _assess_confidence(hits: Sequence[PersonalRagHit], *, query: str = "") -> st
 
 
 class PersonalRagStore:
-    """按租户隔离的 PostgreSQL pgvector + BM25 + 时间衰减 RRF 存储，承载个人上传文档与长期记忆片段。"""
 
     def __init__(self, db: Any) -> None:
         self._db = db
@@ -139,7 +134,6 @@ class PersonalRagStore:
         source_type: str = "personal_doc",
         recorded_at: datetime | None = None,
     ) -> int:
-        """为单个租户对父子分块生成向量并幂等写入(upsert)个人知识库。"""
         tkey = str(tenant_key or "").strip()
         if not tkey or not chunks:
             return 0
@@ -215,7 +209,6 @@ class PersonalRagStore:
         content: str,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        """将单条个人长期记忆条目索引写入当前租户的语义 RAG 存储。"""
         tkey = str(tenant_key or "").strip()
         if not tkey or not str(content or "").strip():
             return
@@ -241,7 +234,6 @@ class PersonalRagStore:
     async def delete_tenant_data(
         self, *, tenant_key: str, doc_id: str | None = None
     ) -> int:
-        """严格按 ''tenant_key'' 作用域删除所有知识分块并输出合规审计日志。"""
         tkey = str(tenant_key or "").strip()
         if not tkey:
             return 0
@@ -277,12 +269,10 @@ class PersonalRagStore:
     async def delete_document(
         self, *, tenant_key: str, doc_id: str | None = None
     ) -> int:
-        """''delete_tenant_data'' 的向后兼容别名方法。"""
         return await self.delete_tenant_data(tenant_key=tenant_key, doc_id=doc_id)
 
 
     async def list_tenant_docs(self, *, tenant_key: str) -> list[dict[str, Any]]:
-        """列出当前租户名下已上传或已索引的个人文档列表，严格隔离防止跨租户越权可见。"""
         tkey = str(tenant_key or "").strip()
         if not tkey or self._db is None:
             return []
@@ -320,7 +310,6 @@ class PersonalRagStore:
         sq: Any,
         limit_k: int,
     ) -> list[Any]:
-        """当首轮候选未能满足 Self-Query 约束时触发的分解式 PostgreSQL 兜底召回通道。"""
         focus_tsq = build_or_tsquery(sq.focus_query, max_terms=12) if sq.focus_query else ""
         if not focus_tsq and not sq.doc_like_patterns:
             return []
@@ -387,7 +376,6 @@ class PersonalRagStore:
         rerank_min_rows: int = 200,
         max_total_chars: int = 3000,
     ) -> PersonalRagResult:
-        """执行三路混合检索(pgvector + BM25 + 时效衰减 RRF)及 Agentic Self-Query 二次精炼。"""
         tkey = str(tenant_key or "").strip()
         q = str(query or "").strip()
         if not tkey or not q or self._db is None:

@@ -1,14 +1,3 @@
-"""对外暴露魔镜硬件设备控制与状态查询工具的 FastMCP 服务端。
-
-架构原则（对标标准业务 MCP 分层）：
-- MCP 层作为 Go 业务网关（/internal/agent/device-commands、/internal/agent/device-status）的薄适配层，
-  不绕过 Go 网关直连 MQTT，保留属主鉴权、指令审计落库、幂等去重与超时状态机；
-- 服务端与工具名采用小写蛇形带服务前缀（''mojing_device_control_mcp''、
-  ''mojing_device_command''、''mojing_device_status''）；
-- 租户与设备归属校验仍由调用方运行时通过 InjectedToolArg 在服务端注入，不向 LLM 暴露任意 device_id；
-- 传输层强制 ''trust_env=False''（直连国内/本机网关），严格 Fail-Closed 返回结构化 JSON。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -31,7 +20,6 @@ from Mojing.config import (
 
 
 class DeviceCommandMCPInput(BaseModel):
-    """通过 Go 网关向魔镜硬件下发控制指令的 MCP 输入模型。"""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -46,7 +34,6 @@ class DeviceCommandMCPInput(BaseModel):
 
 
 class DeviceStatusMCPInput(BaseModel):
-    """通过 Go 网关只读查询魔镜硬件最新状态的 MCP 输入模型。"""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -75,7 +62,6 @@ def create_device_control_server(
     command_timeout_s: float | None = None,
     status_timeout_s: float | None = None,
 ) -> FastMCP:
-    """创建暴露魔镜设备控制与状态查询的 FastMCP 服务端实例。"""
     cmd_url = (command_api_url or make_device_command_url()).strip()
     st_url = (status_api_url or make_device_status_url()).strip()
     auth_token = (
@@ -114,7 +100,6 @@ def create_device_control_server(
         origin_channel: str = "app",
         trace_id: str = "",
     ) -> str:
-        """通过 Go 网关向绑定魔镜下发 MQTT 控制指令并等待硬件 ACK。"""
         if not cmd_url:
             return _fail_envelope(
                 "unconfigured",
@@ -202,7 +187,6 @@ def create_device_control_server(
         device_code: str = "",
         field: str = "",
     ) -> str:
-        """通过 Go 网关只读查询绑定魔镜的电量、在线态、亮度、色温与音量状态。"""
         if not st_url:
             return _fail_envelope(
                 "unconfigured",
@@ -256,7 +240,6 @@ def create_device_control_http_app(
     status_api_url: str | None = None,
     token: str | None = None,
 ) -> Any:
-    """返回可挂载到 ASGI 服务器的无状态 Streamable HTTP MCP 应用。"""
     mcp = create_device_control_server(
         command_api_url=command_api_url,
         status_api_url=status_api_url,

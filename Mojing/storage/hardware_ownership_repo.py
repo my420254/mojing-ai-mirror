@@ -1,5 +1,3 @@
-"""针对硬件端发起对话轮次解析不可变租户身份归属权的服务端绑定仓储。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,11 +14,6 @@ class HardwareOwnership:
 
 
 class HardwareOwnershipRepository:
-    """查询指定魔镜硬件设备在服务端绑定的当前有效归属账户。
-
-    刻意不信任硬件调用方请求体自报的归属身份；该绑定关系在请求入口一次性捕获，
-    并在整轮执行期(包含上传媒体资产、助手回复落盘与 Kafka 异步通知)保持严格不可变。
-    """
 
     def __init__(self, db: Database | PostgresDatabase) -> None:
         self._db = db

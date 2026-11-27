@@ -1,5 +1,3 @@
-"""深度报告子智能体专用的动态上下文与单轮注意力提供者。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -27,7 +25,6 @@ _ACTIVE_DEEP_RESEARCH_STATUSES = {"queued", "running", "wait_external"}
 
 
 def deep_report_document_provider(document_repo: Any) -> DocumentContextProvider:
-    """供深度报告子智能体按需加载的租户动态持久化档案文档组。"""
 
     return DocumentContextProvider(
         document_repo=document_repo,
@@ -42,7 +39,6 @@ def deep_report_document_provider(document_repo: Any) -> DocumentContextProvider
 
 @dataclass(slots=True)
 class DeepReportResultContextProvider:
-    """仅将最近一次 DeepResearch 生成结果摘要作为轻量动态上下文注入提示词。"""
 
     runtime_task_repo: RuntimeTaskRepository | None = None
     deep_research_service: DeepResearchServiceClient | None = None
@@ -152,7 +148,6 @@ class DeepReportResultContextProvider:
 
 @dataclass(slots=True)
 class DeepReportHandoffContractAttentionProvider:
-    """将主智能体传来的结构化移交(Handoff)契约转换为子智能体单轮执行注意力指令。"""
 
     source: str = "deep_report_handoff_contract"
     priority: int = 85

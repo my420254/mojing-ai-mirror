@@ -1,5 +1,3 @@
-"""Dream 记忆变更集的确定性事务写入器(消除模型直接改库的幻觉风险)。"""
-
 from __future__ import annotations
 
 import re
@@ -52,7 +50,6 @@ def _active_redlines(section_body: str, now_utc: datetime) -> list[str]:
 
 
 class DocumentUpdateWriter:
-    """Dream 睡眠对账专用的双 .md 档案受控写入器（强制校验溯源证据、禁存定位、保护有效红线与字数上限）。"""
 
     def __init__(self, document_repo: Any) -> None:
         self._doc_repo = document_repo

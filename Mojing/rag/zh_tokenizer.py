@@ -1,5 +1,3 @@
-"""面向 Mojing RAG 的中英领域感知分词器与 PostgreSQL 全文检索(FTS)辅助函数。"""
-
 from __future__ import annotations
 
 import re
@@ -264,7 +262,6 @@ _MAX_DICT_LEN = max((len(w) for w in _DOMAIN_DICT), default=8)
 
 
 def _segment_cjk_run(run: str, *, include_ngrams: bool) -> list[str]:
-    """使用领域词典正向最大匹配(FMM)结合 2-gram 回退策略切分连续中文字符串。"""
     tokens: list[str] = []
     n = len(run)
     i = 0
@@ -318,7 +315,6 @@ def tokenize_rag_terms(
     include_ngrams: bool = True,
     dedupe: bool = False,
 ) -> list[str]:
-    """对中英混排的临床报告与护肤专业文本进行干净规范的分词切分。"""
     raw = str(text or "")
     if not raw.strip():
         return []
@@ -358,12 +354,10 @@ def tokenize_rag_terms(
 
 
 def tokenize_for_tsvector(text: str) -> str:
-    """返回空格分隔的分词词元序列，可直接喂入 PostgreSQL ''to_tsvector('simple', $1)'' 索引。"""
     return " ".join(tokenize_rag_terms(text, include_ngrams=True, dedupe=False))
 
 
 def build_or_tsquery(query: str, *, max_terms: int = 24) -> str:
-    """构造按语义区分度排序的 PostgreSQL 安全 OR 检索表达式(''tok1 | tok2 | ...'')。"""
     raw_terms = tokenize_rag_terms(query, include_ngrams=True, dedupe=True)
     prioritized = sorted(
         raw_terms,
@@ -378,7 +372,6 @@ def build_or_tsquery(query: str, *, max_terms: int = 24) -> str:
 
 
 def segmented_lexical_coverage(query: str, text: str) -> float:
-    """计算加权词法覆盖率 ''[0, 1]''，重点放大领域专业词、临床数值与 ASCII 编码的权重。"""
     q_terms = [
         t
         for t in tokenize_rag_terms(query, include_ngrams=False, dedupe=True)
@@ -411,7 +404,6 @@ def segmented_lexical_coverage(query: str, text: str) -> float:
 
 
 class SegmentedBM25:
-    """基于领域分词词元与标准库 ''rank_bm25.BM25Plus'' 的稀疏检索打分器(支持中英及数字编号混合)。"""
 
     def __init__(self, docs: Sequence[str], k1: float = 1.5, b: float = 0.75) -> None:
         from Mojing.product_resolver.bm25 import TokenBM25

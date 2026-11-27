@@ -1,9 +1,3 @@
-"""符合 Mojing 运行时 ''connect_all()'' / ''close()'' 生命周期契约的异步 FastMCP 客户端中心。
-
-在 Streamable HTTP 传输层强制开启 ''trust_env=False''(防止被宿主机系统代理环境变量劫持本地流量)，
-并在传输超时或服务端异常时严格 Fail-Closed，统一收口为结构化 ''ToolResult(ok=False)''。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -52,7 +46,6 @@ def _parse_ok_flag(text: str, *, is_error: bool) -> bool:
 
 
 class ExternalMCPHub:
-    """管理外部数据与成分检索 MCP 工具会话生命周期的客户端集线器(Hub)。"""
 
     def __init__(
         self,
@@ -109,7 +102,6 @@ class ExternalMCPHub:
         return Client(transport, timeout=self._timeout_s, init_timeout=self._timeout_s)
 
     async def connect_all(self) -> None:
-        """幂等建立底层 FastMCP 客户端异步会话连接。"""
         async with self._connect_lock:
             if self._client is not None:
                 return
@@ -118,7 +110,6 @@ class ExternalMCPHub:
             self._client = client
 
     async def close(self) -> None:
-        """优雅关闭底层 MCP 会话与异步上下文栈，吞并清理期次要异常以防掩盖主逻辑。"""
         async with self._connect_lock:
             client = self._client
             self._client = None
@@ -142,7 +133,6 @@ class ExternalMCPHub:
     async def call_tool(
         self, name: str, arguments: dict[str, Any] | None = None
     ) -> ToolResult:
-        """通过 FastMCP 传输通道发起远端工具调用，并将返回或异常统一归一化为 ''ToolResult''。"""
         try:
             client = await self._ensure_client()
             res = await client.call_tool(

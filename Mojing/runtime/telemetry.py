@@ -1,9 +1,3 @@
-"""面向运行时层的解耦遥测与链路追踪钩子注册表。
-
-上层应用(如 Mojing)在启动期向此处注册具体的观测回调观察者，从而确保底层
-运行时无需反向依赖或导入上层业务模块(遵循依赖倒置原则 DIP)。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable

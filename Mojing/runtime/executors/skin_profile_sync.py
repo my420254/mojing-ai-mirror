@@ -1,5 +1,3 @@
-"""皮肤档案异步同步任务执行器与测肤完成后的联动后续编排(如触发日记/档案更新)。"""
-
 from __future__ import annotations
 
 import uuid
@@ -41,7 +39,6 @@ def make_skin_profile_sync_executor(
     obligation_repo: Any | None = None,
     dream_wakeup: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """把 pending 皮肤画像同步进 USER.md。"""
     from Mojing.agent.skin.skin_profile_sync import SkinProfileSyncer, SyncOutcome
 
     del action_usage_repo
@@ -284,7 +281,6 @@ async def _maybe_enqueue_skin_diary_generation(
     now: datetime | None = None,
     runtime_task_repo: Any | None = None,
 ) -> str:
-    """确保每次成功的图像测肤来源(包括同一天重复补拍)最多触发一次后续生成，并保证幂等。"""
     if tenant_state_repo is None or runtime is None or document_repo is None:
         return "skipped:dependency_missing"
 

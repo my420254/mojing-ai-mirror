@@ -1,5 +1,3 @@
-"""通过外部 SkinProcessor HTTP 接口读取用户皮肤档案与测肤维度摘要。"""
-
 from __future__ import annotations
 
 import json
@@ -18,11 +16,6 @@ _SKIN_BLOCK_KEY = "Learned Skin Profile"
 
 
 class SkinProcessorProfileService:
-    """对接 SkinProcessor 微服务 HTTP 接口的隔离边界适配层。
-
-    完整的图像测肤原始资产由 SkinProcessor 独立拥有与管理；Agent 仅凭精确任务 ID
-    按需向其拉取指定次测肤结果，并在自身元数据中仅保存 USER.md 同步游标。
-    """
 
     def __init__(
         self,
@@ -93,7 +86,6 @@ class SkinProcessorProfileService:
         *,
         tenant_key: str,
     ) -> dict[str, Any] | None:
-        """读取 SkinProcessor 针对指定任务产出的完整服务端结构化分析响应。"""
 
         payload = _task_payload(task)
         task_id = _task_text(task, "task_id")
@@ -606,7 +598,6 @@ def _find_object_ref_field(refs: Any, ref_type: str, field: str) -> str:
 
 
 def _report_from_raw_payload(content_json: Any) -> dict[str, Any]:
-    """当标准化报告字段(''normalized_report'')缺失时执行的尽力兜底解析提取器。"""
     if not isinstance(content_json, list) or not content_json:
         return {}
     raw = content_json[0]

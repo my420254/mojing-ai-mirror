@@ -1,5 +1,3 @@
-"""面向回合后后台工作协程的精简单回合结构化事实快照。"""
-
 from __future__ import annotations
 
 from Mojing.llm.messages import AssistantMessage, ToolResultMessage
@@ -15,7 +13,6 @@ async def collect_turn_facts(
     messages: list,
     tool_result_events: list[dict] | None = None,
 ) -> dict[str, list[dict]]:
-    """汇聚并打包单次对话回合中的消息变更、工具调用与生成的运行时任务摘要事实。"""
     message_tool_calls, message_tool_results = extract_message_tool_facts(messages)
     return {
         "tool_calls": message_tool_calls,

@@ -1,15 +1,3 @@
-"""DocumentRepository — 从 agent.agent_documents 读取按用户存储的文档。
-
-表结构关键字段：
-  user_id, document_type (e.g. "user"), document_name (e.g. "USER.md"), content_markdown
-  唯一键：(user_id, document_type, document_name)
-
-doc_name → doc_type 映射：
-  USER.md      → user
-  SOUL.md      → soul
-  其他          → doc
-"""
-
 from __future__ import annotations
 
 import contextvars
@@ -44,7 +32,6 @@ def _doc_type(doc_name: str) -> str:
 
 @dataclass(slots=True)
 class DocumentWriteContext:
-    """文档变更记录的轻量级溯源追踪元信息(记录触发来源与关联任务 ID)。"""
 
     change_source: str | None = None
     source_task_id: str | None = None
@@ -73,7 +60,6 @@ def document_write_context(
     change_summary: str | None = None,
     operator_id: str | None = None,
 ):
-    """在当前异步执行上下文中为后续所有文档写入操作附加溯源来源标记。"""
 
     token = _DOCUMENT_WRITE_CONTEXT.set(
         DocumentWriteContext(
@@ -94,30 +80,15 @@ def document_write_context(
 
 
 class DocumentRepository:
-    """对 agent.agent_documents 的轻量读写封装层。"""
 
     def __init__(self, db: Database, *, redis_client: Any | None = None) -> None:
-        """初始化文档仓储实例，支持可选 Redis 旁路缓存加速高频读。
-
-    入参说明:
-        db: 数据库连接池实例。
-        redis_client: 可选异步 Redis 客户端，用于 USER.md 等低频写高频读文档的 Cache-Aside 缓存。
-
-    生产考量: 实例构建时完成必要成员的引用绑定与初始校验，避免运行时空指针异常。
-        """
         self._db = db
         self._redis = redis_client
 
     def set_redis_client(self, redis_client: Any | None) -> None:
-        """动态绑定或替换异步 Redis 客户端，供基础设施装配阶段延迟注入。
-
-    入参说明:
-        redis_client: 异步 Redis 客户端实例，传 None 时自动回退为直连 PostgreSQL。
-        """
         self._redis = redis_client
 
     async def get(self, tenant_key: str, doc_name: str) -> str | None:
-        """按 Cache-Aside + Singleflight 策略读取文档正文，命中 Redis 时免查 PostgreSQL，未命中合并回源并回填。"""
 
         async def _load_from_pg() -> str | None:
             ctx = (
@@ -148,7 +119,6 @@ class DocumentRepository:
     async def get_metadata(
         self, tenant_key: str, doc_name: str
     ) -> dict[str, Any] | None:
-        """仅返回轻量级文档版本与时间元信息，避免不必要地拉取大字段正文。"""
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -180,7 +150,6 @@ class DocumentRepository:
         source_task_ids: list[str] | tuple[str, ...],
         limit: int = 20,
     ) -> list[dict[str, Any]]:
-        """根据已知的运行时任务 ID 列表反查其产出的历史文档版本记录。"""
         tenant_key = str(tenant_key or "").strip()
         task_ids = [
             str(task_id or "").strip()
@@ -201,7 +170,6 @@ class DocumentRepository:
         session_key: str,
         limit: int = 10,
     ) -> list[dict[str, Any]]:
-        """版本快照黑洞表已下线，返回空列表。"""
         del tenant_key, session_key, limit
         return []
 
@@ -220,7 +188,6 @@ class DocumentRepository:
         change_summary: str | None = None,
         operator_id: str | None = None,
     ) -> None:
-        """插入或更新一条文档记录(由后处理写入器调用)。"""
         now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
         doc_type = _doc_type(doc_name)
         content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
@@ -397,7 +364,6 @@ def patch_user_markdown_section(existing: str, section: str, body: str) -> str:
 
 
 def sync_personal_doc_to_user_md(user_md: str, *, doc_id: str, doc_text: str) -> str:
-    """将个人上传报告中的明确阳性过敏原/特殊生理期增量写入 USER.md##skin，附带 doc_id 来源标签以便删文级联清理。"""
     tag = f"personal_doc:{doc_id}"
     new_bullets: list[str] = []
     seen: set[str] = set()
@@ -425,7 +391,6 @@ def sync_personal_doc_to_user_md(user_md: str, *, doc_id: str, doc_text: str) ->
 
 
 def remove_personal_doc_from_user_md(user_md: str, *, doc_id: str) -> str:
-    """删除个人上传文档时，级联移除 USER.md##skin 中来源于该 doc_id 的条目，保留口述画像与测肤区块。"""
     if not user_md or not doc_id:
         return user_md
     tag = f"personal_doc:{doc_id}"

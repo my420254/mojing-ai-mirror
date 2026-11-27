@@ -1,5 +1,3 @@
-"""供子智能体 HITL 审批流与多步流水线共用的 LangGraph 检查点(Checkpointer)构建助手。"""
-
 from __future__ import annotations
 
 import os
@@ -21,7 +19,6 @@ def _resolve_pg_dsn(explicit_dsn: str | None = None) -> str:
 
 
 async def create_checkpointer(db_dsn: str | None = None) -> tuple[BaseCheckpointSaver, Any]:
-    """若已配置 PostgreSQL DSN 则构建持久化 ''AsyncPostgresSaver''，否则降级返回 ''InMemorySaver''。"""
     dsn = _resolve_pg_dsn(db_dsn)
     if not dsn:
         return InMemorySaver(), None

@@ -1,13 +1,3 @@
-"""CronRepository — 读写 agent.agent_cron_jobs 表。
-
-job 类型：
-  once     — 指定时刻执行一次，执行后 status → done
-  interval — 每隔 N 秒执行，持续有效
-  cron     — 标准 cron 表达式("0 8 * * *")，持续有效
-
-run_at 语义：下次应执行的时间，调度器通过 run_at <= NOW 判断是否到期。
-"""
-
 from __future__ import annotations
 
 import json
@@ -20,7 +10,6 @@ from Mojing.utils.cron_time import now_local
 
 
 class CronRepository:
-    """agent.agent_cron_jobs 的 CRUD 封装。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -37,7 +26,6 @@ class CronRepository:
         cron_expr: str | None = None,
         interval_s: int | None = None,
     ) -> str:
-        """插入新 job(同用户/类型/计划/任务若已存在 active 项则幂等复用)，返回 job_id。"""
         job_id = next_uuidv7_str()
         payload = {
             "tenant_key": tenant_key,
@@ -165,7 +153,6 @@ class CronRepository:
         return job_id
 
     async def get_due_jobs(self) -> list[dict[str, Any]]:
-        """返回所有当前到期且 active 的 job。"""
         async with self._db.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -183,7 +170,6 @@ class CronRepository:
         return _pg_rows_to_jobs([dict(row) for row in rows])
 
     async def release_stale_running(self, *, max_age_s: int) -> int:
-        """释放长时间未完成的 running job，避免实例异常退出后永久卡死。"""
         cutoff = now_local() - timedelta(seconds=max(max_age_s, 1))
         async with self._db.acquire() as conn:
             status = await conn.execute(
@@ -200,7 +186,6 @@ class CronRepository:
         return _updated_count(status)
 
     async def claim_due_jobs(self, *, limit: int = 50) -> list[dict[str, Any]]:
-        """原子认领到期 job，防止多实例重复消费。"""
         limit = max(1, int(limit or 1))
         async with self._db.acquire() as conn, conn.transaction():
             rows = await conn.fetch(
@@ -233,7 +218,6 @@ class CronRepository:
             return jobs
 
     async def list_by_tenant(self, tenant_key: str) -> list[dict[str, Any]]:
-        """返回该租户所有 active 的 job(供 cron_list 工具使用)。"""
         async with self._db.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -263,7 +247,6 @@ class CronRepository:
         ]
 
     async def mark_done(self, job_id: str) -> None:
-        """once 类型执行完后标记为 done。"""
         async with self._db.acquire() as conn:
             await conn.execute(
                 """
@@ -279,7 +262,6 @@ class CronRepository:
             )
 
     async def update_next_run(self, job_id: str, next_run_at) -> None:
-        """interval / cron 类型执行完后更新下次执行时间。"""
         async with self._db.acquire() as conn:
             await conn.execute(
                 """
@@ -297,7 +279,6 @@ class CronRepository:
             )
 
     async def release_claim(self, job_id: str) -> None:
-        """释放已认领但尚未完成的 job，使其可在后续 tick 重新被消费。"""
         async with self._db.acquire() as conn:
             await conn.execute(
                 """
@@ -312,7 +293,6 @@ class CronRepository:
             )
 
     async def remove(self, job_id: str, tenant_key: str) -> bool:
-        """删除指定 job(校验 tenant_key 防止越权)。"""
         async with self._db.acquire() as conn:
             status = await conn.execute(
                 """

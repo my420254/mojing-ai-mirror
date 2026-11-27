@@ -1,5 +1,3 @@
-"""Mojing 上下文装配与单轮注意力提示(Attention Provider)模块。"""
-
 from Mojing.context.async_outcomes import AsyncOutcomeAttentionDispatcher
 from Mojing.context.providers import (
     AuthorizedLocationContextProvider,

@@ -1,16 +1,3 @@
-"""Mojing 事务发件箱(Transactional Outbox)调度器与后台僵尸任务巡检轮询器。
-
-本模块采用严格的“事务发件箱模式”取代容易产生双写不一致的旧版“双重跳”链路
-(Tool -> Postgres -> Redis Stream -> Worker -> Kafka)：
-1. 工具将异步任务以 ''status='queued''' 持久化写入 PostgreSQL(''agent.agent_runtime_tasks'')；
-2. 任务不再推送进易失的 Redis Stream；
-3. 快路径立即尝试通过行级排他锁原子认领(''FOR UPDATE SKIP LOCKED'')，切至 ''sending'' 状态；
-4. 抢锁成功的 Pod 携幂等键 ''idempotency_key'' 将 ''*.requested'' 事件发送至 Kafka；
-5. 发送成功则原子流转为 ''wait_external'' 等待外部回执；
-6. 发送失败则安全回退至 ''queued''(若已耗尽最大重试次数 ''max_attempts'' 则标记 ''failed''、路由至死信队列并触发失败通知唤醒)；
-7. 若某 Pod 在发送中途崩溃，任务停留在 ''sending''；60 秒后集群内任意存活 Pod 的 ''OutboxPoller'' 会自动打捞僵尸任务并接续投递。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,7 +33,6 @@ OUTBOX_DLQ_TOPICS: dict[str, str] = {
 
 
 def task_envelope_from_outbox_record(record: dict[str, Any]) -> TaskEnvelope:
-    """从发件箱数据库行记录重建标准化的 ''TaskEnvelope'' 运行时信封。"""
     payload = record.get("payload_json") or record.get("payload") or {}
     if isinstance(payload, str):
         try:
@@ -74,7 +60,6 @@ def task_envelope_from_outbox_record(record: dict[str, Any]) -> TaskEnvelope:
 
 
 class OutboxDispatcher:
-    """编排发件箱任务的原子认领、执行器调用与状态机安全流转。"""
 
     def __init__(
         self,
@@ -106,7 +91,6 @@ class OutboxDispatcher:
         self._executors[task_type] = executor
 
     async def dispatch_record(self, record: dict[str, Any]) -> bool:
-        """执行已成功抢占认领的发件箱任务，并推进状态机终态流转。"""
         envelope = task_envelope_from_outbox_record(record)
         executor = self._executors.get(envelope.task_type)
         if not executor:
@@ -201,7 +185,6 @@ class OutboxDispatcher:
     async def _call_mark_succeeded(
         self, task_id: str, optional_kwargs: dict[str, Any]
     ) -> None:
-        """仅向 ''repo.mark_succeeded'' 透传受支持的非空字段(及摘要文本)，避免旧接口参数冲突。"""
         fn = self.repo.mark_succeeded
         try:
             sig = inspect.signature(fn)
@@ -220,7 +203,6 @@ class OutboxDispatcher:
         await fn(task_id, **kwargs)
 
     async def dispatch_fast_path(self, task_id: str) -> bool:
-        """快路径尝试：由当前接收请求的 Pod 立即原地认领并派发该发件箱任务。"""
         claimed = await self.repo.claim_outbox_task(
             claimed_by=self.pod_name,
             task_id=task_id,
@@ -236,7 +218,6 @@ class OutboxDispatcher:
         min_queued_age_s: float = 5.0,
         min_sending_age_s: float = 600.0,
     ) -> bool:
-        """基于 ''SKIP LOCKED'' 扫描并原子抢占 1 条可用的待投递或超时僵尸发件箱任务。"""
         claimed = await self.repo.claim_outbox_task(
             claimed_by=self.pod_name,
             min_queued_age_s=min_queued_age_s,
@@ -248,7 +229,6 @@ class OutboxDispatcher:
         return await self.dispatch_record(claimed)
 
     async def _publish_dlq(self, envelope: TaskEnvelope, error: str) -> None:
-        """将重试耗尽或不可重试的失败发件箱任务路由投递至对应业务死信队列(DLQ)。"""
         if self._dlq_publisher is None:
             return
         dlq_topic = OUTBOX_DLQ_TOPICS.get(
@@ -294,7 +274,6 @@ class OutboxDispatcher:
     async def _trigger_failure_activation(
         self, envelope: TaskEnvelope, error: str
     ) -> None:
-        """复用 Mojing 既有失败提醒构造器，发射异步任务失败系统唤醒通知。"""
         if self._activation_service is None:
             return
         tenant_key = str(
@@ -338,7 +317,6 @@ class OutboxDispatcher:
 
 
 class OutboxPoller:
-    """运行在每个存活 Pod 中的后台兜底轮询器，负责打捞遗漏排队的任务与超时僵尸任务。"""
 
     def __init__(
         self,

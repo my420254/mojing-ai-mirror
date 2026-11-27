@@ -1,5 +1,3 @@
-"""外部深度护肤研究服务(DeepResearch)客户端与只读存储读取接口。"""
-
 from __future__ import annotations
 
 import json
@@ -12,11 +10,10 @@ from Mojing.services._pg_helpers import parse_json_dict
 
 
 class ReportQueryError(RuntimeError):
-    """本地深度报告查询异常：调用方绝不能将查询失败误判为“用户尚无报告”。"""
+    pass
 
 
 class DeepResearchServiceClient:
-    """从本地 PostgreSQL 或外部 DeepResearch API 读取其归属管理的报告正文快照。"""
 
     def __init__(
         self,
@@ -173,7 +170,6 @@ class DeepResearchServiceClient:
 
 
 def compact_deep_research_content(payload: dict[str, Any] | None) -> dict[str, Any]:
-    """生成面向 Agent 运行时安全注入的深度报告精简摘要视图。"""
     if not isinstance(payload, dict):
         return {}
     content = _dict(payload.get("content"))

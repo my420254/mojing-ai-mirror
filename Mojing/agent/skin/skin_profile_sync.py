@@ -1,5 +1,3 @@
-"""把 n8n 产出的皮肤画像同步进 USER.md。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -41,10 +39,6 @@ class SyncOutcome(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class SyncResult:
-    """业务上下文与交互状态传递载体。
-
-    数据规范: 统一跨层通信数据结构，明确字段边界与默认值，便于序列化与全链路排查追踪。
-    """
     outcome: SyncOutcome
     profile_id: int | str | None = None
     detail: str = ""
@@ -54,7 +48,6 @@ class SyncResult:
 def extract_skin_summary(
     row: dict[str, Any], *, parse_json: Any = None
 ) -> dict[str, str]:
-    """从外部皮肤画像结果提取 USER.md 需要的扁平摘要。"""
     if parse_json is None:
         parse_json = parse_json_safe
 
@@ -91,7 +84,6 @@ def extract_skin_summary(
 
 
 def render_skin_block(summary: dict[str, str]) -> str:
-    """把皮肤画像摘要渲染成 USER.md 中的 markdown block body。"""
     lines = [
         f"- 肤龄阶段：{summary.get('skin_stage') or '未知'}",
         f"- 肤色调：{summary.get('skin_tone_type') or '未知'}",
@@ -108,7 +100,6 @@ def render_skin_block(summary: dict[str, str]) -> str:
 
 
 def extract_existing_block(content: str) -> str | None:
-    """提取 USER.md 中现有的 Learned Skin Profile block body。"""
     match = _skin_section_match(content)
     if not match:
         return None
@@ -118,7 +109,6 @@ def extract_existing_block(content: str) -> str | None:
 
 
 def merge_skin_section(content: str, body: str) -> str:
-    """插入或替换 USER.md 中的 Learned Skin Profile section。"""
     original = content.strip()
     block = f"{_SKIN_SECTION_HEADING}\n\n{body.strip()}"
     if not original:
@@ -146,7 +136,6 @@ def _skin_section_pattern() -> str:
 
 
 class SkinProfileSyncer:
-    """同步一条 pending 皮肤画像到 USER.md。"""
 
     def __init__(
         self,

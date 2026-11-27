@@ -1,5 +1,3 @@
-"""用于应用运行日志与链路 Trace 预览的个人敏感信息(PII)脱敏工具模块。"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -51,7 +49,6 @@ _STREET_ADDRESS_RE = re.compile(
 
 
 def redact_pii(text: str | None) -> str:
-    """对手机号、身份证号、邮箱、Bearer 令牌、精确经纬度坐标及敏感临床检验文本执行脱敏掩码。"""
     raw = str(text or "")
     if not raw:
         return ""
@@ -67,7 +64,6 @@ def redact_pii(text: str | None) -> str:
 
 
 def redact_for_observability(text: str | None) -> str:
-    """可观测性专用脱敏：严脱自然人身份凭证、门牌地址、精确经纬度与密钥；100% 保留孕哺、过敏原、化验指标与业务上下文。"""
     raw = str(text or "")
     if not raw:
         return ""
@@ -84,7 +80,6 @@ def redact_for_observability(text: str | None) -> str:
 
 
 def sanitize_observability_value(value: Any, *, key_name: str = "") -> Any:
-    """递归对结构化 Trace/Span 载荷执行「脱身份不脱病情」清洗。"""
     if isinstance(value, dict):
         return {
             str(k): sanitize_observability_value(v, key_name=str(k))
@@ -104,7 +99,6 @@ def sanitize_observability_value(value: Any, *, key_name: str = "") -> Any:
 
 
 def sanitize_outbound_text(text: str | None) -> str:
-    """面向云端 LLM/VLM 出站载荷的 Fail-Closed 隐私脱敏清洗器。"""
     try:
         return redact_pii(text)
     except Exception as exc:
@@ -130,7 +124,6 @@ def _sanitize_json_value(value: Any, *, key_name: str = "") -> Any:
 
 
 def sanitize_outbound_json_str(raw: str | None) -> str:
-    """结构化脱敏 JSON 字符串字段与坐标键值，始终保证产出合法 JSON 结构。"""
     text = str(raw or "")
     stripped = text.strip()
     if stripped and stripped[0] in "{[":
@@ -142,7 +135,6 @@ def sanitize_outbound_json_str(raw: str | None) -> str:
 
 
 def sanitize_outbound_image_url(url: str | None) -> str:
-    """校验并净化外发图片 URL：拦截内网/回环私有地址(防 SSRF)，并掩码 URL 查询串中的鉴权与隐私参数。"""
     raw = str(url or "").strip()
     if not raw:
         return ""

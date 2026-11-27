@@ -1,5 +1,3 @@
-"""Mojing 业务异步消息队列(MQ)信封的 Kafka 生产者与状态消费者适配器。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -29,10 +27,6 @@ except ImportError:  # pragma: no cover - exercised through dependency checks.
 
 @dataclass(frozen=True)
 class AgentKafkaMqSettings:
-    """强类型配置参数数据模型。
-
-    配置管理: 封装环境参数与功能开关阈值，集中校验参数有效性防止配置错误引发灾难性事故。
-    """
 
     driver: str
     bootstrap_servers: str
@@ -55,10 +49,6 @@ class AgentKafkaMqSettings:
 
 @dataclass(frozen=True)
 class ConsumeResult:
-    """业务上下文与交互状态传递载体。
-
-    数据规范: 统一跨层通信数据结构，明确字段边界与默认值，便于序列化与全链路排查追踪。
-    """
 
     received: int
     handled: int
@@ -70,7 +60,6 @@ class ConsumeResult:
 
 
 class KafkaEnvelopePublisher:
-    """长生命周期 JSON 业务消息信封 Kafka 生产者(支持同步底层非阻塞包装与批量冲刷)。"""
 
     def __init__(
         self,
@@ -170,7 +159,6 @@ class KafkaEnvelopePublisher:
         extra_headers: dict[str, str] | None = None,
         flush: bool = True,
     ) -> dict[str, Any]:
-        """异步线程池包装：防止同步阻塞的 ''confluent_kafka.flush()'' 卡死主 asyncio 事件循环。"""
         return await asyncio.to_thread(
             self.publish,
             envelope,
@@ -189,7 +177,6 @@ class KafkaEnvelopePublisher:
 
 
 class KafkaStatusConsumerWorker:
-    """面向 Agent ''RuntimeTask'' 状态回传更新的常驻 Kafka 状态消费者(含死信队列分流与手动提交位移)。"""
 
     def __init__(
         self,
@@ -481,7 +468,6 @@ class KafkaStatusConsumerWorker:
 async def _await_native_call(
     call: Callable[..., Any], /, *args: Any, **kwargs: Any
 ) -> Any:
-    """防止外层协程取消(Cancellation)过早分离尚未执行完的底层 C 扩展原生 Kafka 调用。"""
     task = asyncio.create_task(asyncio.to_thread(call, *args, **kwargs))
     try:
         return await asyncio.shield(task)

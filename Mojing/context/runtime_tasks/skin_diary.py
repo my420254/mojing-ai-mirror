@@ -1,5 +1,3 @@
-"""肌肤日记 handoff 路由事实的异步状态注入 provider。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ def _is_task_from_previous_shanghai_day(task: dict[str, Any]) -> bool:
 
 @dataclass(slots=True)
 class SkinDiaryHandoffRuntimeTaskAttentionProvider:
-    """在测肤图像分析完成后向主 Agent 注入精简的路由衔接事实(引导生成肌肤日记/报告等)。"""
 
     runtime_task_repo: Any
     action_usage_repo: Any
@@ -210,7 +207,6 @@ def _task_covers_image_analysis(
     *,
     allow_before_seconds: int = 0,
 ) -> bool:
-    """若已有联动后台任务接管了本次测肤结果，则返回 True 以避免重复提示。"""
     if not related_task or not image_task:
         return False
     status = normalize_status(related_task.get("status"))

@@ -1,15 +1,6 @@
-"""Mojing API Server — V3 兼容 V2 接口规范
-
-Endpoints:
-  POST /agent/ingress       — 统一 Agent ingress，支持 app / device / system_activation
-  GET  /admin               — Dev 调试页面
-  GET  /health              — 健康检查
-"""
-
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
 import os
 from contextlib import asynccontextmanager
@@ -19,7 +10,6 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 
 from Mojing.agent.semantic_router import warmup_semantic_router
-
 from Mojing.api.composition import build_container
 from Mojing.api.request_link import install_health_access_filter, parse_w3c_traceparent
 from Mojing.api.routes.cabinet import router as cabinet_router
@@ -29,18 +19,18 @@ from Mojing.api.routes.health import router as health_router
 from Mojing.api.routes.personal_docs import router as personal_docs_router
 from Mojing.api.routes.task_actions import router as task_actions_router
 from Mojing.api.schemas import make_error_payload
-from Mojing.config import make_backend_agent_projection_token
 from Mojing.infra.rate_limiter import Priority, make_rate_limiter
 from Mojing.runtime.snowflake import next_uuidv7_trace_id
 
-
-_PUBLIC_PROBE_PATHS = frozenset({
-    "/health",
-    "/health/metrics",
-    "/healthz",
-    "/readyz",
-    "/metrics",
-})
+_PUBLIC_PROBE_PATHS = frozenset(
+    {
+        "/health",
+        "/health/metrics",
+        "/healthz",
+        "/readyz",
+        "/metrics",
+    }
+)
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
 
@@ -55,8 +45,10 @@ def _is_local_benchmark_bypass_allowed(request: Request) -> bool:
     if env_flag not in {"1", "true", "yes"}:
         return False
     run_env = (
-        os.getenv("ENV") or os.getenv("MOJING_ENV") or os.getenv("APP_ENV") or ""
-    ).strip().lower()
+        (os.getenv("ENV") or os.getenv("MOJING_ENV") or os.getenv("APP_ENV") or "")
+        .strip()
+        .lower()
+    )
     if run_env in {"prod", "production"}:
         return False
     bench_hdr = request.headers.get("X-Mojing-Direct-Benchmark", "").strip()
@@ -89,7 +81,6 @@ app.state.rate_limiter = rate_limiter
 
 @app.middleware("http")
 async def gateway_rate_limit_middleware(request: Request, call_next):
-    """生产环境入口准入控制中间件：串联租户令牌桶、模型 RPM/TPM 配额与过载降载保护。"""
     enabled = os.getenv("AGENT_RATE_LIMIT_ENABLED", "true").strip().lower() in (
         "true",
         "1",
@@ -167,10 +158,11 @@ async def gateway_rate_limit_middleware(request: Request, call_next):
 
 @app.middleware("http")
 async def internal_gateway_auth_middleware(request: Request, call_next):
-    """唯一大门内部鉴权门禁（G-SEC-01）：拦截未携带网关/业务总管凭证的直连 :8003 请求。"""
     if _is_public_probe_path(request.url.path):
         return await call_next(request)
-    if _has_valid_internal_gateway_auth(request) or _is_local_benchmark_bypass_allowed(request):
+    if _has_valid_internal_gateway_auth(request) or _is_local_benchmark_bypass_allowed(
+        request
+    ):
         return await call_next(request)
     trace_id = getattr(request.state, "trace_id", None)
     return JSONResponse(
@@ -185,7 +177,6 @@ async def internal_gateway_auth_middleware(request: Request, call_next):
 
 @app.middleware("http")
 async def trace_header_middleware(request: Request, call_next):
-    """在响应头回显 ''X-Trace-Id''，并为每个 HTTP 请求包裹 OpenTelemetry 链路追踪 Span。"""
     raw_header = request.headers.get("X-Trace-Id")
     if not raw_header:
         raw_header = parse_w3c_traceparent(request.headers.get("traceparent"))
@@ -240,6 +231,7 @@ async def startup() -> None:
     cron_repo = getattr(cron_sched, "_repo", None)
     if cron_repo is not None:
         import inspect
+
         from Mojing.agent.background.cron_scheduler import ensure_system_dream_cron_job
         from Mojing.storage.cron_repo import CronRepository
 
@@ -285,7 +277,6 @@ async def _warm_model_tls_pool(model_inst: object) -> None:
 async def _prewarm_hot_chat_components(
     container, *, warmup_router: bool = True
 ) -> None:
-    """lifespan 启动阶段同步预热 Langfuse、chat 通道模型连接池与 ONNX 语义路由，消除首句冷启动。"""
     import time
 
     t0 = time.perf_counter()
@@ -352,7 +343,6 @@ async def _prewarm_hot_chat_components(
 async def _periodic_prefix_cache_renewal_loop(
     container, *, interval_s: float | None = None
 ) -> None:
-    """启动后立即预热常驻前缀缓存，并每 45 分钟（早于 3600s TTL）自动续期刷新。"""
     if interval_s is None:
         raw_interval = os.getenv("MOJING_PREFIX_CACHE_RENEW_INTERVAL_S", "").strip()
         try:
@@ -380,10 +370,8 @@ async def _periodic_prefix_cache_renewal_loop(
 
 
 async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) -> None:
-    """后台异步预热/续期主对话静态前缀缓存（L1+L2+L3），避免冷建表或 1h TTL 过期毛刺。"""
     import inspect
     import time
-
     from typing import Any
 
     from Mojing.agent.shared import (
@@ -405,7 +393,11 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
     main_agent = getattr(container, "main_agent", None)
     models_to_warm: list[tuple[str, VolcengineChatModel]] = []
     seen_model_names: set[str] = set()
-    for tier_name, candidate_llm in (("pro", llm), ("lite", lite_llm), ("mini", mini_llm)):
+    for tier_name, candidate_llm in (
+        ("pro", llm),
+        ("lite", lite_llm),
+        ("mini", mini_llm),
+    ):
         if (
             isinstance(candidate_llm, VolcengineChatModel)
             and getattr(candidate_llm.config, "prefix_cache", False)
@@ -442,7 +434,9 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
     for surface in ("app", "device"):
         try:
             dev_modes: tuple[bool, ...] = (False, True) if surface == "app" else (True,)
-            base_caps = AgentCapabilities(prompt_surface=surface, device_enabled=dev_modes[0])
+            base_caps = AgentCapabilities(
+                prompt_surface=surface, device_enabled=dev_modes[0]
+            )
             builder = await main_agent.make_context_builder(
                 MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
                 stage=DEFAULT_JOURNEY_STAGE,
@@ -450,7 +444,9 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
             )
             stable_parts = list(getattr(builder, "_stable_sections", []) or [])
             skill_reg = getattr(builder, "_skill_registry", None)
-            if skill_reg is not None and getattr(builder, "_include_skill_index", False):
+            if skill_reg is not None and getattr(
+                builder, "_include_skill_index", False
+            ):
                 idx = (
                     skill_reg.render_index()
                     if hasattr(skill_reg, "render_index")
@@ -463,7 +459,9 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
             )
             bundles = extra_tool_bundles if surface == "app" else ((),)
             for dev_enabled in dev_modes:
-                caps = AgentCapabilities(prompt_surface=surface, device_enabled=dev_enabled)
+                caps = AgentCapabilities(
+                    prompt_surface=surface, device_enabled=dev_enabled
+                )
                 for extra_tools in bundles:
                     session_registry = main_agent.make_tool_registry(
                         MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
@@ -471,7 +469,11 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
                         capabilities=caps,
                     )
                     exp_state = getattr(session_registry, "exposure_state", None)
-                    if extra_tools and exp_state is not None and hasattr(exp_state, "expose"):
+                    if (
+                        extra_tools
+                        and exp_state is not None
+                        and hasattr(exp_state, "expose")
+                    ):
                         exp_state.expose(*extra_tools)
                     if hasattr(session_registry, "tools") and hasattr(
                         session_registry, "visible_tool_names"

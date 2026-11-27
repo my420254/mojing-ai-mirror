@@ -1,5 +1,3 @@
-"""基于 5 步 LangGraph 工作流的内部深度报告重新生成路由。"""
-
 from __future__ import annotations
 
 import uuid
@@ -31,7 +29,6 @@ class _RegenerateRequest(BaseModel):
 async def _regenerate_guard(
     db: object, user_id: str, source_image_url: str
 ) -> tuple[str, JSONResponse | None]:
-    """前置门禁：当配额不足、缺少测肤自拍或查询前提不满足时，在调用大模型前直接拦截重生成请求。"""
     if db is None:
         return source_image_url, None
     if not is_uuid(user_id):

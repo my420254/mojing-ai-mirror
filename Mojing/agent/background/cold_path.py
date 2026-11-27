@@ -1,9 +1,3 @@
-"""ColdPathHook —— 回合结束后的冷路径待办(Obligations)异步抽取钩子。
-
-冷路径不再产生无意义的通用话题提醒，仅精确抽提用户显式诉求或智能体承诺的持久化履约事项
-(如测肤完成后触发深度报告/入柜确认卡)，并在前置依赖事件达成时自动唤醒派发。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -44,7 +38,6 @@ def _load_split_prompt(path: Path) -> tuple[str, str]:
 
 
 class ColdPathHook(PostrunHook):
-    """从最近完结的一轮对话中抽提待后续依赖满足后执行的履约义务。"""
 
     def __init__(
         self,
@@ -408,7 +401,6 @@ def _normalize_cancel_items(raw: Any) -> list[str]:
 
 
 def _action_already_submitted(ctx: TurnContext, action_type: str) -> bool:
-    """判断本轮对话中是否已经同步提交过同类型动作，防止冷路径重复建单。"""
     if action_type not in _SUPPORTED_OBLIGATION_ACTIONS:
         return False
 

@@ -1,5 +1,3 @@
-"""DeepReportSubagent — 深度分析报告子 Agent."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -44,15 +42,6 @@ def _load_prompt() -> str:
 
 
 class DeepReportSubagent(SubagentBase):
-    """深度报告子 Agent。
-
-    组装层只声明五组能力：
-      - Stable prompt: prompt/system.md + workspace/SOUL.md + compliance.md
-      - Dynamic context: USER/SOUL + 当前/指定深度报告
-      - Attention: evidence and runtime state providers
-      - Tools: deep_research / check_runtime_status / retrieve_evidence
-      - Post-turn: postprocess.py / cold_path
-    """
 
     name = "deep_report"
 

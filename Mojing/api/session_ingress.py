@@ -1,13 +1,3 @@
-"""Mojing 主会话 ingress 协调器。
-
-这层只负责把业务输入翻译成 SessionIngressItem 并入队：
-
-  - HTTP 用户消息 -> user_message ingress
-  - 后台完成事实 -> system_activation ingress
-  - request-local execution context 保存在进程内
-  - 真正的 dropped / preempt / busy 决策由 scheduler 负责
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +33,6 @@ AttentionPacketsCallback = Callable[[list[AttentionPacket]], None]
 
 @dataclass(slots=True)
 class UserTurnExecutionContext:
-    """HTTP 请求作用域内的单回合执行上下文。"""
 
     ingress_id: str
     session_key: str
@@ -79,7 +68,6 @@ class UserTurnExecutionContext:
 
 @dataclass(slots=True)
 class SystemActivationExecutionContext:
-    """用于主会话主动提醒触达的后台唤醒执行上下文。"""
 
     ingress_id: str
     session_key: str
@@ -96,7 +84,6 @@ TurnRunner = Callable[[UserTurnExecutionContext], Awaitable[None]]
 
 
 class MainSessionIngressCoordinator:
-    """连接 SimpleClaw 会话并发准入调度器与 Mojing 轮次执行器的桥接适配器。"""
 
     def __init__(
         self,
@@ -588,7 +575,6 @@ class MainSessionIngressCoordinator:
         source_type: str,
         source_id: str,
     ) -> str:
-        """在不暴露任何外部业务工具的前提下，生成只读主动提醒文本。"""
         context_metadata = {
             "tenant_key": ctx.tenant_key,
             "session_key": ctx.session_key,

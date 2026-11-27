@@ -1,9 +1,3 @@
-"""肌肤日记子智能体专属的对话后置文档整理钩子。
-
-该钩子的更新范围刻意收窄于全局后置钩子：
-仅维护 ''USER.md'' 肤况分节、''SOUL.md'' 与 ''SKIN_DIARY_TODO.md''，避免越界改写其他档案。
-"""
-
 from __future__ import annotations
 
 import re
@@ -237,7 +231,6 @@ class _RemoveSoulNoteTool(_TrackedDocumentTool):
 
 
 class SkinDiaryPostprocessHook(PostrunHook):
-    """肌肤日记子智能体对话回合结束后的异步档案文档维护处理器。"""
 
     def __init__(self, llm: LLMProvider, document_repo: DocumentRepository) -> None:
         self._llm = llm

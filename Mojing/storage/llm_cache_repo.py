@@ -1,5 +1,3 @@
-"""大模型供应商侧静态前缀缓存状态存储仓储（Redis + 进程内兜底）。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +14,6 @@ _DEFAULT_TTL_S = 3600
 
 @dataclass(slots=True)
 class PrefixCacheRecord:
-    """单个活跃中的模型 Responses 静态前缀缓存(Prefix Cache)条目。"""
 
     id: int
     response_id: str
@@ -25,7 +22,6 @@ class PrefixCacheRecord:
 
 
 class LLMCacheRepository:
-    """读写 Redis 中的静态前缀缓存 ID（已从 PostgreSQL 迁出）。"""
 
     def __init__(self, db: Any = None, *, redis_client: Any | None = None) -> None:
         self._db = db

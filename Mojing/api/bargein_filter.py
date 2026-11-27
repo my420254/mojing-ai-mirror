@@ -1,9 +1,3 @@
-"""Cascade semantic barge-in decision engine for duplex voice interaction.
-
-解决语音交互中单纯依靠物理 VAD 导致的“嗯/啊”语气词误打断问题，
-同时结合语法连词逃逸门控，避免单纯静态正则无法应对自然语言转折的缺陷。
-"""
-
 from __future__ import annotations
 
 import re
@@ -13,7 +7,6 @@ from loguru import logger
 
 
 class BargeInDecision(str, Enum):
-    """打断判定结果。"""
 
     PASSIVE_LISTEN = "PASSIVE_LISTEN"
     IMMEDIATE_STOP = "IMMEDIATE_STOP"
@@ -21,12 +14,6 @@ class BargeInDecision(str, Enum):
 
 
 class CascadeBargeInEngine:
-    """三级级联打断决策引擎。
-
-    - Level 1: 0ms 纯独立语气词白名单与强阻断黑名单
-    - Level 2: 启发式转折连词与疑问句逃逸门控(破除“好，那换一个”的穷举死穴)
-    - Level 3: 端侧极轻量模型/兜底判定
-    """
 
     _SOLO_BACKCHANNELS = frozenset(
         {
@@ -66,7 +53,6 @@ class CascadeBargeInEngine:
 
     @classmethod
     def evaluate(cls, streaming_text: str) -> BargeInDecision:
-        """评估端侧流式 ASR 文本的打断意图。"""
         text = streaming_text.strip()
         if not text:
             return BargeInDecision.PASSIVE_LISTEN
@@ -98,7 +84,6 @@ class CascadeBargeInEngine:
 
     @classmethod
     def _edge_classifier_or_fallback(cls, text: str) -> BargeInDecision:
-        """端侧超轻量分类器 / 启发式兜底。"""
         if re.match(r"^(好|行|嗯|对|哦){2,4}[呀吧呢啊]*$", text):
             return BargeInDecision.PASSIVE_LISTEN
         return BargeInDecision.INTENT_SHIFT

@@ -1,13 +1,3 @@
-"""会话互斥锁护栏与跨实例(跨 Pod)流式生成中止信号(''Mojing.infra.session_guard'')。
-
-核心能力：
-1. 会话互斥锁(Session Exclusivity Lock)：
-   - 当用户在对话中连续连发消息时，通过 ''lock:session:{session_id}'' 防止并发 ReAct 循环写乱同一会话历史。
-2. 跨 Pod 流式生成中止信号(Cross-Pod Abort Signal)：
-   - 当用户在任意 API 网关节点点击“停止生成”或触发语音打断(Barge-in)时，设置 ''abort:session:{session_id}''；
-   - 位于任意实例上的流式消费协程均可实时感知该标志，立即断开 LLM 连接，节省无用 Token 开销。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +27,6 @@ end
 
 
 class SessionGuard:
-    """统一管理会话级互斥锁、看门狗租约续期与跨节点流式中断信号。"""
 
     def __init__(
         self,
@@ -60,12 +49,10 @@ class SessionGuard:
         self._local_aborted: dict[str, float] = {}
 
     def is_fencing_lost(self, session_key: str) -> bool:
-        """检查执行期间锁租约是否已失效或过期(隔离 Fencing 校验)。"""
         key = f"mojing:lock:session:{session_key}"
         return key in self._fencing_lost_keys
 
     def _start_watchdog(self, key: str, token: str) -> None:
-        """启动异步后台看门狗协程，每隔 ''lock_ttl_s / 3'' 自动为当前持有的锁续期 TTL。"""
         self._cancel_watchdog(key)
         self._fencing_lost_keys.discard(key)
         interval = max(0.2, float(self._lock_ttl_s) / 3.0)
@@ -121,11 +108,6 @@ class SessionGuard:
             return self._local_locks[session_key]
 
     async def acquire_session_lock(self, session_key: str) -> tuple[bool, str]:
-        """尝试获取指定会话单回合的互斥排他锁。
-
-        返回：
-            成功返回 ''(True, token)''；若会话繁忙已被占用则返回 ''(False, reason)''。
-        """
         token = uuid.uuid4().hex
         key = f"mojing:lock:session:{session_key}"
         self._fencing_lost_keys.discard(key)
@@ -155,7 +137,6 @@ class SessionGuard:
         return True, token
 
     async def release_session_lock(self, session_key: str, token: str) -> None:
-        """仅当调用方持有有效锁令牌时，停止看门狗并安全释放会话锁，防止误删他人锁。"""
         key = f"mojing:lock:session:{session_key}"
         if self._redis is not None:
             if not token:
@@ -187,11 +168,6 @@ class SessionGuard:
     async def lock(
         self, session_key: str, timeout_s: float = 30.0
     ) -> AsyncIterator[None]:
-        """用于持有会话单回合互斥锁的异步上下文管理器。
-
-        若配置了底层 ''ScopeLockRegistry''，则直接委托其双层锁实现
-        (进程内本地互斥 + ''python-redis-lock'' 看门狗分布式续租)。
-        """
         if self._scope_locks is not None:
             scope_key = f"session:{session_key}"
             async with self._scope_locks.hold(scope_key, timeout_s=timeout_s):
@@ -218,7 +194,6 @@ class SessionGuard:
             await self.release_session_lock(session_key, token)
 
     async def trigger_abort(self, session_key: str) -> None:
-        """广播中止信号，通知全集群所有节点立即停止该会话正在进行的生成流。"""
         key = f"mojing:abort:session:{session_key}"
         self._local_aborted[session_key] = time.monotonic() + float(self._abort_ttl_s)
         if self._redis is not None:
@@ -231,7 +206,6 @@ class SessionGuard:
                 logger.warning("Failed to emit abort signal to Redis: {}", exc)
 
     async def is_aborted(self, session_key: str) -> bool:
-        """检查当前会话是否已被下发流式中止信号。"""
         exp = self._local_aborted.get(session_key)
         if exp is not None:
             if time.monotonic() < exp:
@@ -253,7 +227,6 @@ class SessionGuard:
         return False
 
     async def clear_abort(self, session_key: str) -> None:
-        """在开启新一轮对话执行前清除陈旧的中止标志，防止新回合误伤。"""
         self._local_aborted.pop(session_key, None)
         key = f"mojing:abort:session:{session_key}"
         if self._redis is not None:

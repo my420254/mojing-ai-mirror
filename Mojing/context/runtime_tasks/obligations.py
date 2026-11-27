@@ -1,5 +1,3 @@
-"""面向主 Agent 的义务派发类运行时任务状态事实提取。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ _ACTION_FACTS = {
 
 @dataclass(slots=True)
 class ObligationRuntimeTaskAttentionProvider:
-    """注入当前处于活跃状态的后台义务任务列表，防止主 Agent 重复创建同一任务。"""
 
     runtime_task_repo: Any
     source: str = "obligation_runtime_task"

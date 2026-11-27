@@ -1,19 +1,3 @@
-"""SubagentRunner — 子 Agent 的无状态执行器。
-
-职责：
-  接收预加载的消息历史 + ContextBuilder + ToolRegistry，
-  运行一轮 ReactLoop，返回(更新后的消息历史，回复文本)。
-
-不负责：
-  - DB 持久化(由调用方 SubagentStore 负责)
-  - 会话生命周期管理
-  - 路由判断
-
-设计原则：
-  保持无状态。SubagentStore(Mojing 层)持有 LLM 并包装持久化逻辑；
-  SubagentRunner 只做"一次 ReactLoop 执行"这一件事。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,7 +18,6 @@ from Mojing.tools.registry import ToolRegistry
 
 
 class SubagentRunner:
-    """执行单轮子 Agent 对话，不管理状态，不做持久化。"""
 
     def __init__(self, llm: LLMProvider) -> None:
         self._llm = llm
@@ -60,37 +43,6 @@ class SubagentRunner:
         interrupt_event: asyncio.Event | None = None,
         on_loop_created: Callable[[ReactLoop], None] | None = None,
     ) -> tuple[list[Message], str]:
-        """执行一轮子 Agent 对话。
-
-        Args:
-            message:          本轮用户输入。
-            history:          从 DB 预加载的 Message 对象列表(调用方反序列化)。
-            context_builder:  子 Agent 专用的 ContextBuilder 实例。
-            tool_registry:    子 Agent 专用的 ToolRegistry 实例。
-            dynamic_context_sections:
-                              本轮结构化动态上下文。
-            media:            本轮用户真实上传的图片 URL / data URI，会持久化到历史。
-            model_media:      仅本轮模型可见的图片列表，可包含系统附加的历史复核图。
-            on_token:         每个文本 token 的流式回调(可选，用于直连 SSE 推送)。
-            consolidated_from: 兼容旧调用方的本地工作窗口起始指针。
-            history_offset:    当前 history[0] 对应的全局消息序号。
-            attention_packets:
-                              本轮结构化注意力包。
-            context_metadata:
-                              provider 可读的元数据，SimpleClaw 不解释业务含义。
-            on_prompt_messages:
-                              可选调试观察回调。每次调用模型前，收到最终
-                              RuntimeInputItem 列表；不影响执行路径。
-            on_attention_packets:
-                              可选调试观察回调。每次 ContextBuilder 完成
-                              packet 生命周期过滤后，收到本次实际注入的
-                              AttentionPacket 列表。
-
-        Returns:
-            (updated_history, reply_text)
-            updated_history 包含本轮新增的 UserMessage + AssistantMessage。
-            调用方负责将新增部分持久化到 DB。
-        """
         loop = ReactLoop(
             llm=self._llm,
             tool_registry=tool_registry,

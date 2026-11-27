@@ -1,9 +1,3 @@
-"""肌肤日记子智能体专用的上下文与注意力提供者装配。
-
-本模块保持子智能体的组装高度声明式：子智能体仅声明需要接入的 Provider 分组，
-具体的数据库读取与提示词文案拼装职责完全收敛在各 Provider 内部。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -29,7 +23,6 @@ _ACTIVE_GENERATION_STATUSES = {"queued", "running", "wait_external"}
 
 
 def skin_diary_document_provider(document_repo) -> DocumentContextProvider:
-    """供肌肤日记子智能体读取的租户动态持久化档案文档组。"""
 
     return DocumentContextProvider(
         document_repo=document_repo,
@@ -45,7 +38,6 @@ def skin_diary_document_provider(document_repo) -> DocumentContextProvider:
 
 @dataclass(slots=True)
 class SkinDiaryResultContextProvider:
-    """仅将最近一次已生成的肌肤日记结果作为轻量动态上下文注入提示词。"""
 
     runtime_task_repo: RuntimeTaskRepository | None = None
     skin_diary_service: SkinDiaryServiceClient | None = None
@@ -139,7 +131,6 @@ class SkinDiaryResultContextProvider:
 
 @dataclass(slots=True)
 class SkinDiaryImageUploadAttentionProvider:
-    """面向肌肤日记子智能体的本轮新上传图片注意力提醒。"""
 
     source: str = "skin_diary_image_upload_state"
     priority: int = 10
@@ -168,7 +159,6 @@ class SkinDiaryImageUploadAttentionProvider:
 
 @dataclass(slots=True)
 class SkinDiaryHandoffContractAttentionProvider:
-    """将主智能体传来的结构化移交(Handoff)契约转换为子智能体单轮执行注意力指令。"""
 
     source: str = "skin_diary_handoff_contract"
     priority: int = 85

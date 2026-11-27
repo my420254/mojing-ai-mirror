@@ -1,10 +1,3 @@
-"""子智能体能力定义契约。
-
-''SubagentBase'' 描述持久化子智能体通道(Lane)的运行形态；''SubagentDefinition'' 描述
-某项子智能体能力应如何暴露、被路由选择以及受治理约束。将两者刻意分离，使同一套框架契约
-可以统一表达持久化业务子智能体、临时派生 Worker 以及外部智能体。
-"""
-
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -36,7 +29,6 @@ SubagentResultContract = Literal[
 
 @dataclass(slots=True)
 class SubagentToolPolicy:
-    """单个子智能体能力的工具暴露边界与允许清单策略。"""
 
     allowed_tools: list[str] = field(default_factory=list)
     disallowed_tools: list[str] = field(default_factory=list)
@@ -48,11 +40,6 @@ class SubagentToolPolicy:
 
 @dataclass(slots=True)
 class SubagentDefinition:
-    """单个子智能体能力的声明式元信息契约。
-
-    本对象本身不是执行器，而是面向运行时层声明“该子智能体职责是什么、
-    如何接收父级上下文、允许调用哪些工具、以及执行产物如何回传主会话”的统一描述。
-    """
 
     name: str
     description: str = ""
@@ -129,7 +116,6 @@ class SubagentDefinition:
         return self.adapter.matches(session_key)
 
     def to_descriptor(self) -> dict[str, Any]:
-        """生成对提示词渲染与工具目录暴露安全的精简能力描述符字典。"""
 
         return {
             "name": self.name,

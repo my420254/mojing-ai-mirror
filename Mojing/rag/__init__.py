@@ -1,5 +1,3 @@
-"""面向复杂健康/医美文档的混合 RAG 检索与企业级文档入库解析子包。"""
-
 from Mojing.rag.doc_ingestion import (
     ParentChildChunk,
     ParsedDocument,

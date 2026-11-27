@@ -1,12 +1,3 @@
-"""基于 PostgreSQL + pgvector HNSW 的用户长期记忆持久化仓储。
-
-特性：
-- 写入端计算 384 维 MiniLM 句向量并直存 `embedding vector(384)`（配备 HNSW 余弦索引）；
-- 彻底剔除 `embedding_json` 与 Python 内存全表扫描，粗排由 PG `ORDER BY embedding <=> $vec LIMIT K` 完成；
-- 精排融合 pgvector 余弦相似度 + 2/3-gram BM25 + RRF + Ebbinghaus 衰减 + importance；
-- 双时态状态机（active / outdated / conflicted / archived）保留完整版本演化链与 superseded_by。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -89,7 +80,6 @@ def compute_ebbinghaus_retention(
     *,
     half_life_days: float = 30.0,
 ) -> float:
-    """计算融合复习次数(access_count)与重要度(importance 1..5)的 Ebbinghaus 记忆保持率。"""
     age = max(0.0, float(age_days))
     acc = max(0, int(access_count))
     imp = _clamp_importance(importance)
@@ -101,7 +91,6 @@ def compute_ebbinghaus_retention(
 
 
 def _format_pgvector(vec: Any) -> str | None:
-    """将 384 维浮点序列格式化为 pgvector `'[v1,v2,...]'` 文本字面量。"""
     if vec is None:
         return None
     try:
@@ -114,7 +103,6 @@ def _format_pgvector(vec: Any) -> str | None:
 
 
 async def _aencode_pgvector(text: str) -> str | None:
-    """异步编码 384 维 MiniLM 句向量并格式化为 pgvector 字符串。"""
     vec = await aencode_semantic_text(text)
     return _format_pgvector(vec)
 
@@ -127,13 +115,6 @@ def rank_memory_items(
     min_relevance: float = 0.0,
     now: datetime | None = None,
 ) -> list[MemoryItem]:
-    """按 Hybrid v3 对 PG HNSW 粗排召回的活跃记忆精排：
-
-    - 始终剔除非 `active` 状态条目（`outdated` / `conflicted` / `archived` 绝不污染工作记忆）；
-    - 复用 PG `pgvector` HNSW 计算的 `vec_score`（无向量时自动退化 BM25 词法），
-      结合 2/3-gram BM25 + RRF + Ebbinghaus 记忆保持率精排；
-    - 严格保持输入排列无关性（Permutation Invariant）。
-    """
     active_items = [
         it
         for it in items
@@ -234,7 +215,6 @@ def rank_memory_items(
 
 
 class AgentMemory(Memory):
-    """按租户严格隔离的 PostgreSQL + pgvector HNSW 长期记忆读写实现。"""
 
     def __init__(
         self, db: PostgresDatabase, tenant_key: str, source: str = "main"
@@ -249,7 +229,6 @@ class AgentMemory(Memory):
         self._touch_loop: asyncio.AbstractEventLoop | None = None
 
     async def get_active(self, key: str) -> MemoryItem | None:
-        """按 topic 精确读取当前 active 条目（供 MemoryKeeper 幂等去重与冲突判定）。"""
         clean_key = str(key or "").strip()
         if not clean_key:
             return None
@@ -281,7 +260,6 @@ class AgentMemory(Memory):
         )
 
     async def supersede(self, old_key: str, *, new_key: str) -> bool:
-        """将活跃旧主题条目标记为 outdated，并记录 valid_to 与 superseded_by。"""
         clean_old = str(old_key or "").strip()
         clean_new = str(new_key or "").strip()
         if not clean_old or not clean_new or clean_old == clean_new:
@@ -422,7 +400,6 @@ class AgentMemory(Memory):
     async def _insert_outdated_snapshot(
         self, conn: Any, memory_id: str, key: str, existing: Any
     ) -> None:
-        """将旧版活跃记忆复制为不可变 outdated 快照并记录 valid_to / superseded_by。"""
         hist_id = f"{memory_id}:hist:{uuid.uuid4().hex[:12]}"
         old_valid_from = _rec_get(existing, "valid_from") or _rec_get(
             existing, "created_at"
@@ -697,7 +674,6 @@ class AgentMemory(Memory):
         query_embedding: Any | None = None,
         min_relevance: float = 0.0,
     ) -> list[MemoryItem]:
-        """PG pgvector HNSW 粗排 + BM25/Ebbinghaus/importance 混合精排。"""
         records = await self.list_exact_records() if include_records else []
         record_keys = {item.key for item in records}
         q = str(query or "").strip()

@@ -1,19 +1,3 @@
-"""
-【任务完工事实事件协议 (Runtime Completion Event Protocol)】
-
-================================================================================
-【一、模块定位与设计哲学】
-'RuntimeCompletionEvent' 是后台异步作业执行到达终态(成功、失败、超时、取消)时产出的
-“标准化完工事实契约”。
-
-【二、与底层 MQ/Worker 的清晰解耦】
-- 本协议不关心底层 Worker 是通过 Celery、Kafka 还是 Redis Streams 执行的；
-- 它只负责完整描述：哪个任务完成、针对哪个租户和会话、最终结果摘要是什么、智能体如果通知用户该说什么('reminder_text')；
-- 最关键的是：它携带了 'delivery_policy'(递送策略)，指导下游路由器决定是“主动弹窗打扰用户”
-  还是“等用户下次发话时悄悄提醒”。
-================================================================================
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -54,7 +38,6 @@ def make_completion_event_id(
     tenant_key: str,
     dedupe_key: str | None = None,
 ) -> str:
-    """根据租户和去重指纹生成确定性的事件 ID (SHA256 前 32 位)，无去重键则使用随机 UUID"""
     tenant = str(tenant_key or "").strip()
     dedupe = str(dedupe_key or "").strip()
     if tenant and dedupe:
@@ -64,35 +47,6 @@ def make_completion_event_id(
 
 @dataclass(slots=True)
 class RuntimeCompletionEvent:
-    """待向会话递送的异步任务完工事实对象数据类
-
-    【属性详解】:
-        tenant_key (str): 归属租户唯一标识。
-        session_key (str): 归属会话唯一标识。
-        task_id (str): 关联的异步任务唯一 ID。
-        task_type (str): 业务任务类型。
-        status (RuntimeCompletionStatus): 任务完工状态 (succeeded / failed / cancelled 等)。
-        summary (str): 结果摘要(内部审计与日志)。
-        reminder_text (str): 提醒话术指引(供模型参考如何开口告诉用户)。
-        source_session_key (str | None): 跨会话调度时的源会话标识。
-        source_type (str): 来源实体类型(默认 "runtime_task")。
-        source_id (str | None): 来源实体 ID(默认同 task_id)。
-        business_ref_type (str | None): 关联的业务对象类型(如 "skin_report")。
-        business_ref_id (str | None): 关联的业务对象 ID。
-        trace_id (str | None): 链路追踪 ID。
-        dedupe_key (str | None): 幂等防重键。
-        delivery_policy (RuntimeCompletionDeliveryPolicy): 递送策略(默认 notify_or_next_turn)。
-        payload_json (dict[str, Any]): 任务产出的完整结果字典。
-        consume_status (RuntimeCompletionConsumeStatus): 当前消费状态(默认 pending)。
-        activation_kind (str | None): 转化为主动唤醒请求时的动作细类名。
-        activation_ingress_id (str | None): 若转化为了主动唤醒入队，记录对应的 ingress_id。
-        consumed_by (str | None): 最终被谁消费(如 "attention_provider" 或 "system_activation")。
-        error (str | None): 失败错误日志。
-        event_id (str): 事件唯一标识。
-        created_at_ms (int): 创建毫秒时间戳。
-        updated_at_ms (int): 更新毫秒时间戳。
-        expires_at_ms (int | None): 过期失效毫秒时间戳。
-    """
 
     tenant_key: str
     session_key: str
@@ -121,7 +75,6 @@ class RuntimeCompletionEvent:
     expires_at_ms: int | None = None
 
     def __post_init__(self) -> None:
-        """初始化后校验与默认值自动推导"""
         self.tenant_key = str(self.tenant_key or "").strip()
         self.session_key = str(self.session_key or "").strip()
         self.task_id = str(self.task_id or "").strip()
@@ -154,17 +107,14 @@ class RuntimeCompletionEvent:
 
     @property
     def effective_source_id(self) -> str:
-        """获取有效来源 ID"""
         return str(self.source_id or self.task_id or "").strip()
 
     def is_expired(self, now_ms: int | None = None) -> bool:
-        """检查本完工事件是否已超过有效期"""
         if self.expires_at_ms is None:
             return False
         return (now_ms if now_ms is not None else _now_ms()) >= self.expires_at_ms
 
     def to_activation_request(self) -> SystemActivationRequest:
-        """将完工事件包装转化为主动的会话唤醒请求 (SystemActivationRequest)"""
         payload = dict(self.payload_json or {})
         payload.update(
             {
@@ -194,5 +144,4 @@ class RuntimeCompletionEvent:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """序列化为字典字典"""
         return asdict(self)

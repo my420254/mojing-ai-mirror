@@ -281,16 +281,11 @@ def _make_backend_api_url(override_key: str, path: str) -> str:
 
 
 def make_volcengine_search_url() -> str:
-    """返回天气卡片与外网检索专用的豆包定制搜索接口地址。"""
 
     return os.getenv("VOLCENGINE_SEARCH_URL", "https://open.feedcoopapi.com/search_api/web_search").strip()
 
 
 def make_volcengine_search_api_key() -> str:
-    """返回专用于豆包搜索服务的独立 API Key。
-
-    安全边界：该密钥具有独立的计费配额与访问权限域，严禁静默回退读取主对话模型 Key。
-    """
 
     return os.getenv("VOLCENGINE_SEARCH_API_KEY", "").strip()
 
@@ -300,8 +295,6 @@ def make_weather_timeout_s() -> float:
 
 
 def make_llm_config() -> VolcengineConfig:
-    """主 Agent / 子 Agent 用的 pro 模型，启用 prefix cache。
-    """
     api_key = os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
     return VolcengineConfig(
         api_key=api_key,
@@ -312,9 +305,6 @@ def make_llm_config() -> VolcengineConfig:
 
 
 def make_hook_llm_config() -> VolcengineConfig:
-    """后台异步任务(postprocess / cold path)用的 lite 模型，独立实例。
-
-    """
     api_key = os.getenv("VOLCENGINE_HOOK_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
     return VolcengineConfig(
         api_key=api_key,
@@ -325,7 +315,6 @@ def make_hook_llm_config() -> VolcengineConfig:
 
 
 def make_llm_fallback_config() -> VolcengineConfig:
-    """主链路熔断/容灾备用模型配置 (默认降级为 Lite 模型，保证高可用不宕机)。"""
     api_key = (
         os.getenv("VOLCENGINE_FALLBACK_API_KEY", "").strip()
         or os.getenv("VOLCENGINE_HOOK_API_KEY", "").strip()
@@ -341,7 +330,6 @@ def make_llm_fallback_config() -> VolcengineConfig:
 
 
 def make_lite_llm_config() -> VolcengineConfig:
-    """主力轻量档(standard)用的 lite 模型，启用全量工具静态 prefix cache。"""
     api_key = (
         os.getenv("VOLCENGINE_LITE_API_KEY", "").strip()
         or os.getenv("VOLCENGINE_HOOK_API_KEY", "").strip()
@@ -363,7 +351,6 @@ def make_lite_llm_config() -> VolcengineConfig:
 
 
 def make_mini_agent_llm_config() -> VolcengineConfig:
-    """快问快答与常规单跳工具档用的 mini 模型，启用全量工具静态 prefix cache。"""
     api_key = (
         os.getenv("VOLCENGINE_MINI_API_KEY", "").strip()
         or os.getenv("VOLCENGINE_LITE_API_KEY", "").strip()
@@ -386,7 +373,6 @@ def make_mini_agent_llm_config() -> VolcengineConfig:
 
 
 def make_redis_url() -> str:
-    """解析 Redis 连接串（专供 Cache-Aside 热缓存、分布式锁与日配额限流使用）。"""
     return (
         os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()
         or os.getenv("REDIS_URL", "").strip()
@@ -394,12 +380,6 @@ def make_redis_url() -> str:
 
 
 def make_task_queue():
-    """构建 Agent 内部轻量异步任务队列（统一采用进程内 InMemoryTaskQueue + PG agent_runtime_tasks 持久化自愈）。
-
-    架构区分：
-    - 外部 4 类高耗时领域引擎任务统一由 PG Transactional Outbox + Kafka 承载；
-    - Agent 内部后处理/记忆提炼/待办抽取/睡梦对账走进程内异步池，不再引入 Redis Streams 双套 MQ。
-    """
     from Mojing.runtime.task_queue import InMemoryTaskQueue
 
     return InMemoryTaskQueue()
@@ -414,10 +394,6 @@ def make_task_consumer_group() -> str:
 
 
 def make_dream_mutation_enabled(tenant_key: str = "") -> bool:
-    """控制 DreamSubagent 空闲整理阶段是否允许直接覆写用户长期记忆或文档。
-
-    默认值 'test' 仅对 scenario 自动化测试租户(test_*)开放直写；线上生产租户保守产出提案产物而不直接修改记忆。
-    """
 
     value = os.getenv("MOJING_DREAM_MUTATION_ENABLED", "test").strip().lower()
     if value in {"1", "true", "yes", "on", "all"}:
@@ -439,11 +415,6 @@ def make_agent_postgres_kwargs() -> dict:
 
 
 def load_compliance() -> str:
-    """读取共享合规约束文本(主 Agent + 子 Agent 共用)。
-
-    主 Agent 通过 load_stable_sections() 自动包含；子 Agent 在 make_context_builder()
-    里显式调用此函数追加到 stable_sections。
-    """
     p = _WORKSPACE / _COMPLIANCE_FILE
     if not p.exists():
         return ""
@@ -451,7 +422,6 @@ def load_compliance() -> str:
 
 
 def load_workspace_section(name: str) -> str:
-    """读取 workspace 下的单个稳定提示词文件。"""
     filename = str(name or "").strip()
     if not filename or "/" in filename or "\\" in filename:
         return ""
@@ -462,7 +432,6 @@ def load_workspace_section(name: str) -> str:
 
 
 def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> list[str]:
-    """从 workspace 目录读取稳定前缀段落（Agent -> SOUL -> TOOL -> compliance）。"""
     surface_key = _normalize_prompt_surface(prompt_surface)
     if surface_key == "device":
         return _load_device_stable_sections(stage)
@@ -470,7 +439,6 @@ def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> 
 
 
 def _load_app_stable_sections(stage: str = "novice") -> list[str]:
-    """加载 App 端统一稳定前缀段落（Agent -> SOUL -> TOOL -> compliance）。"""
     del stage
     sections = _load_existing_files(_WORKSPACE / name for name in _APP_PROMPT_FILES)
     compliance = load_compliance()
@@ -480,7 +448,6 @@ def _load_app_stable_sections(stage: str = "novice") -> list[str]:
 
 
 def _load_device_stable_sections(stage: str = "novice") -> list[str]:
-    """加载硬件魔镜端统一稳定前缀段落（device/Agent -> SOUL -> TOOL -> compliance）。"""
     del stage
     sections = _load_existing_files(_DEVICE_PROMPT_DIR / name for name in _DEVICE_PROMPT_FILES)
     compliance = load_compliance()

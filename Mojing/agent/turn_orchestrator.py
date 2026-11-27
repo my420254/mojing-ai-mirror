@@ -1,11 +1,3 @@
-"""Mojing 三档一次性前置分流路由与 MojingSessionLoop 统一执行中枢。
-
-彻底取消“规则正则快通道 / 小模型失败 / Pro 重试”串行瀑布，采用单次分流直接执行：
-- chat（Mini 档）：0 工具极速寒暄；
-- standard（Lite 档）：承载 80%+ 日常问答、天气/护肤柜/硬件/提醒/记忆等单跳或常规工具流（完整工具 + Prefix Cache）；
-- hard（Pro 档）：媒体图像、卡片回传、系统事件与跨周期深度分析/报告等重推理链路（完整工具 + Prefix Cache）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -74,7 +66,6 @@ _STATUS_QUERY_TOOLS = frozenset({"check_runtime_status"})
 
 
 def parse_tool_outcome(tool_name: str, raw_content: Any) -> dict[str, Any]:
-    """从工具原始返回文本或字典解析结构化执行状态，供终态事实性兜底校验使用。"""
     name = str(tool_name or "").strip()
     if isinstance(raw_content, Mapping):
         parsed = dict(raw_content)
@@ -103,7 +94,6 @@ def parse_tool_outcome(tool_name: str, raw_content: Any) -> dict[str, Any]:
 
 
 def _is_unsuccessful_outcome(outcome: Mapping[str, Any]) -> bool:
-    """判定单次工具结果是否属于失败/未生效。"""
     if outcome.get("ok") is False:
         return True
     tool_name = str(outcome.get("tool_name") or outcome.get("name") or "").strip()
@@ -122,7 +112,6 @@ def _is_unsuccessful_outcome(outcome: Mapping[str, Any]) -> bool:
 def _collect_unresolved_failures(
     tool_outcomes: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    """按工具名归并本轮最终未解决的工具失败记录。"""
     unresolved: list[dict[str, Any]] = []
     by_tool: dict[str, dict[str, Any] | None] = {}
     unnamed: list[dict[str, Any]] = []
@@ -149,7 +138,6 @@ def _collect_unresolved_failures(
 
 
 def _has_positive_completion_claim(text: str) -> bool:
-    """检测回复分句是否包含未经工具支撑的正向完成断言（排除否定与条件将来时承诺）。"""
     for clause in re.split(r"[。！？!\n；;，,（）()]+", str(text or "")):
         part = clause.strip()
         if not part:
@@ -164,7 +152,6 @@ def _has_positive_completion_claim(text: str) -> bool:
 
 
 def _build_safe_failure_copy(outcome: Mapping[str, Any]) -> str:
-    """为工具失败场景构造真实保守的替代说明文案。"""
     tool_name = str(outcome.get("tool_name") or outcome.get("name") or "").strip()
     reason = str(outcome.get("reason") or "").strip()
     if reason in {
@@ -214,7 +201,6 @@ def verify_turn_factuality(
     reply_text: str,
     tool_outcomes: Sequence[Mapping[str, Any]],
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
-    """对照本轮工具结构化执行状态校验终态回复，拦截工具失败或未执行设备控制却口头宣称成功的幻觉。"""
     failures = _collect_unresolved_failures(tool_outcomes)
     if failures and _has_positive_completion_claim(reply_text):
         has_other_action_success = any(
@@ -264,7 +250,6 @@ def _resolve_mini_chat_model(
     max_tokens: int = 96,
     temperature: float = 0.5,
 ) -> Any | None:
-    """按参数规格获取并缓存 Mini 档对话模型实例。"""
     pool_map = (
         getattr(container, "_langgraph_mini_chat_models", None)
         if container is not None
@@ -310,7 +295,6 @@ def _resolve_mini_chat_model(
 
 @dataclass(frozen=True, slots=True)
 class PreRouteDecision:
-    """三档路由决策载体。"""
 
     lane: str
     source: str = "router"
@@ -329,7 +313,6 @@ async def route_main_turn(
     option_id: str | None = None,
     forced_lane: RouteLane | str | None = None,
 ) -> PreRouteDecision:
-    """三档一次性分流：L0 协议信号 -> L1 本地 ONNX MiniLM -> Mini/Lite/Pro。"""
     if card_id or option_id:
         logger.info(
             "🧭 turn.router session={} tenant={} lane=standard source=l0_card_action",
@@ -391,7 +374,6 @@ async def _run_chat_lane(
     message: str,
     turn_ctx: dict[str, Any],
 ) -> None:
-    """Mini 档：0 工具极速寒暄回复。"""
     c = turn_ctx["container"]
     loop = turn_ctx["loop"]
     media = turn_ctx.get("media")
@@ -485,7 +467,6 @@ def _pre_expose_domain_tools_for_turn(
     photo_ready_today: bool | None = None,
     deep_report_ready: bool | None = None,
 ) -> None:
-    """对明确涉及特定单跳写/异步工具的当轮请求精准解锁工具；传图轮或今日无有效测肤照时不暴露报告/日记工具以防双跳撞门禁。"""
     reg = getattr(loop, "tool_registry", None)
     avail = getattr(reg, "availability_state", None) if reg is not None else None
     diary_allowed = bool(not media and photo_ready_today is not False)
@@ -536,7 +517,6 @@ async def _run_agent_loop(
     turn_ctx: dict[str, Any],
     llm_override: Any | None = None,
 ) -> None:
-    """Lite (`standard`) 与 Pro (`hard`) 共享的 MojingSessionLoop 统一执行通道。"""
     c = turn_ctx["container"]
     loop = turn_ctx["loop"]
     media = turn_ctx.get("media")
@@ -755,10 +735,6 @@ def _select_standard_lane_llm(
     loop: Any,
     container: Any,
 ) -> Any:
-    """在 `standard` 档内按当前会话是否已激活多轮场景 skill 选择执行模型：
-    - 常规 `standard` 回合默认使用预热好 Prefix Cache 的 `mini_llm`；
-    - 若当前会话已通过 `load_skill` 激活多轮场景剧本，则使用 `lite_llm`。
-    """
     del message
     lite_llm = getattr(container, "lite_llm", None)
     mini_llm = getattr(container, "mini_llm", None)
@@ -785,7 +761,6 @@ async def run_self_hosted_main_turn(
     session_key: str,
     turn_ctx: dict[str, Any],
 ) -> None:
-    """绑定本轮实时授权位置上下文并执行三档主对话回合。"""
     loc_token = set_turn_authorized_location(turn_ctx.get("authorized_location"))
     try:
         await _execute_self_hosted_main_turn(
@@ -805,7 +780,6 @@ async def _execute_self_hosted_main_turn(
     session_key: str,
     turn_ctx: dict[str, Any],
 ) -> None:
-    """单次三档分流后直接派发至 Mini (`chat`) / Lite (`standard`) / Pro (`hard`)。"""
     c = turn_ctx["container"]
     loop = turn_ctx["loop"]
     media = turn_ctx.get("media")

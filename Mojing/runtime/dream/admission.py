@@ -1,5 +1,3 @@
-"""面向低优先级睡眠巩固任务(Dream)的 Mojing 入口拥塞与准入上下文适配层。"""
-
 from __future__ import annotations
 
 import os
@@ -13,7 +11,6 @@ if TYPE_CHECKING:
 
 
 class MojingDreamAdmissionContextBuilder:
-    """将 Mojing 实时入口负载/并发状态翻译为通用 Dream 准入控制器可消费的决策事实。"""
 
     def __init__(
         self,

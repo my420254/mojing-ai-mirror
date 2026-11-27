@@ -1,5 +1,3 @@
-"""用于任务派发与后台运行时治理的业务子智能体静态元数据目录。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,7 +8,6 @@ SubagentMode = Literal["chat", "background"]
 
 @dataclass(frozen=True, slots=True)
 class SubagentDescriptor:
-    """单个业务子智能体的静态身份标识与调度治理策略描述。"""
 
     name: str
     mode: SubagentMode

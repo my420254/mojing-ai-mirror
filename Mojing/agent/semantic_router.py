@@ -1,13 +1,3 @@
-"""Mojing 本地 ONNX 轻量句向量语义路由器(Layer 1 向量编码 + 线性分类头 + 双阈值灰区 Fail-Open)。
-
-使用 'fastembed' 加载量化 ONNX 多语言小句向量模型 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
-('threads=4'，384 维，纯 CPU 单句编码耗时 ~6–10ms)，在首次懒加载时对高纯度四路意图锚点库 'ANCHOR_BANK'
-编码并拟合轻量 L2 正则化逻辑回归线性头，单轮推理仅执行一次 ONNX 编码与纯 NumPy 'W @ x + b' Softmax 矩阵运算：
-- 若命中高置信度单意图('top1_prob >= prob_threshold' 且 'top1_prob - top2_prob >= margin_threshold')，直接走对应快路径('chat' / 'knowledge' / 'action' / 'hard')；
-- 若落入语义模糊、跨类双意图或低于置信度阈值的“灰区(Gray Zone)”，严格执行 Fail-Open 兜底至全工具 'hard' 主循环；
-- 若模型加载或编码发生异常，记录明确错误日志并在返回值中附带 'error' 字段，同时安全 Fail-Open 至 'hard'。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,7 +37,6 @@ MAX_ROUTER_TEXT_CHARS = 512
 
 @dataclass(frozen=True, slots=True)
 class SemanticRouteResult:
-    """Layer 1 语义路由单次判定结果与可观测遥测载荷。"""
 
     lane: str
     source: str
@@ -62,7 +51,6 @@ class SemanticRouteResult:
 
 
 def normalize_router_text(text: str) -> str:
-    """规范化路由文本，用于零数据泄漏校验与一致的轻量清洗。"""
     lowered = (text or "").strip().lower()
     return re.sub(r"[\s，。！？~、,.!?:;；：'\"“”‘’（）()\[\]【】]+", "", lowered)
 
@@ -177,14 +165,12 @@ ANCHOR_BANK: dict[str, tuple[str, ...]] = {
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
-    """数值稳定的单向量 Softmax。"""
     shifted = logits - np.max(logits)
     exp_vals = np.exp(shifted)
     return exp_vals / np.sum(exp_vals)
 
 
 class LocalSemanticRouter:
-    """线程安全的本地 ONNX 句向量 + 线性分类头意图路由器。"""
 
     def __init__(
         self,
@@ -225,7 +211,6 @@ class LocalSemanticRouter:
         return self._anchor_count
 
     def ensure_initialized(self) -> dict[str, Any]:
-        """线程安全的懒加载(仅执行一次 ONNX 初始化与锚点线性头拟合)。"""
         if self._initialized:
             return {
                 "model": self.model_name,
@@ -301,7 +286,6 @@ class LocalSemanticRouter:
             }
 
     def _encode_single(self, text: str) -> np.ndarray:
-        """编码单条用户输入并做 L2 单位向量归一化；带线程安全有界 LRU 复用路由句向量。"""
         with self._vec_cache_lock:
             cached = self._vec_cache.get(text)
             if cached is not None:
@@ -322,7 +306,6 @@ class LocalSemanticRouter:
         return vec
 
     def get_cached_embedding(self, text: str) -> np.ndarray | None:
-        """快速读取热路径 LRU 句向量缓存(命中时零线程切换开销)。"""
         truncated = (text or "").strip()[:MAX_ROUTER_TEXT_CHARS]
         if not truncated:
             return None
@@ -333,7 +316,6 @@ class LocalSemanticRouter:
             return cached
 
     def encode_text(self, text: str) -> np.ndarray | None:
-        """暴露只读 384 维归一化句向量编码(优先命中路由阶段已算好的 LRU 缓存)。"""
         truncated = (text or "").strip()[:MAX_ROUTER_TEXT_CHARS]
         if not truncated:
             return None
@@ -356,7 +338,6 @@ class LocalSemanticRouter:
         prob_threshold: float | None = None,
         margin_threshold: float | None = None,
     ) -> SemanticRouteResult:
-        """对单轮用户输入执行 Layer 1 语义打分与双阈值灰区 Fail-Open 决策。"""
         t0 = time.perf_counter()
         p_abs = self.prob_threshold if prob_threshold is None else prob_threshold
         p_margin = self.margin_threshold if margin_threshold is None else margin_threshold
@@ -448,7 +429,6 @@ _GLOBAL_SEMANTIC_ROUTER: LocalSemanticRouter | None = None
 
 
 def get_semantic_router() -> LocalSemanticRouter:
-    """获取进程级全局共享的 'LocalSemanticRouter' 单例。"""
     global _GLOBAL_SEMANTIC_ROUTER
     if _GLOBAL_SEMANTIC_ROUTER is not None:
         return _GLOBAL_SEMANTIC_ROUTER
@@ -477,20 +457,17 @@ def get_semantic_router() -> LocalSemanticRouter:
 
 
 def warmup_semantic_router() -> dict[str, Any]:
-    """显式预热全局语义路由器(可在 FastAPI lifespan 或压测脚本前调用)。"""
     router = get_semantic_router()
     return router.ensure_initialized()
 
 
 def reset_semantic_router_for_tests() -> None:
-    """重置全局语义路由器单例，供单元与故障注入测试隔离状态使用。"""
     global _GLOBAL_SEMANTIC_ROUTER
     with _GLOBAL_ROUTER_LOCK:
         _GLOBAL_SEMANTIC_ROUTER = None
 
 
 def encode_semantic_text(text: str) -> np.ndarray | None:
-    """获取进程共享 ONNX MiniLM 的归一化 384 维句向量(同轮命中路由 LRU 时零推理开销)。"""
     return get_semantic_router().encode_text(text)
 
 
@@ -562,7 +539,6 @@ def _get_embed_http_client():
 
 
 def reset_async_embed_runtime_for_tests() -> None:
-    """重置异步编码线程池、信号量与 HTTP 客户端状态(仅供单元测试隔离使用)。"""
     global _EMBED_EXECUTOR, _EMBED_EXECUTOR_WORKERS, _EMBED_HTTP_CLIENT
     with _EMBED_RUNTIME_LOCK:
         if _EMBED_EXECUTOR is not None:
@@ -607,11 +583,6 @@ async def _encode_remote_http(text: str, *, api_url: str, timeout_s: float) -> n
 async def aencode_semantic_text(
     text: str, *, timeout_s: float | None = None
 ) -> np.ndarray | None:
-    """非阻塞异步编码句向量：热缓存 O(1) 命中 -> 可选外部 Embedding 服务 -> 有界线程池背压。
-
-    队列饱和或超时时按 Fail-Open 约定记录监控计数与告警日志并返回 ''None''，
-    由上层无缝降级为词法 BM25 + Ebbinghaus 排序，绝不阻塞主事件循环或前台 SSE。
-    """
     truncated = (text or "").strip()[:MAX_ROUTER_TEXT_CHARS]
     if not truncated:
         return None
@@ -706,7 +677,6 @@ async def aroute_semantic(
     blocked_lanes: frozenset[str] = frozenset(),
     timeout_s: float | None = None,
 ) -> SemanticRouteResult:
-    """将 Layer 1 语义路由器推理卸载至有界线程池，避免高并发 ONNX 阻塞事件循环。"""
     truncated = (text or "").strip()[:MAX_ROUTER_TEXT_CHARS]
     router = get_semantic_router()
     if (

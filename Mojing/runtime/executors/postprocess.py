@@ -1,5 +1,3 @@
-"""对话回合结束后的用户档案与长期记忆异步后处理执行器。"""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
@@ -16,7 +14,6 @@ if TYPE_CHECKING:
 def make_postprocess_executor(
     hook: PostrunHook,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """PostprocessHook：用 LLM 重写 USER.md。"""
     from Mojing.harness.hooks import TurnContext
     from Mojing.storage.document_repo import document_write_context
 

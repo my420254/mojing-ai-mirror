@@ -1,13 +1,3 @@
-"""SkinDiarySubagent — 肌肤日记子 Agent 的业务装配层。
-
-它和主 Agent 使用同一套收口协议：
-  - Stable prompt: prompt/system.md + workspace/SOUL.md + compliance.md
-  - Dynamic context: USER/SOUL/SKIN_DIARY_TODO + 最新日记事实
-  - Attention: 图片上传、证据召回提示、handoff 执行要求
-  - Tools: generate_skin_diary / retrieve_evidence
-  - Post-turn: postprocess.py / cold_path
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -51,12 +41,10 @@ _DESCRIPTOR = get_subagent_descriptor("skin_diary")
 
 
 def _load_prompt() -> str:
-    """加载子 Agent 的 stable prompt；文件缺失直接抛 FileNotFoundError。"""
     return _PROMPT_PATH.read_text(encoding="utf-8").strip()
 
 
 class SkinDiarySubagent(SubagentBase):
-    """肌肤日记子 Agent 的具体实现。"""
 
     name = "skin_diary"
 

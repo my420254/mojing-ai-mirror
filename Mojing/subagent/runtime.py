@@ -1,9 +1,3 @@
-"""子智能体运行时治理核心协议模型。
-
-本模块不负责实际执行子智能体，而是定义框架层将一次子智能体运行视作“受治理运行时事件”
-所需记录的契约要素：为何触发、归属哪个租户与父会话、权限作用域及产出了何种持久化产物。
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -67,7 +61,6 @@ def subagent_run_scope_key(
     owner_type: str | None = None,
     owner_id: str | None = None,
 ) -> str:
-    """生成用于去重校验与按作用域串行互斥锁控制的稳定 ''scope_key''。"""
 
     tenant = str(tenant_key or "").strip() or "__default__"
     agent = str(subagent_name or "").strip() or "__subagent__"
@@ -79,7 +72,6 @@ def subagent_run_scope_key(
 
 @dataclass(slots=True)
 class SubagentRunRequest:
-    """经规范化、受运行时统一治理调度的子智能体运行请求对象。"""
 
     tenant_key: str
     session_key: str
@@ -132,7 +124,6 @@ class SubagentRunRequest:
 
 @dataclass(slots=True)
 class SubagentArtifact:
-    """由受治理子智能体单次运行产生的可持久化结构化输出产物(Artifact)。"""
 
     run_id: str
     artifact_type: str
@@ -156,11 +147,6 @@ class SubagentArtifact:
 
 @dataclass(slots=True)
 class SubagentRunResult:
-    """受治理子智能体运行的统一返回结果信封。
-
-    对话交互型子智能体可以仅填充面向用户的 ''reply_text''；后台无头子智能体则应
-    优先通过结构化 ''artifacts'' 与元信息交付结果，而非直接拼接对客文本。
-    """
 
     run_id: str
     status: SubagentRunStatus

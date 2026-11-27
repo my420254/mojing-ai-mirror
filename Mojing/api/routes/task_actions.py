@@ -1,5 +1,3 @@
-"""供 Go Backend 调用的受鉴权任务操作接口；严格拒绝信任客户端提交的原始任务载荷。"""
-
 from __future__ import annotations
 
 import hmac
@@ -106,7 +104,6 @@ async def task_action(task_id: str, action: str, request: Request):
 
 @router.post("/internal/agent/journey/event")
 async def post_journey_event_route(request: Request):
-    """接收来自 mojing-backend 的用户旅程里程碑事件，并推进对应租户的阶段状态。"""
     _require_service_auth(request)
     try:
         body = await request.json()
@@ -319,7 +316,6 @@ async def _wipe_agent_redis_keys_for_tenant(
 
 @router.post("/internal/agent/privacy/wipe")
 async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
-    """账号注销一键隐私清零（G-SEC-03）：同步销毁 Agent 侧该用户全部向量块、记忆/百科、媒体引用、本地文件与缓存。"""
     import re
     from pathlib import Path
 

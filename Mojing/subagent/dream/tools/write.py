@@ -1,9 +1,3 @@
-"""DreamSubagent 专用的结构化记忆变更集写入工具。
-
-本模块仅收口 Dream 夜间记忆反思子智能体实际使用的 ApplyMemoryChangeSetTool，
-所有长期记忆的新增、更新、合并与删除都通过 MemoryChangeSetWriter 进行统一证据核验与受控落库。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -18,7 +12,6 @@ from Mojing.tools.base import Tool, ToolResult
 
 
 class ApplyDocumentUpdateTool(Tool):
-    """Dream 睡眠对账专用的 USER.md / SKIN_NOTES.md 受控更新工具。"""
 
     name = "apply_document_update"
     description = (
@@ -87,7 +80,6 @@ class ApplyDocumentUpdateTool(Tool):
 
 
 class ApplyMemoryChangeSetTool(Tool):
-    """Dream 夜间反思记忆变更集统一写入工具，强制校验每条操作的证据引用与变更原因。"""
 
     name = "apply_memory_changeset"
     description = (
@@ -141,27 +133,12 @@ class ApplyMemoryChangeSetTool(Tool):
     def __init__(
         self, *, db: Any, tenant_key: str, full_mutation_allowed: bool
     ) -> None:
-        """初始化记忆变更集写入工具。
-
-        入参说明:
-            db: 数据库连接池实例。
-            tenant_key: 租户唯一标识，严格锁定只能操作当前租户记忆。
-            full_mutation_allowed: 是否允许跨肤质维度的全量记忆变更。
-        """
         self._writer = MemoryChangeSetWriter(db)
         self._tenant_key = tenant_key
         self._full_mutation_allowed = full_mutation_allowed
         self.last_result: dict[str, Any] | None = None
 
     async def execute(self, *, actions: list[dict[str, Any]]) -> ToolResult:
-        """解析并受控执行一次结构化记忆变更集。
-
-        入参说明:
-            actions: 待执行的记忆变更动作列表。
-
-        返回值:
-            包含每条动作执行结果的结构化 ToolResult。
-        """
         changeset = parse_memory_changeset({"actions": actions})
         result = await self._writer.apply(
             tenant_key=self._tenant_key,

@@ -1,5 +1,3 @@
-"""协调外部 ''deep_research'' 深度护肤报告生命周期事件与 Mojing 运行时主动唤醒的流转。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -20,7 +18,6 @@ from Mojing.services.deep_research import (
 
 
 class DeepResearchCompletionCoordinator:
-    """将外部 ''deep_research'' 服务的进度/终态回调事件归并为 ''RuntimeTask'' 结果。"""
 
     def __init__(
         self,

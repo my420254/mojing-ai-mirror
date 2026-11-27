@@ -1,5 +1,3 @@
-"""延迟承诺(Obligation)自动抽取异步执行器。"""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
@@ -25,11 +23,6 @@ def make_obligation_extract_executor(
     skin_profile_repo: Any | None = None,
     document_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """ColdPathHook：逐轮提取用户待办 / agent 承诺。
-
-    runtime_task_repo 参数保留给旧调用点兼容；这里不能做 latest-wins，
-    因为旧轮可能包含用户明确交代的后续动作。
-    """
     from Mojing.harness.hooks import TurnContext
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
@@ -106,7 +99,6 @@ def make_structured_memory_executor(
     skin_profile_repo: Any | None = None,
     document_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """兼容历史已入队 ''structured_memory'' 任务类型的旧版执行器别名。"""
     return make_obligation_extract_executor(
         hook,
         runtime_task_repo=runtime_task_repo,
@@ -127,7 +119,6 @@ async def _dispatch_ready_image_obligations(
     tenant_key: str,
     source_session_key: str,
 ) -> list[dict[str, Any]]:
-    """对于刚抽取出且前置依赖条件已成立的义务，立即派发为可执行后台任务。"""
     tenant_key = str(tenant_key or "").strip()
     if (
         not tenant_key
@@ -190,7 +181,6 @@ async def _dispatch_ready_deep_report_obligations(
     tenant_key: str,
     source_session_key: str,
 ) -> list[dict[str, Any]]:
-    """当深度报告在冷路径抽提期间已提前完成时，立即补偿派发挂起的待办。"""
     tenant_key = str(tenant_key or "").strip()
     if (
         not tenant_key

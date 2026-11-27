@@ -1,13 +1,3 @@
-"""火山方舟(Volcengine Ark)Responses API 直连异步模型适配器。
-
-直接基于自研 'LLMProvider' 对接火山引擎原生 Responses API，剥离中间适配冗余同时完整保留生产级优化：
-  - 三级 'previous_response_id' 显式前缀缓存(L1 锁保护内存字典 -> L2 PG 持久库 -> L3 无锁 API 预热)；
-  - 通过 'x-session-affinity' 请求头与 'prompt_cache_key' 增强算力节点路由亲和性；
-  - 对工具 Schema 内联展开局部 '$defs/$ref' 并剔除方舟不支持字段，防止网关校验报错；
-  - 'tenacity' 首字前指数退避重试，以及主模型熔断故障时的备用 Lite 模型平滑降级；
-  - 流式 '<think>...</think>' 思考过程实时状态机剥离。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -84,7 +74,6 @@ _DROPPED_SCHEMA_KEYS = frozenset(
 
 @dataclass(slots=True)
 class VolcengineConfig:
-    """VolcengineChatModel 运行参数、前缀缓存与重试配置。"""
 
     model: str
     api_key: str
@@ -112,7 +101,6 @@ class VolcengineConfig:
 
 @dataclass(slots=True)
 class PrefixCacheEntry:
-    """火山方舟服务端已缓存的稳定前缀锚点(保存 response_id、内容哈希与过期时间)。"""
 
     response_id: str
     created_at: float
@@ -121,7 +109,6 @@ class PrefixCacheEntry:
 
 
 class _ThinkTagFilter:
-    """流式输出期剥离 '<think>...</think>' 思考过程标签的增量状态机。"""
 
     def __init__(self) -> None:
         self._in_think = False
@@ -279,7 +266,6 @@ def _lc_content_to_responses_content(content: Any) -> str | list[dict[str, Any]]
 def messages_to_responses_input(
     messages: Sequence[Message],
 ) -> list[dict[str, Any]]:
-    """将内部统一消息列表直接转换为火山方舟 Responses API 所需的 'input' 条目列表并执行出域脱敏。"""
     items: list[dict[str, Any]] = []
     for msg in messages:
         if isinstance(msg, SystemMessage):
@@ -327,7 +313,6 @@ def messages_to_responses_input(
 async def _refresh_responses_input_images(
     items: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """刷新临近过期的私有图片临时签名链接，并在纯文本多轮对话中将更早轮次图片降级为文本占位。"""
     if not any(isinstance(item.get("content"), list) for item in items):
         return items
 
@@ -380,7 +365,6 @@ async def _refresh_responses_input_images(
 
 
 def _llm_trace_headers() -> dict[str, str]:
-    """提取当前请求协程绑定的全链路追踪请求头(无追踪 ID 时返回空字典)。"""
     from Mojing.runtime.telemetry import get_llm_call_headers
 
     try:
@@ -414,7 +398,6 @@ def _summarize_messages_for_trace(
     *,
     visible_tools: Sequence[Any] | None = None,
 ) -> dict[str, Any]:
-    """构造可观测性全景输入载荷：完整保留静态提示词（含版本 hash）、动态上下文、消息序列与本轮可见工具，仅脱敏身份凭证与密钥。"""
     import hashlib
 
     from Mojing.infra.pii_redactor import (
@@ -520,7 +503,6 @@ def _summarize_messages_for_trace(
 
 
 class VolcengineChatModel(LLMProvider):
-    """直接对接火山方舟 Responses API 的异步模型实现(含三层前缀缓存、重试、降级与熔断保护)。"""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -639,7 +621,6 @@ class VolcengineChatModel(LLMProvider):
         messages: Sequence[Message],
         default_lane: str,
     ) -> tuple[str, str, str, str, list[Message]]:
-        """将带缓存控制标注的 'stable_prefix' 系统消息与动态尾部 'tail_messages' 彻底分离。"""
         lane = default_lane
         tenant_key = ""
         session_key = ""
@@ -1377,16 +1358,6 @@ class VolcengineChatModel(LLMProvider):
         run_manager: Any = None,
         **kwargs: Any,
     ) -> ChatResult:
-        """LangChain BaseChatModel 同步钩子占位: 本适配器为全异步实现，请使用 ainvoke 或 astream。
-
-        入参说明:
-            messages: 标准 LangChain 消息列表。
-            stop: 可选停止词列表。
-            run_manager: 可选 LangChain 回调管理器。
-
-        返回值:
-            无返回值，直接抛出 NotImplementedError 防止在事件循环中误用同步阻塞调用。
-        """
         del messages, stop, run_manager, kwargs
         raise NotImplementedError(
             "VolcengineChatModel 仅支持异步推理，请调用 ainvoke() 或 astream()。"
@@ -1399,16 +1370,6 @@ class VolcengineChatModel(LLMProvider):
         run_manager: Any = None,
         **kwargs: Any,
     ) -> ChatResult:
-        """LangChain BaseChatModel 异步单次补全钩子，桥接至带三层前缀缓存的 ainvoke。
-
-        入参说明:
-            messages: 标准 LangChain 消息列表。
-            stop: 可选停止词列表。
-            run_manager: 可选异步回调管理器。
-
-        返回值:
-            封装了完整 AIMessage 的 LangChain ChatResult 对象。
-        """
         del stop, run_manager
         msg = await self.ainvoke(messages, **kwargs)
         return ChatResult(generations=[ChatGeneration(message=msg)])
@@ -1420,16 +1381,6 @@ class VolcengineChatModel(LLMProvider):
         run_manager: Any = None,
         **kwargs: Any,
     ) -> AsyncIterator[ChatGenerationChunk]:
-        """LangChain BaseChatModel 异步流式钩子，桥接至带熔断与禁重放保护的 astream。
-
-        入参说明:
-            messages: 标准 LangChain 消息列表。
-            stop: 可选停止词列表。
-            run_manager: 可选异步回调管理器。
-
-        返回值:
-            逐帧产出 LangChain ChatGenerationChunk 的异步生成器。
-        """
         del stop
         async for chunk in self.astream(messages, **kwargs):
             gen_chunk = ChatGenerationChunk(message=chunk)

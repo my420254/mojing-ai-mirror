@@ -1,28 +1,3 @@
-"""
-【会话单轮消费调度器 (Session Turn Scheduler)】
-
-================================================================================
-【一、模块定位与设计哲学】
-'SessionTurnScheduler' 是整个会话输入管道的“消费引擎”。
-它负责持续清空(drain)会话入口队列中的消息，并将它们以安全、有序的方式派发给真实的
-智能体推理循环('TurnRunner' / 'ReactLoop')。
-
-【二、四大核心工业级调度铁律】
-1. 单会话强串行(Single Consumer per Session)：
-   - 同一个 'session_key' 拥有唯一对应的作用域排他锁 ('drain_locks.hold(f"session_ingress:{session_key}")')；
-   - 彻底避免同一个用户会话内同时跑两个大模型生成协程，导致对话历史交叉污染。
-2. 绝对用户特权(User Message Absolute Priority)：
-   - 用户真实输入优先于任何系统主动提醒(由底层的加权排序保证)。
-3. 忙碌不抢占(No Preemption while Busy)：
-   - 如果会话此刻正在忙碌生成中('is_busy' 为 True)，低优先级尽力而为(best_effort)
-     的系统消息在入队时就会被准入钩子主动丢弃，绝不打断用户当前的会话心流。
-4. 智能防抖与去重作废(Superseded & Expiration Cleaning)：
-   - 消费前动态检测：若该消息已超时过期 ('is_expired')，标记 'expired' 放弃；
-   - 若检测到队列里已经有了更新的同类意图(带有相同的 'dedupe_key')，旧消息标记 'superseded' 放弃；
-   - 若检测到在这条系统通知后面，用户已经发了新的真实消息，系统通知主动标记 'dropped' 让路！
-================================================================================
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -53,7 +28,6 @@ IngressTerminalCallback = Callable[[SessionIngressItem, str], Awaitable[None]]
 
 
 class SessionTurnScheduler:
-    """会话入口单轮调度消费引擎"""
 
     def __init__(
         self,
@@ -64,15 +38,6 @@ class SessionTurnScheduler:
         on_terminal: IngressTerminalCallback | None = None,
         result_store: SessionTurnResultStore | None = None,
     ) -> None:
-        """初始化调度器
-
-        Args:
-            ingress_queue: 绑定的会话入口消息队列。
-            execute_turn: 真正的单轮执行回调函数(驱动 ReActLoop)。
-            drain_locks: 作用域锁注册表(保证单会话单消费者)。
-            on_terminal: 达到终态时的外部通知回调。
-            result_store: 执行结果因果回执存储库。
-        """
         self._queue = ingress_queue
         self._execute_turn = execute_turn
         self._drain_locks = drain_locks or ScopeLockRegistry()
@@ -83,16 +48,13 @@ class SessionTurnScheduler:
         self._queue.add_admission_hook(self.should_drop_on_enqueue)
 
     async def is_idle(self, session_key: str) -> bool:
-        """检查指定会话当前是否处于空闲(无正在执行的轮次)状态"""
         async with self._busy_lock:
             return session_key not in self._busy_sessions
 
     async def is_busy(self, session_key: str) -> bool:
-        """检查指定会话当前是否正在执行大模型推理生成"""
         return not await self.is_idle(session_key)
 
     async def should_drop_on_enqueue(self, item: SessionIngressItem) -> str | None:
-        """入队前置拦截规则：尽力而为且要求忙碌让路的消息，若入队瞬间会话正忙，立刻丢弃！"""
         if item.delivery_policy != "best_effort":
             return None
         if item.preempt_policy not in {
@@ -105,15 +67,6 @@ class SessionTurnScheduler:
         return None
 
     async def drain(self, session_key: str) -> int:
-        """核心调度循环：排空并顺序消费指定会话的所有待处理消息
-
-        【单会话串行保护机制】:
-        使用 '_drain_locks.hold(f"session_ingress:{session_key}")'，确保在任何时刻，
-        同一个 session_key 只有一个 'drain' 循环在执行，坚决杜绝多协程并发抢跑。
-
-        Returns:
-            int: 本次排空过程中成功递送并执行完毕的轮次数量 (delivered count)。
-        """
         delivered = 0
         async with self._drain_locks.hold(f"session_ingress:{session_key}"):
             while True:
@@ -210,7 +163,6 @@ class SessionTurnScheduler:
                     await self._set_busy(session_key, False)
 
     async def _is_superseded(self, item: SessionIngressItem) -> bool:
-        """检查队列中是否存在更晚入队、且携带相同 dedupe_key 的新消息"""
         if item.dedupe_key is None:
             return False
         newer = await self._queue.store.find_newer_queued(
@@ -222,7 +174,6 @@ class SessionTurnScheduler:
         return newer is not None
 
     async def _is_preempted(self, item: SessionIngressItem) -> bool:
-        """检查在当前系统消息入队后，是否已经有新的用户真实发言到达，触发让路抢占"""
         if item.delivery_policy != "best_effort":
             return False
         if item.preempt_policy not in {
@@ -238,7 +189,6 @@ class SessionTurnScheduler:
         return newer_user_message is not None
 
     async def _set_busy(self, session_key: str, busy: bool) -> None:
-        """原子切换会话繁忙状态集合"""
         async with self._busy_lock:
             if busy:
                 self._busy_sessions.add(session_key)
@@ -246,13 +196,11 @@ class SessionTurnScheduler:
                 self._busy_sessions.discard(session_key)
 
     async def _notify_terminal(self, item: SessionIngressItem, status: str) -> None:
-        """向外部通知回调派发终态变更事件"""
         if self._on_terminal is None:
             return
         await self._on_terminal(item, status)
 
     async def _save_result(self, result: SessionTurnResult) -> None:
-        """持久化保存单轮执行回执"""
         if self._result_store is None:
             return
         await self._result_store.save(result)
@@ -262,7 +210,6 @@ class SessionTurnScheduler:
         item: SessionIngressItem,
         result: SessionTurnResult,
     ) -> int:
-        """根据单轮执行回执中的状态，同步调用存储库对应的标记方法"""
         marker_name = _TURN_RESULT_TO_INGRESS_MARKER.get(result.status)
         if marker_name is None:
             await self._queue.store.mark_failed(
@@ -289,7 +236,6 @@ class SessionTurnScheduler:
 
 
 def _turn_result_summary(item: SessionIngressItem, result: SessionTurnResult) -> str:
-    """生成回执简要说明"""
     if result.status == "delivered":
         return f"{item.turn_kind} delivered"
     return f"session turn {result.status}"

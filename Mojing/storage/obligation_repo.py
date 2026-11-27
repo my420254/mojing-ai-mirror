@@ -1,9 +1,3 @@
-"""延迟满足的 Agent 承诺/义务(Obligation)存储仓储。
-
-义务不同于立即可执行的 ''RuntimeTask''；它代表“当前置依赖条件成立后即可自动派发为
-RuntimeTask”的持久化待办承诺或延续请求。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -21,7 +15,6 @@ _PG_SELECT_COLUMNS = """
 
 
 class ObligationRepository:
-    """用于持久化管理延迟派发 Agent 承诺(Obligations)的 PostgreSQL 仓储。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db

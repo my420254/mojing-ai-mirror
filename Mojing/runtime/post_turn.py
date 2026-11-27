@@ -21,11 +21,6 @@ _FIRST_TOKEN_CONTEXT_PREFIX = "【已发送给用户的第一气泡，可以延�
 def build_recent_qa_context(
     messages: list, *, limit: int = _RECENT_QA_LIMIT
 ) -> list[dict[str, str]]:
-    """按时间正序提取最近若干轮完整的问答对话对。
-
-    刻意排除中间 ''ToolMessage'' 工具明细：此处仅作为轻量有界消歧快照提供给后处理任务，
-    并非整份工具历史日志的冗余拷贝。
-    """
     pairs: list[dict[str, str]] = []
     current_user = ""
     assistant_parts: list[str] = []
@@ -77,7 +72,6 @@ async def enqueue_post_turn_tasks(
     runtime_tasks: list[dict] | None = None,
     recent_qa: list[dict] | None = None,
 ) -> None:
-    """为主智能体已完成的一轮对话统一入队档案后处理(postprocess)与承诺抽取(obligation)任务。"""
     common_payload = {
         "tenant_key": tenant_key,
         "session_key": session_key,

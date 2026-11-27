@@ -1,5 +1,3 @@
-"""协调外部护肤柜(''skincare_cabinet'')生命周期事件与 Mojing 运行时任务状态的流转。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -17,7 +15,6 @@ from Mojing.services.skincare_cabinet import (
 
 
 class SkincareCabinetCompletionCoordinator:
-    """将 SkinVault 护肤柜检索/调研生命周期事件归并为 ''RuntimeTask'' 终态结果。"""
 
     def __init__(
         self,

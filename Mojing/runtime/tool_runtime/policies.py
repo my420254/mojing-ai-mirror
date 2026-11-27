@@ -1,5 +1,3 @@
-"""工具触发型运行时异步任务的可复用准入与去重策略定义。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -25,14 +23,6 @@ async def time_window_dedupe(
     card_for_latest: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
     same_request: Callable[[dict[str, Any]], bool] | None = None,
 ) -> ToolResult | None:
-    """触发型工具的 active-task dedupe 策略。
-
-    返回 None 表示调用方继续正常派发；返回 ToolResult 表示命中 dedupe 并短路。
-
-    这里只基于 RuntimeTask 的事实状态做去重：queued / running / wait_external
-    说明同类任务已经在处理。窗口过期后不再短路，让调用方可以重新派发，避免
-    monitor 异常时 active 任务永久挡住新请求。
-    """
     if int(dedupe_window_s) <= 0:
         return None
 

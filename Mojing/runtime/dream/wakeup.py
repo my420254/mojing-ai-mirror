@@ -1,5 +1,3 @@
-"""面向 Mojing 记忆账本的事件驱动式睡眠记忆巩固(Dream)唤醒调度器。"""
-
 from __future__ import annotations
 
 import inspect
@@ -24,12 +22,6 @@ DreamAdmissionContextFactory = Callable[
 
 
 class DreamWakeupService:
-    """依据具体记忆账本事件按需触发后台睡眠巩固(Dream)作业。
-
-    V1 版本的权威事实源为 ''agent_memory_ledgers'' 数据表：
-    ''status='applied''' 表示前置 ''memory_extract'' 记忆抽取已生效入库；
-    ''dream_status='pending''' 表示该账本记录尚未经过 Dream 巩固审阅与合并去重。
-    """
 
     def __init__(
         self,
@@ -47,7 +39,6 @@ class DreamWakeupService:
         self._policy = policy or DreamAdmissionPolicy()
 
     async def emit_memory_ledger_applied(self, ledger_id: str) -> str:
-        """当 ''memory_extract'' 将一条账本状态标记为 ''applied'' 后唤醒调度 Dream 巩固。"""
 
         ledger_id = str(ledger_id or "").strip()
         if not ledger_id:
@@ -70,7 +61,6 @@ class DreamWakeupService:
         tenant_key: str,
         reason: str = "tenant memory ledgers pending global dream review",
     ) -> str:
-        """尝试执行一次轻量级、租户全局维度的 Dream 批量调度检查。"""
 
         tenant = str(tenant_key or "").strip()
         if not tenant:
@@ -90,7 +80,6 @@ class DreamWakeupService:
         source: str = "main",
         reason: str = "memory ledgers pending dream review",
     ) -> str:
-        """向后兼容的唤醒入口，当前统一转调租户全局维度的 Dream 调度流程。"""
 
         del session_key, source
         return await self.try_schedule_for_tenant(tenant_key=tenant_key, reason=reason)
@@ -103,7 +92,6 @@ class DreamWakeupService:
         source_id: str,
         reason: str,
     ) -> str:
-        """当测肤/深度报告/个人文档产出后，即使尚无待合并对话账本也触发一次 Dream 文档对账。"""
         tenant = str(tenant_key or "").strip()
         clean_source = str(source_id or "").strip()
         if not tenant or not clean_source:
@@ -143,7 +131,6 @@ class DreamWakeupService:
     async def _schedule_ledgers(
         self, *, tenant: str, ledgers: list[Any], reason: str
     ) -> str:
-        """认领并排期执行已选定的一批租户全局待巩固记忆账本。"""
 
         candidate = _candidate_from_ledgers(ledgers, reason=reason)
         context = await self._build_admission_context(candidate)

@@ -1,14 +1,3 @@
-"""纯 LangChain 消息模型的上下文装配器(''ContextAssembler'')。
-
-替代旧版 'simpleclaw.context.builder' 与 'RuntimeInputItem' 中间抽象，直接装配标准消息列表：
-  - 严格保持不可变的 ''stable_prefix'' 系统消息，使火山引擎 ''previous_response_id''
-    前缀缓存(Prefix Caching)命中率稳定维持在 95% 以上；
-  - 将动态变化的 ''dynamic_tail'' 系统消息紧随稳定前缀之后追加，实现动静分离；
-  - 仅在发往模型的临时提示列表最后一个 ''UserMessage'' 之前(或末尾)注入 ''one_turn''
-    瞬态注意力提示，绝不污染持久化的 ''State["messages"]'' 对话历史；
-  - 提供按 Token 预算裁剪历史的能力，并保证助手工具调用与工具结果消息始终成对保留。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +20,6 @@ from Mojing.llm.messages import (
 
 @dataclass(slots=True)
 class AttentionHint:
-    """单次模型调用前临时注入的瞬态注意力引导片段。"""
 
     content: str
     source: str
@@ -42,7 +30,6 @@ class AttentionHint:
 
 
 def estimate_text_tokens(text: Any) -> int:
-    """按中英混排经验系数（约 1.6 字符 / Token）快速估算单段文本开销。"""
     s = str(text or "")
     if not s:
         return 0
@@ -53,7 +40,6 @@ _IMAGE_PART_EQUIV_CHARS = 410
 
 
 def estimate_message_tokens(message: Message) -> int:
-    """兼容中英混排、图片多模态块与 JSON 工具载荷的快速启发式 Token 估算器。"""
     raw = message.content
     if isinstance(raw, list):
         text_len = 0
@@ -82,7 +68,6 @@ def trim_messages_to_budget(
     *,
     max_tokens: int,
 ) -> list[Message]:
-    """复用 langchain_core.messages.trim_messages 在 max_tokens 内保留最新完整对话轮次，绝不拆散成对的 tool_calls/工具返回。"""
     if max_tokens <= 0 or not messages:
         return list(messages)
 
@@ -140,7 +125,6 @@ def trim_messages_to_budget(
 
 @dataclass(frozen=True, slots=True)
 class ContextBudgetPolicy:
-    """分桶上下文 Token 硬配额治理策略（stable_prefix 永不截断）。"""
 
     max_total_tokens: int = 12000
     max_warm_total_tokens: int = 2400
@@ -171,7 +155,6 @@ class ContextBudgetPolicy:
 
 @dataclass(slots=True)
 class ContextBucketStats:
-    """单轮上下文分桶统计快照（写入 Langfuse context_budget 元数据）。"""
 
     stable_tokens: int = 0
     stable_chars: int = 0
@@ -208,7 +191,6 @@ class ContextBucketStats:
 
 
 def _truncate_text_to_tokens(text: str, max_tokens: int) -> tuple[str, bool]:
-    """按行尽量平滑裁剪文本至目标 Token 上限，避免生硬切在词中间。"""
     clean = text.strip()
     if max_tokens <= 0 or not clean:
         return "", bool(clean)
@@ -235,7 +217,6 @@ def _truncate_text_to_tokens(text: str, max_tokens: int) -> tuple[str, bool]:
 
 
 class ContextAssembler:
-    """为 ''VolcengineChatModel'' 构建带分桶硬配额治理的临时 LangChain 消息列表。"""
 
     def __init__(
         self,
@@ -243,7 +224,6 @@ class ContextAssembler:
         max_history_tokens: int = 6000,
         budget_policy: ContextBudgetPolicy | None = None,
     ) -> None:
-        """初始化分桶上下文装配器。"""
         self.max_history_tokens = max_history_tokens
         if budget_policy is not None:
             self.budget_policy = budget_policy
@@ -321,7 +301,6 @@ class ContextAssembler:
         tenant_key: str = "",
         session_key: str = "",
     ) -> list[Message]:
-        """返回全新装配的 ''list[Message]'' 临时副本，强制执行分桶 Token 配额。"""
         out: list[Message] = []
         prefix = stable_prefix or system_prompt
         stats = ContextBucketStats()
@@ -493,7 +472,6 @@ class ContextAssembler:
 
 
 class ContextBuilder:
-    """将稳定系统提示区、动态提供者、按需技能目录及单轮注意力提示统一装配为 LangChain BaseMessage 列表。"""
 
     def __init__(
         self,
@@ -552,7 +530,6 @@ class ContextBuilder:
 
     @property
     def last_stats(self) -> ContextBucketStats | None:
-        """最近一次 build_runtime_items 生成的分桶 Token 统计快照。"""
         return self._assembler.last_stats
 
     @property

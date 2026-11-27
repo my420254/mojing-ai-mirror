@@ -1,28 +1,3 @@
-"""
-【细粒度作用域互斥锁注册表 (Scope Lock Registry)】
-
-================================================================================
-【一、模块设计背景与大厂并发规范】
-在后台持久化异步任务系统(Durable Tasks)中，高并发 Worker 会从 Redis/内存队列中同时拉取多个任务。
-- 传统粗暴做法：整个任务 Stream 采用单线程串行处理，系统吞吐量极低。
-- 细粒度分区锁做法 (Striped / Keyed Mutex Locking)：
-  基于 'scope_key'(例如：'tenant_id:session_id' 或 'user_id')的分区互斥锁：
-  1. 不同的用户/不同的会话拥有不同的 'scope_key'，Worker 可以完全并行无锁执行，吞吐量提升几十倍；
-  2. 属于同一个 'scope_key' 的内部连续任务，通过共享锁实现安全串行推进，杜绝数据库脏读脏写与状态竞争！
-
-【二、多 Pod 分布式租约锁升级 (Cross-Pod Distributed Lease Lock with Watchdog)】
-- 单 Pod / 会话吐字轮(SessionTurnScheduler)：仅采用进程内 'asyncio.Lock' 保证当前进程内协程安全，
-  不拿 Redis 锁去锁正在吐字的那一轮(多 Pod 会话层依靠粘性路由 Sticky Session)；
-- 多 Pod 后台任务 Worker(TaskWorker)：跨节点并发如果只用进程内锁会导致“并发穿透”，
-  且手写 'SET NX PX' 没有自动续期，任务稍慢锁就会提前过期！
-  本模块升级为两级混合锁架构(Two-Tiered Hybrid Lock with 'python-redis-lock' Watchdog)：
-  1. 第一级：本进程内 'asyncio.Lock' 拦截本 Pod 内的同 scope 并发；
-  2. 第二级：在后台任务 Worker 中使用单独的同步 Redis 连接 + 'python-redis-lock'
-     ('expire=lease_ttl_s, auto_renewal=True')，自动起后台续期看门狗线程(每 2/3 expire 自动续期，
-     活着就续期，死了就过期，核对持有者安全释放)，通过 'asyncio.to_thread' 桥接而不阻塞事件循环！
-================================================================================
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,11 +10,10 @@ from loguru import logger
 
 
 class ScopeLockTimeout(TimeoutError):
-    """当未能成功抢占到 Redis 分布式锁租约时抛出的异常：调用方严禁继续执行对应互斥任务。"""
+    pass
 
 
 class ScopeLockRegistry:
-    """按作用域键 (scope_key) 提供支持多 Pod 跨节点分布式租约与看门狗自动续期的两级互斥锁注册表"""
 
     def __init__(
         self,
@@ -52,17 +26,6 @@ class ScopeLockRegistry:
         poll_interval_s: float = 0.2,
         auto_renewal: bool = True,
     ) -> None:
-        """初始化作用域锁注册表
-
-        Args:
-            redis_client: 兼容旧版单测注入的异步 Redis 客户端或同步 Redis 客户端。
-            sync_redis_client: 专用于 'python-redis-lock' 的同步 'redis.Redis' 客户端连接。
-            redis_url: 可选的 Redis 连接串(仅供后台 TaskWorker 跨 Pod 互斥使用，自动建立独立同步连接)。
-            lease_ttl_s: 分布式锁单次过期时间(秒，默认 30s，配合 auto_renewal=True 每 2/3 TTL 自动续期)。
-            acquire_timeout_s: 争抢跨 Pod 锁的最长等待超时时间(秒，默认 60s)。
-            poll_interval_s: 轮询退避重试间隔(秒，默认 0.2s)。
-            auto_renewal: 是否开启 'python-redis-lock' 看门狗后台自动续期线程(默认 True)。
-        """
         self._locks: dict[str, asyncio.Lock] = {}
         self._registry_lock = asyncio.Lock()
         self._redis_client = redis_client
@@ -75,7 +38,6 @@ class ScopeLockRegistry:
         self._auto_renewal = bool(auto_renewal)
 
     def _ensure_sync_redis(self) -> Any:
-        """获取或懒加载专用于任务工人 'python-redis-lock' 的独立同步 Redis 连接"""
         if self._sync_redis_client is not None:
             return self._sync_redis_client
         if self._redis_client is not None and not inspect.iscoroutinefunction(
@@ -104,14 +66,6 @@ class ScopeLockRegistry:
             return None
 
     async def get_lock(self, scope_key: str) -> asyncio.Lock:
-        """获取或懒加载创建指定作用域键的本地互斥锁
-
-        Args:
-            scope_key (str): 作用域唯一隔离键(如 "tenant_abc:user_123")。
-
-        Returns:
-            asyncio.Lock: 绑定的互斥锁对象。
-        """
         async with self._registry_lock:
             lock = self._locks.get(scope_key)
             if lock is None:
@@ -121,15 +75,6 @@ class ScopeLockRegistry:
 
     @asynccontextmanager
     async def hold(self, scope_key: str) -> AsyncIterator[None]:
-        """持有指定作用域锁以执行受保护的关键临界区代码(支持 'python-redis-lock' 看门狗跨 Pod 互斥)
-
-        【标准用法】:
-        '''python
-        async with scope_lock_registry.hold(f"{tenant}:{session}"):
-            # 临界区代码：当前作用域严格排队串行，活着自动续期，死了自动过期！
-            await process_durable_task(task)
-        '''
-        """
         local_lock = await self.get_lock(scope_key)
         await local_lock.acquire()
 

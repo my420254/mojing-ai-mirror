@@ -1,16 +1,3 @@
-"""SessionStore — 将 session_key 映射到 MojingSessionLoop 实例，以 PostgreSQL 作为持久化后端。
-
-职责：
-  - get_or_create：按 session_key 返回 MojingSessionLoop，冷启动时调 MainAgent 装配
-  - save_turn：将本轮新增消息 diff 追加写回 DB
-  - get_lock：同一会话串行化的锁
-  - TTL 淘汰 / clear / active_sessions 等生命周期管理
-
-不负责：
-  - 稳定前缀、工具、动态上下文、attention 的装配(全部委托给 MainAgent)
-  - 其他 repo 读写(由调用方注入)
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,10 +24,6 @@ if TYPE_CHECKING:
 
 
 class SessionStore:
-    """持久化存储与数据访问仓储组件。
-
-    数据隔离: 严格隔离租户数据，保证并发读写安全性与连接池复用效率。
-    """
     def __init__(
         self,
         llm: LLMProvider,
@@ -70,14 +53,9 @@ class SessionStore:
 
     @property
     def main_agent(self) -> MainAgent:
-        """暴露持有的 MainAgent，供 CronScheduler 等需要装配上下文的外部调用方复用。"""
         return self._main_agent
 
     def get_lock(self, session_key: str) -> asyncio.Lock:
-        """返回该 session 的专属锁，不存在时自动创建。
-
-        调用方应在整个 run_turn 生命周期内持有锁，防止同一会话并发写入。
-        """
         if session_key not in self._locks:
             self._locks[session_key] = asyncio.Lock()
         return self._locks[session_key]
@@ -90,12 +68,6 @@ class SessionStore:
         capabilities: AgentCapabilities | None = None,
         device_scoped_history: bool = False,
     ) -> MojingSessionLoop:
-        """返回该会话对应的 MojingSessionLoop，必要时从数据库加载历史记录。
-
-        冷启动时从 agent_tenant_state 读取该租户的当前 journey stage，
-        再委托 MainAgent 装配 ContextBuilder 和 ToolRegistry。
-        TTL 到期的会话会被驱逐，下次访问时重新冷启动。
-        """
         capabilities = capabilities or AgentCapabilities()
 
         now = time.monotonic()
@@ -223,7 +195,6 @@ class SessionStore:
         stage: str | None = None,
         capabilities: AgentCapabilities,
     ) -> None:
-        """在完整保留持久化对话状态的同时，热切换活跃会话的提示词与工具配置画像。"""
         stage = stage or await self._current_stage(tenant_key)
         loop.context_builder = await self._main_agent.make_context_builder(
             tenant_key,
@@ -252,15 +223,6 @@ class SessionStore:
         return stage
 
     async def maybe_compress(self, session_key: str, tenant_key: str) -> bool:
-        """检查当前会话的工作窗口是否超阈值；如超过则原地压缩并触发后台记忆提取。
-
-        同步调用，但只做本地 token 估算 + 指针推进 + DB 更新 + durable task 入队。
-        LLM 记忆提取由 memory_extract worker 异步执行。
-
-        Returns:
-            True  若本次实际压缩了(推进了 consolidated_from)，
-            False 若未触发(loop 不在、未达阈值、未配置 compressor)。
-        """
         if self._compressor is None:
             return False
 
@@ -345,7 +307,6 @@ class SessionStore:
         session_key: str,
         event: ContextCompressionEvent,
     ) -> None:
-        """持久化 ''MojingSessionLoop'' 在对话轮次内触发上下文压缩后产生的增量变更副作用。"""
         try:
             await self._repo.update_consolidated(
                 tenant_key,
@@ -464,11 +425,6 @@ class SessionStore:
         owner_user_id: str | None = None,
         binding_id: str | None = None,
     ) -> bool:
-        """将本轮新增的消息持久化到数据库。
-
-        messages_before：调用 loop.run() 前的绝对消息序号。
-        仅追加新增的尾部消息，避免重写整个历史记录。
-        """
         loop = self._sessions.get(session_key)
         if loop is None:
             return False
@@ -551,11 +507,6 @@ class SessionStore:
         binding_id: str | None = None,
         side_effect_buffer: Any | None = None,
     ) -> None:
-        """为支持 set_context() 的工具注入每轮上下文。
-
-        在 MojingSessionLoop.run() 调用前执行，使 AnalyzeImageTool、DeepResearchTool
-        等工具获得本轮的 tenant_key、query、media、trace_id 信息。
-        """
         loop = self._sessions.get(session_key)
         if loop is None:
             return
@@ -592,11 +543,9 @@ class SessionStore:
                     tool.set_context(**kwargs)
 
     def get_loop(self, session_key: str) -> MojingSessionLoop | None:
-        """返回内存中的 MojingSessionLoop 实例，若 session 已被清理则返回 None。"""
         return self._sessions.get(session_key)
 
     def _evict(self, session_key: str, *, keep_lock: bool = False) -> None:
-        """从内存中移除单个会话及其关联状态(TTL 到期或主动清理时调用)。"""
         self._sessions.pop(session_key, None)
         tenant_key = self._session_tenants.pop(session_key, None)
         if tenant_key:
@@ -611,23 +560,10 @@ class SessionStore:
         self._evict(session_key)
 
     def clear_tenant_sessions(self, tenant_key: str) -> None:
-        """从内存中移除该租户的所有会话，使下一轮冷启动时重建 ContextBuilder。
-
-        激进做法：丢弃 prefix cache、丢弃 in-memory MojingSessionLoop 状态。仅在
-        必须冷重启的场景使用(如 admin 后台手动清空)。journey stage 跳转
-        请使用 swap_tenant_overlay 做无感切换。
-        """
         for sk in list(self._tenant_index.pop(tenant_key, set())):
             self._evict(sk)
 
     async def swap_tenant_overlay(self, tenant_key: str, new_stage: str) -> int:
-        """阶段切换时无感替换 in-memory session 的 context_builder / tool_registry。
-
-        保留 messages / consolidated_from 等所有运行时状态——下一轮 turn 只是
-        prompt 的 stable_sections 段切到新 stage。Prefix cache 命中率不受影响。
-
-        Returns: 实际被换的 session 数量(可能为 0，比如该 tenant 还没冷启动过)。
-        """
         affected = 0
         for sk in list(self._tenant_index.get(tenant_key, set())):
             loop = self._sessions.get(sk)
@@ -670,7 +606,6 @@ def _normalize_tool_args(raw: Any) -> dict[str, Any]:
 
 
 def _serialize_messages(messages: list) -> list[dict]:
-    """将内部 LangChain ''Message'' 列表序列化为 OpenAI 兼容 JSON 字典以存入 PostgreSQL。"""
     result = []
     for msg in messages:
         if isinstance(msg, UserMessage) or getattr(msg, "role", None) == "user":
@@ -731,7 +666,6 @@ def _source_chunk_hash(messages: list[dict]) -> str:
 
 
 def _deserialize_messages(openai_msgs: list[dict]) -> list:
-    """将数据库存储的 OpenAI JSON 字典列表反序列化还原为 LangChain ''Message'' 对象列表。"""
     result = []
     for msg in openai_msgs:
         role = msg.get("role", "")

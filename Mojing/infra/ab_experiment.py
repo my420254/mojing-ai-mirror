@@ -1,5 +1,3 @@
-"""基于 SHA-256 确定性分桶哈希的在线 A/B 实验引擎。"""
-
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +8,6 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class ExperimentConfig:
-    """单组在线 A/B 实验配置定义(实验名、流量占比与策略变体)。"""
 
     name: str
     enabled: bool
@@ -26,7 +23,6 @@ def assign_variant(
     treatment_ratio: float = 0.5,
     override: str | None = None,
 ) -> str:
-    """通过 SHA-256 哈希将同一实验主体稳定确定性地分配到 ''control''(对照组)或 ''treatment''(实验组)。"""
     if override in ("control", "treatment"):
         return override
     ratio = max(0.0, min(1.0, float(treatment_ratio)))
@@ -50,7 +46,6 @@ def _float_env(name: str, default: float) -> float:
 
 
 def load_experiments() -> tuple[ExperimentConfig, ...]:
-    """从环境变量中加载当前生效的在线 A/B 实验配置集合。"""
     rag_enabled = os.getenv("MOJING_RAG_ENABLED", "1").strip() == "1"
     ab_ratio = _float_env("MOJING_AB_RAG_RATIO", 1.0 if rag_enabled else 0.0)
     ab_active = os.getenv("MOJING_AB_RAG_ENABLED", "0").strip() == "1"
@@ -77,7 +72,6 @@ def load_experiments() -> tuple[ExperimentConfig, ...]:
 
 
 def resolve_prompt_label(ab_variants: Mapping[str, str]) -> str:
-    """根据 ''prompt_advisor_ab'' 分桶结果映射到 Langfuse Prompt 部署标签。"""
     if ab_variants.get("prompt_advisor_ab") == "control":
         return "ab-control"
     return "production"
@@ -100,7 +94,6 @@ _CORRECTION_SIGNALS: tuple[str, ...] = (
 
 
 def is_user_correction_message(text: str) -> bool:
-    """检测用户下一轮回复中的显式纠错或不满信号，作为线上实验的防劣化安全护栏指标。"""
     clean = str(text or "").strip().lower()
     if not clean or len(clean) > 80:
         return False
@@ -112,7 +105,6 @@ def evaluate_experiments(
     tenant_key: str,
     overrides: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """为指定租户/主体计算其命中的全部活跃 A/B 实验分组结果。"""
     assignments: dict[str, str] = {}
     override_map = dict(overrides or {})
     for exp in load_experiments():

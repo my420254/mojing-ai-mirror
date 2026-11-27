@@ -1,22 +1,3 @@
-"""
-【Dream 梦境运行时协议与核心实体 (Dream Runtime Protocol)】
-
-================================================================================
-【设计职责与实体关系】
-本模块定义了梦境离线治理子系统中的全部核心数据结构与契约:
-1. 触发源 (DreamTrigger):
-   定义了何时启动梦境的 7 大契机(会话闲置、记忆滑窗阈值、长任务完成、定时调度等)。
-2. 候选人 (DreamCandidate):
-   信号到达后的第一站实体,等待准入策略('DreamAdmissionPolicy')裁决。
-3. 正式任务 (DreamJob):
-   准入通过后升华生成的正式工单,包含完整的追踪 ID('trace_id')与任务生命周期时间戳,
-   可与分布式后台信封('TaskEnvelope')进行双向无缝转换。
-4. 认知成果物 (DreamArtifact):
-   做梦过程提炼出的长效知识资产(记忆总结、偏好画像、踩坑经验、技能候选)。
-5. 结果容器 (DreamResult):
-   承载梦境任务终态与成果物列表。
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -66,24 +47,12 @@ DreamArtifactStatus = Literal["draft", "validated", "applied", "rejected", "expi
 
 
 def make_dream_id(prefix: str) -> str:
-    """生成带有业务语义前缀的梦境实体唯一 ID。"""
     return f"{prefix}_{uuid.uuid4().hex}"
 
 
 def dream_scope_key(
     *, tenant_key: str, session_key: str | None = None, namespace: str = "default"
 ) -> str:
-    """生成跨组件统一的梦境作用域键 (Scope Key)。
-
-    【格式规范】:
-        'dream:{tenant_key}:{session_key}:{namespace}'
-    【示例】:
-        '"dream:tenant_a:session_123:default"'
-        '"dream:tenant_a:__global__:default"'
-
-    【设计意义】:
-        在分布式环境下,作为分布式锁、冷却时间计算、并发去重的唯一命名空间隔离基石。
-    """
     tenant = str(tenant_key or "").strip() or "__default__"
     session = str(session_key or "").strip() or "__global__"
     ns = str(namespace or "default").strip() or "default"
@@ -92,22 +61,6 @@ def dream_scope_key(
 
 @dataclass(slots=True)
 class DreamCandidate:
-    """等待准入海关评估的梦境候选人记录 (Dream Candidate)。
-
-    【属性详解】:
-        tenant_key (str): 租户隔离标识。
-        trigger (DreamTrigger): 触发动力源。
-        reason (str): 触发原因人读文本。
-        session_key (str | None): 会话隔离标识。
-        namespace (str): 命名空间。
-        source_id (str | None): 溯源 ID(如信号 ID 或原始账本 ID)。
-        input_cursor (str | None): 数据输入游标。
-        payload (dict[str, Any]): 附加上下文。
-        status (DreamStatus): 候选人当前状态(默认为 "candidate")。
-        candidate_id (str): 候选人唯一 ID,带 'dreamcand_' 前缀。
-        created_at_ms (int): 创建时间。
-        updated_at_ms (int): 更新时间。
-    """
 
     tenant_key: str
     trigger: DreamTrigger
@@ -129,12 +82,10 @@ class DreamCandidate:
         *,
         trigger: DreamTrigger = "system_monitor",
     ) -> DreamCandidate:
-        """工厂方法: 从 DreamSignal 信号转换为候选人。"""
         return signal.to_candidate(trigger=trigger)
 
     @property
     def scope_key(self) -> str:
-        """获取所属作用域隔离键。"""
         return dream_scope_key(
             tenant_key=self.tenant_key,
             session_key=self.session_key,
@@ -143,38 +94,15 @@ class DreamCandidate:
 
     @property
     def dedupe_key(self) -> str:
-        """生成精确去重键。"""
         source = self.input_cursor or self.source_id or self.reason
         return f"{self.scope_key}:{self.trigger}:{source}"
 
     def to_dict(self) -> dict[str, Any]:
-        """序列化为普通字典。"""
         return asdict(self)
 
 
 @dataclass(slots=True)
 class DreamJob:
-    """已获准入、可由后台 Worker 执行的正式梦境任务实体 (Dream Job)。
-
-    【属性详解】:
-        tenant_key (str): 租户标识。
-        trigger (DreamTrigger): 触发类型。
-        reason (str): 任务执行原因。
-        candidate_id (str): 衍生出本任务的候选人 ID。
-        session_key (str | None): 会话标识。
-        namespace (str): 命名空间。
-        source_id (str | None): 溯源标识。
-        input_cursor (str | None): 输入数据游标。
-        payload (dict[str, Any]): 载荷数据。
-        status (DreamStatus): 任务流转状态(默认为 "admitted")。
-        job_id (str): 任务唯一 ID,带 'dreamjob_' 前缀。
-        trace_id (str): 全链路追踪 Trace ID。
-        admitted_at_ms (int): 准入放行时间戳。
-        queued_at_ms (int | None): 投递入队时间戳。
-        started_at_ms (int | None): 正式开始执行时间戳。
-        completed_at_ms (int | None): 执行完毕终态时间戳。
-        last_error (str | None): 错误异常信息。
-    """
 
     tenant_key: str
     trigger: DreamTrigger
@@ -196,7 +124,6 @@ class DreamJob:
 
     @classmethod
     def from_candidate(cls, candidate: DreamCandidate) -> DreamJob:
-        """工厂方法: 从准入放行的候选人直接实例化正式任务。"""
         return cls(
             tenant_key=candidate.tenant_key,
             session_key=candidate.session_key,
@@ -211,7 +138,6 @@ class DreamJob:
 
     @property
     def scope_key(self) -> str:
-        """获取所属作用域隔离键。"""
         return dream_scope_key(
             tenant_key=self.tenant_key,
             session_key=self.session_key,
@@ -225,11 +151,6 @@ class DreamJob:
         task_type: str = "dream",
         service_role: str = "simpleclaw:dream",
     ) -> TaskEnvelope:
-        """将 DreamJob 封包为 SimpleClaw 通用底层任务信封 (TaskEnvelope)。
-
-        【分布式微服务价值】:
-        使得梦境任务可以无差别地通过 Redis Stream / RabbitMQ / Kafka 投递给远程 Worker。
-        """
         payload = dict(self.payload or {})
         payload.update(
             {
@@ -255,7 +176,6 @@ class DreamJob:
 
     @classmethod
     def from_task_envelope(cls, task: TaskEnvelope) -> DreamJob:
-        """工厂方法: 从通用的 TaskEnvelope 信封中解包还原 DreamJob 实体。"""
         raw = dict(task.payload.get("dream_job") or {})
         if not raw:
             raw = {
@@ -275,25 +195,11 @@ class DreamJob:
         return cls(**raw)
 
     def to_dict(self) -> dict[str, Any]:
-        """序列化为字典。"""
         return asdict(self)
 
 
 @dataclass(slots=True)
 class DreamArtifact:
-    """梦境执行后产出的持久化认知成果物 (Dream Artifact)。
-
-    【属性详解】:
-        job_id (str): 产出该资产的 DreamJob ID。
-        artifact_type (DreamArtifactType): 资产类型("preference_profile", "failure_lesson" 等)。
-        content (str): 资产正文(如 Markdown 报告、结构化偏好 JSON 字符串、技能代码等)。
-        key (str | None): 资产业务键(如更新记忆时的 'topic' 或画像键)。
-        metadata (dict[str, Any]): 扩展元数据。
-        status (DreamArtifactStatus): 审批生效状态(默认为 "draft")。
-        artifact_id (str): 资产唯一 ID,带 'dreamart_' 前缀。
-        created_at_ms (int): 创建时间。
-        updated_at_ms (int): 更新时间。
-    """
 
     job_id: str
     artifact_type: DreamArtifactType
@@ -306,23 +212,11 @@ class DreamArtifact:
     updated_at_ms: int = field(default_factory=now_ms)
 
     def to_dict(self) -> dict[str, Any]:
-        """序列化为字典。"""
         return asdict(self)
 
 
 @dataclass(slots=True)
 class DreamResult:
-    """梦境任务执行结束后的结果汇总容器 (Dream Execution Result)。
-
-    【属性详解】:
-        job_id (str): 关联的任务 ID。
-        status (DreamStatus): 最终执行状态("succeeded", "failed", "skipped")。
-        summary (str): 结果一句话总结陈述。
-        artifacts (list[DreamArtifact]): 产出的全部成果物列表。
-        last_error (str | None): 错误堆栈信息。
-        metadata (dict[str, Any]): 扩展元数据。
-        completed_at_ms (int): 完成时间戳。
-    """
 
     job_id: str
     status: DreamStatus
@@ -341,7 +235,6 @@ class DreamResult:
         artifacts: list[DreamArtifact] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> DreamResult:
-        """快捷工厂方法: 构造成功结果容器。"""
         return cls(
             job_id=job_id,
             status="succeeded",
@@ -352,12 +245,10 @@ class DreamResult:
 
     @classmethod
     def skipped(cls, job_id: str, *, summary: str = "") -> DreamResult:
-        """快捷工厂方法: 构造跳过结果容器。"""
         return cls(job_id=job_id, status="skipped", summary=summary)
 
     @classmethod
     def failed(cls, job_id: str, error: str, *, summary: str = "") -> DreamResult:
-        """快捷工厂方法: 构造失败结果容器。"""
         return cls(
             job_id=job_id,
             status="failed",
@@ -366,5 +257,4 @@ class DreamResult:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """序列化为字典。"""
         return asdict(self)

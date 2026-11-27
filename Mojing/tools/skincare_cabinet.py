@@ -218,7 +218,6 @@ def _build_cabinet_hitl_confirmation(
 
 
 class ResearchSkincareProductTool(Tool):
-    """按已确认的品牌/产品名发起产品资料导入调研。"""
 
     name = "research_skincare_product"
     description = (
@@ -410,7 +409,6 @@ class ResearchSkincareProductTool(Tool):
 
 
 class ConfirmSkincareCabinetRecordTool(Tool):
-    """把已调研产品正式标记为加入护肤柜。"""
 
     name = "confirm_skincare_cabinet_record"
     invalidates_tools = [
@@ -577,7 +575,6 @@ async def _resolve_in_cabinet_product_by_name(
     brand: str = "",
     product_name: str = "",
 ) -> dict[str, Any] | None:
-    """当模型根据实时快照仅传了品牌/产品名而省略 product_id 时，在已入柜产品中做无歧义匹配。"""
     if not hasattr(cabinet_repo, "list_by_cabinet_scope"):
         return None
     clean_brand = str(brand or "").strip()
@@ -614,7 +611,6 @@ async def _resolve_in_cabinet_product_by_name(
 
 
 class DeleteSkincareCabinetProductTool(Tool):
-    """移出护肤柜产品(Human-in-the-loop：先请求用户确认，再执行删除)。"""
 
     name = "delete_skincare_cabinet_product"
     invalidates_tools = [
@@ -832,7 +828,6 @@ class DeleteSkincareCabinetProductTool(Tool):
 
 
 class ReplaceSkincareCabinetProductTool(Tool):
-    """在用户确认后，将护肤柜中的旧护肤品替换为新产品。"""
 
     name = "replace_skincare_cabinet_product"
     cacheable = False
@@ -1099,7 +1094,6 @@ class ReplaceSkincareCabinetProductTool(Tool):
 
 
 class LookupSkincareCabinetProductStatusTool(Tool):
-    """查询某款产品之前是否已经看过、调研过或已经入柜。"""
 
     name = "lookup_skincare_cabinet_product_status"
     cacheable = False
@@ -1322,7 +1316,6 @@ class LookupSkincareCabinetProductStatusTool(Tool):
 
 
 class ListSkincareCabinetProductsTool(Tool):
-    """查询用户已调研产品，默认只返回正式入柜产品。"""
 
     name = "list_skincare_cabinet_products"
     cacheable = False
@@ -1552,7 +1545,6 @@ class ListSkincareCabinetArgs(BaseModel):
 
 
 class ListSkincareCabinetTool(Tool):
-    """常驻只读护肤柜查询工具（list_skincare_cabinet）。"""
 
     name = "list_skincare_cabinet"
     description = "只读查询用户当前护肤柜产品清单或待入柜调研记录。"
@@ -1602,7 +1594,6 @@ class MutateSkincareCabinetArgs(BaseModel):
 
 
 class MutateSkincareCabinetTool(Tool):
-    """受 Skill 抽屉解锁的受控护肤柜变更工具，删除/替换严格走服务端 0-Token 原子确认卡门禁。"""
 
     name = "mutate_skincare_cabinet"
     description = (

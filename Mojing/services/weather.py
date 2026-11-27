@@ -1,5 +1,3 @@
-"""基于豆包联网搜索自定义卡片(Doubao Search Custom)的实时天气查询服务。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -59,14 +57,6 @@ _OM_RAW_TTL_S = 3600.0
 
 
 def _clean_city_label(raw: Any) -> str:
-    """规范化逆地理返回的城市标签，剔除坐标文本与末尾市字。
-
-    入参说明:
-        raw: 逆地理接口返回的原始城市字段值。
-
-    返回值:
-        清洗后的简短中文城市名，无效时返回空字符串。
-    """
     txt = str(raw or "").strip()
     if not txt or _parse_lat_lon(txt) is not None:
         return ""
@@ -76,7 +66,6 @@ def _clean_city_label(raw: Any) -> str:
 
 
 def _build_qweather_jwt() -> tuple[str, str]:
-    """使用测试环境与 HotGo 统一的 QWeather Ed25519 私钥签发并缓存和风天气 JWT。"""
     api_host = os.getenv(
         "QWEATHER_API_HOST", "https://np4wcwp87w.yun.qweatherapi.com"
     ).strip().rstrip("/")
@@ -158,7 +147,6 @@ _STATIC_QWEATHER_CITY_IDS: dict[str, str] = {
 
 
 def resolve_static_qweather_location_id(raw_location: Any) -> tuple[str, str] | None:
-    """对高频省会、直辖市与重点城市执行 O(1) 静态 LocationID 映射，消除外网 geo/lookup 串行往返。"""
     cleaned = _clean_city_label(raw_location)
     if not cleaned:
         return None
@@ -212,7 +200,6 @@ async def _query_qweather_direct(
     redis_client: Any = None,
     cache_ttl_s: int = 1800,
 ) -> dict[str, Any] | None:
-    """使用国内低延迟和风天气 API 并行查询实时与 7 日预报，并一次性预热今/明/未来三档 Redis 缓存。"""
     try:
         api_host, token = _build_qweather_jwt()
         if not (api_host and token):
@@ -388,7 +375,6 @@ async def _query_qweather_direct(
 async def _reverse_geocode_city(
     lat: float, lon: float, *, redis_client: Any = None
 ) -> str:
-    """将经纬度坐标通过和风天气 `/geo/v2/city/lookup` 逆地理接口解析为中文城市名（与 HotGo location_resolver 对齐）。"""
     bucket = f"{lat:.2f},{lon:.2f}"
     now_mono = time.monotonic()
     mem_hit = _REV_GEO_CACHE.get(bucket)
@@ -449,7 +435,6 @@ async def _reverse_geocode_city(
 async def resolve_city_name(
     lat: float, lon: float, *, redis_client: Any = None
 ) -> str:
-    """将授权 GPS 经纬度解析为中文城市名，供上下文注入与天气工具复用。"""
     return await _reverse_geocode_city(lat, lon, redis_client=redis_client)
 
 
@@ -466,7 +451,6 @@ def _parse_lat_lon(location: str) -> tuple[float, float] | None:
 
 
 class VolcengineWeatherSearchService:
-    """调用豆包定制搜索获取实时天气卡片，并提取安全可用的温湿度与紫外线摘要。"""
 
     def __init__(
         self,
@@ -591,7 +575,6 @@ class VolcengineWeatherSearchService:
         focus: str,
         time_scope: str,
     ) -> None:
-        """Stale-While-Revalidate 后台静默刷新当日天气缓存，不阻塞主链路首字。"""
         try:
             result = await self._query_uncached(
                 location=location, focus=focus, time_scope=time_scope
@@ -1194,14 +1177,6 @@ async def _query_wttr_fallback(
 
 
 def _uv_clause(indexes: list[dict[str, Any]]) -> tuple[str, float | None]:
-    """从生活指数列表中提取紫外线强度描述与峰值数值。
-
-    入参说明:
-        indexes: 天气接口返回的生活指数条目列表。
-
-    返回值:
-        紫外线中文短句与峰值浮点数的二元组。
-    """
     for item in indexes:
         if str(item.get("name") or "") != "紫外线指数":
             continue
@@ -1220,14 +1195,6 @@ def _uv_clause(indexes: list[dict[str, Any]]) -> tuple[str, float | None]:
 
 
 def _forecast_natural_clause(item: dict[str, Any]) -> str:
-    """将单日天气预报对象组织为简短口语化的中文天气与温差短句。
-
-    入参说明:
-        item: 单日天气预报字典，含白天夜间天气与高低温。
-
-    返回值:
-        拼接后的自然中文短句。
-    """
     day = str(item.get("text_day") or "").strip()
     night = str(item.get("text_night") or "").strip()
     weather = day if day == night or not night else f"{day}转{night}"
@@ -1241,7 +1208,6 @@ def _forecast_natural_clause(item: dict[str, Any]) -> str:
 def build_weather_summary(
     result: dict[str, Any], *, focus: str, time_scope: str
 ) -> str:
-    """将结构化天气数据组织为自然口语化的中文天气回复与护肤贴士。"""
     location = result.get("location") or result.get("address") or {}
     place = _place_name(location)
     now = _clean_weather_obj(result.get("now"))
@@ -1492,7 +1458,6 @@ def _forecasts_for_scope(value: Any, *, time_scope: str) -> list[dict[str, Any]]
 
 
 def _place_name(location: Any) -> str:
-    """提取自然可读的中文城市/地区名称，过滤经纬度坐标字符串。"""
     if not isinstance(location, dict):
         return "当地"
     values = [
@@ -1511,7 +1476,6 @@ def _place_name(location: Any) -> str:
 
 
 def _now_summary(place: str, now: dict[str, Any]) -> str:
-    """将当前实时天气字段排版为自然中文陈述。"""
     text = str(now.get("text") or "").strip()
     bits = [f"{place}现在{text}" if text else f"{place}现在天气"]
     if now.get("temp") is not None:
@@ -1574,7 +1538,6 @@ def _tips(
     focus: str,
     uv_num: float | None = None,
 ) -> list[str]:
-    """根据降水、湿度与紫外线强弱生成口语化护肤与出行贴士。"""
     tips: list[str] = []
     weather_text = " ".join(
         str(value)

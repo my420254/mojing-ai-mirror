@@ -1,5 +1,3 @@
-"""面向主 Agent 的统一循证检索(Evidence Retrieval)入口工具。"""
-
 from __future__ import annotations
 
 import json
@@ -56,11 +54,6 @@ class RetrieveEvidenceArgs(BaseModel):
 
 
 class RetrieveEvidenceTool(Tool):
-    """针对用户当前问题检索恰当的个性化证据或历史记录。
-
-    此工具为大模型可见的唯一证据检索统一入口；内部依据 ''EvidenceRouter'' 意图判定结果，
-    按需委托给文本长期记忆、租户隔离的 ''PersonalRagStore''(个人上传文档与报告)或历史测肤图像检索器。
-    """
 
     name = "retrieve_evidence"
     description = (

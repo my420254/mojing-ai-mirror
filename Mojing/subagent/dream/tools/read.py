@@ -1,5 +1,3 @@
-"""''DreamSubagent'' 专用的只读证据溯源与档案核查工具集。"""
-
 from __future__ import annotations
 
 from typing import Any

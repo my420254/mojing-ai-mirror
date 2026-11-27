@@ -1,5 +1,3 @@
-"""用户回合持久化提交与被打断时的内存快照回滚辅助函数。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +14,6 @@ def _restore_loop_snapshot(
     history_offset: int,
     consolidated_from: int,
 ) -> None:
-    """清除被打断的废弃回合在内存消息历史中产生的一切增量变更。"""
     loop.messages = list(messages)
     loop.history_offset = history_offset
     loop.consolidated_from = consolidated_from
@@ -37,7 +34,6 @@ async def _finalize_hardware_turn(
     owner_user_id: str = "",
     binding_id: str = "",
 ) -> bool:
-    """先将回合结果持久化落盘，再向实时推送客户端发送流式终态(final)通知，确保读写一致。"""
     turn_saved = False
     try:
         turn_saved = bool(

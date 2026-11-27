@@ -1,5 +1,3 @@
-"""Mojing 睡眠记忆巩固(Dream)、长期记忆与会话存储(SessionStore)依赖装配。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable

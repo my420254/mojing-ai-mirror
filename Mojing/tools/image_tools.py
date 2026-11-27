@@ -1,21 +1,3 @@
-"""图片分析工具 — 将图片分析任务派发为 durable task。
-
-AnalyzeImageTool 是耦合 durable 工具(needs_followup=True)：
-LLM 先判断图片是否适合分析并触发工具；工具声明 durable task，
-ToolExecutionRuntime 统一入队后，把提交成功的 ack 回灌给 LLM，
-由 LLM 用自然语言告知用户“图片分析已派发，反馈回来会告诉你”。
-
-图片解析优先级：
-  1. 本轮上传的图片(media 中的最后一张)
-  2. 最近一次存库的图片(ImageRepository.get_latest)
-
-去重：同一张图在 dedupe_window_s 秒内不重复投递。
-
-build_image_analysis_envelope(模块级辅助)：
-  LLM 主动调用 analyze_image 后使用这份 envelope 构造逻辑，
-  保证 payload 字段一致。上传路径只记录图片资产，不自动派发分析。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -48,12 +30,6 @@ def build_image_analysis_envelope(
     query: str = "",
     source: str = "current_turn",
 ) -> TaskEnvelope:
-    """构造图片分析任务信封；上传路径和 LLM 主动调用共用。
-
-    Args:
-        source: "current_turn"(LLM 用本轮上传图)
-                / "latest_known"(LLM 用历史最近一张)/ "explicit"
-    """
     image_ref = normalize_image_ref(image_ref)
     job_id = str(job_id or uuid.uuid4().hex)
     msg_id = message_id or job_id
@@ -102,7 +78,6 @@ class AnalyzeImageArgs(BaseModel):
 
 
 class AnalyzeImageTool(Tool):
-    """当主 Agent 评估用户上传自拍照片质量合格后，触发外部测肤图像分析任务。"""
 
     name = "analyze_image"
     description = (
@@ -292,7 +267,6 @@ class AnalyzeImageTool(Tool):
     async def _dedupe_by_image_job(
         self, image_ref: str, *, tenant_key: str
     ) -> tuple[ToolResult | None, bool]:
-        """返回 ''(去重命中结果, 是否允许运行时兜底继续入队)'' 二元组。"""
         if not hasattr(self._image_repo, "find_latest_job"):
             return None, True
         try:
@@ -324,7 +298,6 @@ class AnalyzeImageTool(Tool):
     async def _find_reusable_uploaded_job(
         self, image_ref: str, *, tenant_key: str
     ) -> dict[str, Any] | None:
-        """复用当前已登记的同一上传媒体资产记录，避免因重试生成重复分析任务。"""
         if not hasattr(self._image_repo, "find_latest_job"):
             return None
         try:
@@ -370,11 +343,6 @@ class AnalyzeImageTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
-        """触发型工具的标准 ack。
-
-        这里只表示图片分析任务派发成功，不表示图片分析已经完成。
-        LLM 会在下一轮基于 message_focus 做一句自然确认。
-        """
         return tool_submitted(
             tool=self.name,
             task_id=task.task_id,

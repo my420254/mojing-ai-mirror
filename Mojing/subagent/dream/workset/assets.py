@@ -1,5 +1,3 @@
-"""加载当前租户名下可供 Dream 审阅与核对的肤况/护肤柜资产摘要。"""
-
 from __future__ import annotations
 
 from typing import Any

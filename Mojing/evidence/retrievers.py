@@ -1,9 +1,3 @@
-"""内部多路证据检索器实现。
-
-此类封装类不直接作为大模型可见工具暴露，而是统一收口在 ''RetrieveEvidenceTool'' 背后；
-借此保持对大模型暴露的工具面极简稳定，同时允许文本长期记忆检索与历史测肤图像检索各自独立演进。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -49,7 +43,6 @@ _LITE_SELECT_PROMPT = """\
 
 
 class TextMemoryRetriever:
-    """负责单回合内的文本记忆预取(Prefetch)与按需检索执行。"""
 
     def __init__(
         self,
@@ -205,7 +198,6 @@ class TextMemoryRetriever:
 
 
 class HistoricalImageRetriever:
-    """检索指定租户最近一条可用的历史测肤/护肤品图像资产。"""
 
     def __init__(self, *, image_repo: ImageRepository) -> None:
         self._image_repo = image_repo
@@ -347,7 +339,6 @@ class HistoricalImageRetriever:
 
 
 class RecentAnalysisImageRetriever:
-    """检索最近一张已正式进入测肤图像分析流水线的历史照片。"""
 
     def __init__(self, *, image_repo: ImageRepository) -> None:
         self._image_repo = image_repo
@@ -462,11 +453,6 @@ class RecentAnalysisImageRetriever:
 
 
 async def _model_visible_image_url(image_url: str) -> str:
-    """返回视觉大模型当前可直接下载读取的有效图片 URL。
-
-    常规公开链接直接透传；存储在 Go Backend 或对象存储(TOS)的受保护图片地址
-    会实时置换为带时效签名的直链。若签名刷新失败则显式抛出异常记录错误，绝不静默降级或编造借口。
-    """
 
     if not needs_fresh_download_url(image_url):
         return image_url
