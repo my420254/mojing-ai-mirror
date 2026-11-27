@@ -30,16 +30,7 @@ from typing import Any, Literal
 
 from Mojing.runtime.timing import now_ms
 
-# ------------------------------------------------------------------------------
-# 状态与触发源枚举定义 (Literal Enums)
-# ------------------------------------------------------------------------------
 
-# 账本自身生命周期状态 (MemoryLedgerStatus):
-# - "queued": 账本记录已生成,等待后台提取任务消费。
-# - "extracting": 正在调用大模型进行上下文压缩与记忆提取。
-# - "applied": 提取完成,提炼出的新记忆已经成功 Upsert 写入 Memory 终态存储。
-# - "failed": 提取过程报错(如模型超时、JSON 格式解析崩溃)。
-# - "skipped": 经过评估,被丢弃的文本全部为寒暄废话,无需提取任何长期记忆,安全跳过。
 MemoryLedgerStatus = Literal[
     "queued",
     "extracting",
@@ -48,13 +39,6 @@ MemoryLedgerStatus = Literal[
     "skipped",
 ]
 
-# 梦境异步沉淀加工状态 (MemoryLedgerDreamStatus):
-# - "pending": 等待夜间或空闲时由 Dream Engine 深度反思处理。
-# - "not_needed": 纯琐碎流水,标记为不需要梦境深加工。
-# - "candidate": 已被筛选为具有深度升华价值的高价值候选记录。
-# - "reviewed": 已由专家审查或次级审核 Agent 校验通过。
-# - "applied": 梦境升华提炼的新知识已正式入库。
-# - "failed": 梦境加工过程异常。
 MemoryLedgerDreamStatus = Literal[
     "pending",
     "not_needed",
@@ -64,12 +48,6 @@ MemoryLedgerDreamStatus = Literal[
     "failed",
 ]
 
-# 触发该账本生成的动力源 (MemoryLedgerTrigger):
-# - "context_compression": 上下文即将超出 Token 阈值,滑窗截断丢弃旧消息时触发。
-# - "in_turn_compression": 轮次内实时压缩触发。
-# - "manual": 由管理员、运营人员或用户显式触发记忆沉淀。
-# - "dream": 由后台离线梦境反思系统自行衍生触发。
-# - "external": 外部微服务或外部系统数据同步触发。
 MemoryLedgerTrigger = Literal[
     "context_compression",
     "in_turn_compression",
@@ -180,7 +158,6 @@ class MemoryLedgerRecord:
     runtime_task_id: str | None = None
     trace_id: str | None = None
 
-    # 消息序号与压缩统计
     message_seq_start: int | None = None
     message_seq_end: int | None = None
     last_consolidated_from: int | None = None
@@ -190,14 +167,12 @@ class MemoryLedgerRecord:
     tokens_after: int | None = None
     source_chunk_hash: str | None = None
 
-    # 数据快照与变更明细
     source_chunk: list[dict[str, Any]] | None = None
     memory_before: MemorySnapshot | None = None
     memory_actions: list[dict[str, Any]] | None = None
     memory_after: MemorySnapshot | None = None
     business_snapshot: dict[str, Any] | None = None
 
-    # 梦境离线治理与生命周期时间戳
     dream_status: MemoryLedgerDreamStatus = "pending"
     last_error: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)

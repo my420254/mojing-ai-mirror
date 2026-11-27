@@ -1,35 +1,38 @@
 # 魔镜 Agent 评测体系（Evals）与可观测指标
 
-> 测试命令、服务重启与健康探针按技能 `mojing-verify-and-debug` 的判断表执行；本文件约定评测运行入口、冻结样本红线、误差飞轮与已导出监控规则。
+> 测试命令、服务重启与健康探针按技能 `mojing-verify-and-debug` 的判断表执行；本文件约定自研架构评测主入口、冻结样本红线、误差飞轮与已导出监控规则。早期单点实验与裸基座脚本已统一归档至 `eval/archive/`。
 
-## 一、四层评测金字塔与对应仓库入口
+## 一、自研架构评测金字塔（1 总控 + 4 专项）
 
 ```mermaid
 flowchart TD
-    EvalL1["第1层: 确定性代码与契约单测<br/>pytest tests/ & go test ./... & npm run test:realtime"] --> EvalL2["第2层: 轨迹与最终状态评测 Trajectory & Outcome<br/>run_router_benchmark.py (32) + run_interview_benchmark.py (25 / scene 17)"]
-    EvalL2 --> EvalL3["第3层: 多维二元评分与一票否决<br/>run_p1_acceptance_eval.py (24 dev + 64 held_out)<br/>run_agent_modules_eval.py (压缩 / 记忆 / 语义缓存 / 限流PII)"]
-    EvalL3 --> EvalL4["第4层: 红队注入与冻结盲测集<br/>indirect_injection_cases (6) + held_out_blind_cases (15)"]
+    EvalL1["第1层: 确定性契约与门禁单测<br/>pytest tests/ & bash script/run_arch_watchdog.sh<br/>go test -race ./... & npm run test:realtime"] --> EvalL2["第2层: 全栈自研架构六维总控<br/>eval/run_convergence_eval.py (smoke / full)<br/>路由 / 工具治理与Schema预算 / 混合RAG / 双轨记忆 / 注入防御 / Prefix Cache与TTFT"]
+    EvalL2 --> EvalL3["第3层: 核心子系统专项消融基准<br/>run_router_benchmark.py (32黄金+84对抗)<br/>run_rag_v2_eval.py (54条PG混合检索+CRAG)<br/>run_memory_v2_benchmark.py (冲突覆盖+双时态)"]
+    EvalL3 --> EvalL4["第4层: 概率端到端稳定性与零副作用验证<br/>run_v2_stability_eval.py (6画像12场景 pass^3 / 红线 pass^5 / World-State SHA-256 Diff)"]
 ```
 
-- **轨迹评测原则**：只核验必经门禁工具（`exact_tools`）、最终 DB 状态与步数预算，不僵化绑定只读工具调用先后顺序。
+- **评测第一性原理**：所有顶层评测必须直接检验本项目的**自研工程设计**（6 常驻渐进工具暴露与 Readiness/HITL 门禁、HOT/WARM/ATTENTION 三层上下文与火山 Prefix Cache、双文档与 `MemoryKeeper` 冲突覆盖、`<untrusted_external_content>` 间接注入隔离），不把裸调基座模型的通用公开集跑分混充系统能力。
+- **轨迹评测原则**：通过 `eval/_schemas.py`（`load_active_tools()`）加载现行 `MainAgent` 纯净工具集，并通过 `eval/scoring.py` 双向工具归一化适配器无损兼容冻结黄金集中的历史工具名与合并后 `action` 槽位。
 
-## 二、黄金集、运行入口与冻结红线（已核实路径）
+## 二、顶层评测入口、黄金集映射与冻结红线
 
-- **数据集与运行脚本映射**：
-  - `eval/run_router_benchmark.py` → `eval/golden/router_golden_cases.py`（`ROUTER_GOLDEN_CASES` 32 条）
-  - `eval/run_interview_benchmark.py` → 默认跑 `eval/golden/standard_golden_cases.py`（80 条：`MULTI_TURN_TRAJECTORY_CASES` 25 + `SAFETY_REDLINE_CASES` 20 + `MEMORY_CONFLICT_CASES` 15 + `RAG_FACTUALITY_CASES` 20）；`--module scene` 跑 `eval/golden/scene_golden_cases.py`（`SCENE_TRAJECTORY_CASES` 17 条）；`--held-out` 跑 `eval/golden/held_out_blind_cases.py`（15 条）
-  - `eval/run_p1_acceptance_eval.py` → 固定 `dev` 24 条 + `held_out` 64 条（按 A 过程 0.4 + B 结果 0.4 + C 表达 0.2 >= 80 且 D 风险一票否决计分）
-  - `eval/golden/indirect_injection_cases.py`（`INDIRECT_INJECTION_CASES` 6 条）与 `eval/run_agent_modules_eval.py`（模块级基准）
-  - `eval/run_rag_v2_eval.py` → `eval/datasets/rag_v2_comprehensive_cases.json`（54 条：覆盖 PostgreSQL `search_tsv` + GIN、`pg_trgm`、`pgvector` 混合检索、多租户隔离、CRAG 低置信门禁、跨文档表格与端到端 Faithfulness / Answer Correctness / P50/P95 延迟，报告输出 `eval/reports/rag_v2_pg_engine_and_generation_eval.{md,json}`）
-  - `eval/run_v2_stability_eval.py` → `eval/golden/v2_persona_e2e_cases.py`（12 条 6 画像端到端稳定性评测：统计 `pass@3` / `pass^3`、红线 `pass^5`、`clean_pass` / `degraded_pass`、SHA-256 World-State Diff 零副作用率、工具准确率/重试率/冗余率与 Faithfulness，报告输出 `eval/reports/v2_persona_stability_eval.{md,json}`）
+- **1 个全栈架构六维总控入口**：
+  - `eval/run_convergence_eval.py`（支持 `--mode smoke` 快速冒烟与 `--mode full` 全量基线，覆盖 `router`、`tool_scheduler`、`rag`、`memory`、`faithfulness_and_safety`、`perf_and_cost` 六大自研维度）。
+- **4 个核心专项基准入口**：
+  - `eval/run_router_benchmark.py` → `eval/golden/router_golden_cases.py`（32 条）+ `eval/golden/router_adversarial_cases.py`（84 条对抗泛化 + CPU P50/P95/P99 延迟）
+  - `eval/run_rag_v2_eval.py` → `eval/datasets/rag_v2_comprehensive_cases.json`（54 条：覆盖 PostgreSQL `search_tsv` + GIN、`pg_trgm`、`pgvector` 混合检索、多租户隔离、CRAG 低置信门禁与 Faithfulness）
+  - `eval/run_memory_v2_benchmark.py` → 对比双时态冲突覆盖、阳性过敏/孕哺红线召回与过期上下文过滤
+  - `eval/run_v2_stability_eval.py` → `eval/golden/v2_persona_e2e_cases.py`（12 条 6 画像端到端稳定性评测：统计 `pass@3` / `pass^3`、红线 `pass^5`、SHA-256 World-State Diff 零副作用率与 `verify_turn_factuality` 事实对账）
+- **误差飞轮与 Langfuse 同步辅助工具**：
+  - `eval/_schemas.py`（现行主 Agent 工具 Schema 提取）、`eval/scoring.py`（确定性轨迹与合并工具 `action` 评分适配器）、`eval/langfuse_bad_case_miner.py`、`eval/run_prompt_iteration_experiment.py`、`eval/sync_langfuse_benchmarks.py`、`eval/reset_clean_test_env.py`。
 - **冻结红线**：
-  1. 严禁修改 `eval/golden/*.py` 历史黄金集（含 `router_golden_cases.py`、`standard_golden_cases.py`、`scene_golden_cases.py`、`held_out_blind_cases.py`、`indirect_injection_cases.py`、`v1_system_golden.py`）以凑高分；
-  2. 重跑基准做对比或 A/B 实验时须指定独立 `--out`，严禁覆盖 [eval/reports/](../eval/reports) 中已存基线报告；
-  3. 严禁拿 `held_out_blind_cases.py` 或 `run_p1_acceptance_eval.py` 的 `held_out` 分片样本调优 Prompt。
+  1. 严禁修改 `eval/golden/*.py` 任何历史冻结黄金集（含 `router_golden_cases.py`、`router_adversarial_cases.py`、`standard_golden_cases.py`、`scene_golden_cases.py`、`held_out_blind_cases.py`、`indirect_injection_cases.py`、`tool_trigger_cases.py`、`v1_system_golden.py`、`v2_persona_e2e_cases.py`）；
+  2. 重跑基准做对比或冒烟验收时须指定独立 `--out`（或 `--out-prefix`），严禁覆盖 `eval/reports/` 中已存基线报告；
+  3. 严禁拿 `held_out_blind_cases.py` 盲测样本调优 Prompt。
 
 ## 三、误差分析飞轮（Error Analysis Flywheel）
 
-1. **抓 Trace**：按 `trace_id` 从当日 `script/run/logs/<YYYY-MM-DD>/local-agent.log` 或 Langfuse 拉取用户输入、上下文与工具结构化回执；
+1. **抓 Trace**：按 `trace_id` 从当日 `script/run/logs/<YYYY-MM-DD>/local-agent.log` 或 Langfuse（`eval/langfuse_bad_case_miner.py`）拉取用户输入、上下文与工具结构化回执；
 2. **归因**：归类为 `路由/缓存`、`门禁/Schema`、`上下文压缩丢失/污染` 或 `输出真实性对账缺失`；
 3. **先红后绿**：在 `tests/` 对应子目录补一条稳定复现故障的最小单测（确认红灯），再修代码变绿灯。
 

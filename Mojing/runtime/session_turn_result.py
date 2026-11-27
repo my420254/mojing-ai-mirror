@@ -24,13 +24,12 @@ from typing import Literal, Protocol
 from Mojing.llm.messages import AssistantMessage
 from Mojing.llm.messages import Message
 
-# 会话单轮执行终态枚举
 SessionTurnResultStatus = Literal[
-    "delivered",  # 成功递送并完成生成
-    "dropped",  # 触发合并防抖或忙碌策略被静默丢弃
-    "superseded",  # 被后续到达的更高优先级用户输入所顶替覆写
-    "expired",  # 在排队等待队列中超时过期
-    "failed",  # 推理或工具执行异常崩溃
+    "delivered",
+    "dropped",
+    "superseded",
+    "expired",
+    "failed",
 ]
 
 
@@ -38,10 +37,10 @@ SessionTurnResultStatus = Literal[
 class SessionTurnResult:
     """会话单轮执行因果回执数据类"""
 
-    ingress_id: str  # 关联的会话入口入队消息 ID
-    status: SessionTurnResultStatus  # 执行终态
-    message_delta: list[Message] = field(default_factory=list)  # 本轮生成的新增消息列表
-    error: str | None = None  # 失败时的错误信息
+    ingress_id: str
+    status: SessionTurnResultStatus
+    message_delta: list[Message] = field(default_factory=list)
+    error: str | None = None
 
     @property
     def reply_text(self) -> str:

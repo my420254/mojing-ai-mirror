@@ -111,6 +111,7 @@ def _maybe_wrap_attention_debug(
     loop: Any, callback: Callable[[list[AttentionPacket]], None] | None
 ):
     builder = getattr(loop, "context_builder", None)
+    builder = getattr(builder, "_builder", None) or builder
     if (
         callback is None
         or builder is None

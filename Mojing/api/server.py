@@ -83,7 +83,6 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="Mojing Agent V3", lifespan=_lifespan)
 
-# 将企业级三层限流器实例挂载至 FastAPI 应用状态，供全链路中间件与健康指标共享
 rate_limiter = make_rate_limiter()
 app.state.rate_limiter = rate_limiter
 
@@ -108,7 +107,6 @@ async def gateway_rate_limit_middleware(request: Request, call_next):
                 body_bytes = await request.body()
                 if body_bytes:
                     if tenant_key and b"system_activation" not in body_bytes:
-                        # 快路径优化：当请求头已携带 X-Tenant-Key 且非 system_activation 时跳过整包 json.loads() 解析
                         pass
                     else:
                         data = json.loads(body_bytes.decode("utf-8"))
@@ -254,9 +252,70 @@ async def startup() -> None:
     warmup_enabled = os.getenv(
         "MOJING_SEMANTIC_ROUTER_WARMUP_ON_STARTUP", "true"
     ).strip().lower() not in ("false", "0", "no")
-    if warmup_enabled:
+    await _prewarm_hot_chat_components(container, warmup_router=warmup_enabled)
+
+    prefix_warmup_enabled = os.getenv(
+        "MOJING_PREFIX_CACHE_WARMUP_ON_STARTUP", "true"
+    ).strip().lower() not in ("false", "0", "no")
+    if prefix_warmup_enabled:
+        app.state.prefix_cache_warmup_task = asyncio.create_task(
+            _periodic_prefix_cache_renewal_loop(container)
+        )
+
+
+DEFAULT_PREFIX_CACHE_RENEW_INTERVAL_S = 2700.0
+
+
+async def _warm_model_tls_pool(model_inst: object) -> None:
+    hc = getattr(model_inst, "_http_client", None)
+    cfg = getattr(model_inst, "config", None)
+    base = str(getattr(cfg, "api_base", "") or "").rstrip("/")
+    if hc is None or not base:
+        return
+    try:
+        await hc.get(f"{base}/models", timeout=5.0)
+    except Exception as exc:
+        logger.debug(
+            "TLS pool warmup skipped model={}: {}",
+            getattr(cfg, "model", "?"),
+            exc,
+        )
+
+
+async def _prewarm_hot_chat_components(
+    container, *, warmup_router: bool = True
+) -> None:
+    """lifespan 启动阶段同步预热 Langfuse、chat 通道模型连接池与 ONNX 语义路由，消除首句冷启动。"""
+    import time
+
+    t0 = time.perf_counter()
+    try:
+        from Mojing.infra.langfuse_client import get_telemetry
+
+        get_telemetry()
+    except Exception as exc:
+        logger.debug("Langfuse startup pre-init skipped: {}", exc)
+
+    chat_mini_llm = None
+    try:
+        from Mojing.agent.turn_orchestrator import _resolve_mini_chat_model
+
+        chat_mini_llm = _resolve_mini_chat_model(
+            container,
+            fallback_chat_model=getattr(container, "lite_llm", None)
+            or getattr(container, "llm", None),
+            max_tokens=96,
+            temperature=0.5,
+        )
+    except Exception as exc:
+        logger.debug("Chat mini model startup pre-init skipped: {}", exc)
+
+    if warmup_router:
         try:
+            from Mojing.agent.router import aclassify_turn_intent_detailed
+
             await asyncio.to_thread(warmup_semantic_router)
+            await aclassify_turn_intent_detailed("今天脸上有点干怎么护肤")
         except Exception as exc:
             logger.error(
                 "语义路由器启动预热失败，将按懒加载/Fail-Open 运行: {}: {}",
@@ -264,24 +323,75 @@ async def startup() -> None:
                 exc,
             )
 
-    prefix_warmup_enabled = os.getenv(
-        "MOJING_PREFIX_CACHE_WARMUP_ON_STARTUP", "true"
-    ).strip().lower() not in ("false", "0", "no")
-    if prefix_warmup_enabled:
-        app.state.prefix_cache_warmup_task = asyncio.create_task(
-            _warmup_prefix_caches_bg(container)
+    seen_ids: set[int] = set()
+    unique_models: list[object] = []
+    for m in (
+        getattr(container, "llm", None),
+        getattr(container, "lite_llm", None),
+        getattr(container, "mini_llm", None),
+        getattr(container, "hook_llm", None),
+        chat_mini_llm,
+    ):
+        if m is not None and id(m) not in seen_ids:
+            seen_ids.add(id(m))
+            unique_models.append(m)
+
+    if unique_models:
+        await asyncio.gather(
+            *(_warm_model_tls_pool(m) for m in unique_models),
+            return_exceptions=True,
         )
+    logger.info(
+        "⚡ 热对话组件启动预热完成: models={} router={} elapsed_ms={:.1f}",
+        len(unique_models),
+        warmup_router,
+        (time.perf_counter() - t0) * 1000.0,
+    )
 
 
-async def _warmup_prefix_caches_bg(container) -> None:
-    """后台异步预热主对话静态前缀缓存（L1+L2+L3），避免首个 hard 回合支付 3~5s 冷建表延迟。"""
+async def _periodic_prefix_cache_renewal_loop(
+    container, *, interval_s: float | None = None
+) -> None:
+    """启动后立即预热常驻前缀缓存，并每 45 分钟（早于 3600s TTL）自动续期刷新。"""
+    if interval_s is None:
+        raw_interval = os.getenv("MOJING_PREFIX_CACHE_RENEW_INTERVAL_S", "").strip()
+        try:
+            interval_s = (
+                max(60.0, float(raw_interval))
+                if raw_interval
+                else DEFAULT_PREFIX_CACHE_RENEW_INTERVAL_S
+            )
+        except ValueError:
+            interval_s = DEFAULT_PREFIX_CACHE_RENEW_INTERVAL_S
+
+    await _warmup_prefix_caches_bg(container, force_refresh=False)
+    while True:
+        await asyncio.sleep(interval_s)
+        try:
+            await _warmup_prefix_caches_bg(container, force_refresh=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "周期前缀缓存自动续期失败（下周期重试）: {}: {}",
+                type(exc).__name__,
+                exc,
+            )
+
+
+async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) -> None:
+    """后台异步预热/续期主对话静态前缀缓存（L1+L2+L3），避免冷建表或 1h TTL 过期毛刺。"""
+    import inspect
     import time
+
+    from typing import Any
 
     from Mojing.agent.shared import (
         MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
         MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
     )
-    from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, JOURNEY_STAGE_MATURE
+    from Mojing.agent.shared.capabilities import AgentCapabilities
+    from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE
     from Mojing.llm.volcengine_chat_model import (
         VolcengineChatModel,
         _convert_openai_tools_to_responses,
@@ -290,6 +400,8 @@ async def _warmup_prefix_caches_bg(container) -> None:
     llm = getattr(container, "llm", None)
     lite_llm = getattr(container, "lite_llm", None)
     mini_llm = getattr(container, "mini_llm", None)
+    hook_llm = getattr(container, "hook_llm", None)
+    chat_mini_llm = getattr(container, "_langgraph_mini_chat_model", None)
     main_agent = getattr(container, "main_agent", None)
     models_to_warm: list[tuple[str, VolcengineChatModel]] = []
     seen_model_names: set[str] = set()
@@ -305,12 +417,36 @@ async def _warmup_prefix_caches_bg(container) -> None:
     if main_agent is None or not models_to_warm:
         return
 
-    stages_to_warm: tuple[str, ...] = (DEFAULT_JOURNEY_STAGE,)
-    for stage in stages_to_warm:
+    seen_pool_ids: set[int] = set()
+    pool_models: list[Any] = []
+    for m in (llm, lite_llm, mini_llm, hook_llm, chat_mini_llm):
+        if m is not None and id(m) not in seen_pool_ids:
+            seen_pool_ids.add(id(m))
+            pool_models.append(m)
+    await asyncio.gather(
+        *(_warm_model_tls_pool(m) for m in pool_models),
+        return_exceptions=True,
+    )
+
+    extra_tool_bundles: tuple[tuple[str, ...], ...] = (
+        (),
+        ("analyze_image",),
+        ("generate_skin_diary",),
+        ("deep_research",),
+        ("generate_skin_diary", "deep_research"),
+        ("manage_reminder",),
+        ("remember",),
+        ("mutate_skincare_cabinet",),
+        ("mutate_skincare_cabinet", "analyze_image"),
+    )
+    for surface in ("app", "device"):
         try:
+            dev_modes: tuple[bool, ...] = (False, True) if surface == "app" else (True,)
+            base_caps = AgentCapabilities(prompt_surface=surface, device_enabled=dev_modes[0])
             builder = await main_agent.make_context_builder(
                 MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
-                stage=stage,
+                stage=DEFAULT_JOURNEY_STAGE,
+                capabilities=base_caps,
             )
             stable_parts = list(getattr(builder, "_stable_sections", []) or [])
             skill_reg = getattr(builder, "_skill_registry", None)
@@ -325,62 +461,98 @@ async def _warmup_prefix_caches_bg(container) -> None:
             stable_prefix = "\n\n".join(
                 str(s).strip() for s in stable_parts if str(s or "").strip()
             )
-            session_registry = main_agent.make_tool_registry(
-                MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
-                stage=stage,
-            )
-            if hasattr(session_registry, "tools") and hasattr(
-                session_registry, "visible_tool_names"
-            ):
-                vis_set = set(session_registry.visible_tool_names())
-                tools_list = [
-                    t
-                    for t in list(session_registry.tools or [])
-                    if getattr(t, "name", "") in vis_set
-                ]
-            else:
-                raw_tools = getattr(session_registry, "_tools", None) or {}
-                tools_list = (
-                    list(raw_tools.values())
-                    if isinstance(raw_tools, dict)
-                    else list(raw_tools or [])
-                )
-            for tier_name, tier_llm in models_to_warm:
-                t0 = time.perf_counter()
-                bound_llm = tier_llm.bind_tools(tools_list) if tools_list else tier_llm
-                responses_tools = _convert_openai_tools_to_responses(
-                    getattr(bound_llm, "bound_tools", None)
-                )
-                entry = await bound_llm._ensure_prefix_cache(
-                    lane=getattr(builder, "_cache_lane", "main_agent"),
-                    tenant_key=getattr(
-                        builder,
-                        "_prefix_cache_tenant_key",
+            bundles = extra_tool_bundles if surface == "app" else ((),)
+            for dev_enabled in dev_modes:
+                caps = AgentCapabilities(prompt_surface=surface, device_enabled=dev_enabled)
+                for extra_tools in bundles:
+                    session_registry = main_agent.make_tool_registry(
                         MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
-                    ),
-                    session_key=getattr(
-                        builder,
-                        "_prefix_cache_session_key",
-                        MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
-                    ),
-                    stable_prefix=stable_prefix,
-                    tools=responses_tools,
-                )
-                elapsed = (time.perf_counter() - t0) * 1000.0
-                logger.info(
-                    "🔥 前缀缓存启动预热完成 tier={} model={} stage={} response_id={} elapsed_ms={:.1f}",
-                    tier_name,
-                    tier_llm.config.model,
-                    stage,
-                    getattr(entry, "response_id", None),
-                    elapsed,
-                )
+                        stage=DEFAULT_JOURNEY_STAGE,
+                        capabilities=caps,
+                    )
+                    exp_state = getattr(session_registry, "exposure_state", None)
+                    if extra_tools and exp_state is not None and hasattr(exp_state, "expose"):
+                        exp_state.expose(*extra_tools)
+                    if hasattr(session_registry, "tools") and hasattr(
+                        session_registry, "visible_tool_names"
+                    ):
+                        vis_set = set(session_registry.visible_tool_names())
+                        tools_list = [
+                            t
+                            for t in list(session_registry.tools or [])
+                            if getattr(t, "name", "") in vis_set
+                        ]
+                    else:
+                        raw_tools = getattr(session_registry, "_tools", None) or {}
+                        tools_list = (
+                            list(raw_tools.values())
+                            if isinstance(raw_tools, dict)
+                            else list(raw_tools or [])
+                        )
+
+                    async def _warm_tier(
+                        t_name: str,
+                        t_llm: VolcengineChatModel,
+                        t_list: list[Any],
+                        surf_name: str,
+                        ex_tools: tuple[str, ...],
+                        is_dev: bool = dev_enabled,
+                    ) -> None:
+                        t0 = time.perf_counter()
+                        bound_llm = t_llm.bind_tools(t_list) if t_list else t_llm
+                        responses_tools = _convert_openai_tools_to_responses(
+                            getattr(bound_llm, "bound_tools", None)
+                        )
+                        ensure_fn = bound_llm._ensure_prefix_cache
+                        ensure_kwargs: dict[str, Any] = {
+                            "lane": getattr(builder, "_cache_lane", "main_agent"),
+                            "tenant_key": getattr(
+                                builder,
+                                "_prefix_cache_tenant_key",
+                                MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+                            ),
+                            "session_key": getattr(
+                                builder,
+                                "_prefix_cache_session_key",
+                                MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
+                            ),
+                            "stable_prefix": stable_prefix,
+                            "tools": responses_tools,
+                        }
+                        if "force_refresh" in inspect.signature(ensure_fn).parameters:
+                            ensure_kwargs["force_refresh"] = force_refresh
+                        entry = await ensure_fn(**ensure_kwargs)
+                        elapsed = (time.perf_counter() - t0) * 1000.0
+                        logger.info(
+                            "🔥 前缀缓存{}完成 tier={} model={} surface={} dev={} extra={} response_id={} elapsed_ms={:.1f}",
+                            "周期续期" if force_refresh else "启动预热",
+                            t_name,
+                            t_llm.config.model,
+                            surf_name,
+                            is_dev,
+                            "+".join(ex_tools) or "resident",
+                            getattr(entry, "response_id", None),
+                            elapsed,
+                        )
+
+                    await asyncio.gather(
+                        *(
+                            _warm_tier(
+                                tier_name,
+                                tier_llm,
+                                tools_list,
+                                surface,
+                                extra_tools,
+                            )
+                            for tier_name, tier_llm in models_to_warm
+                        )
+                    )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.warning(
-                "前缀缓存启动预热失败（不影响正常惰性建缓存）stage={}: {}: {}",
-                stage,
+                "前缀缓存启动预热失败（不影响正常惰性建缓存）surface={}: {}: {}",
+                surface,
                 type(exc).__name__,
                 exc,
             )
@@ -394,6 +566,19 @@ async def shutdown() -> None:
             await warmup_task
         except asyncio.CancelledError:
             logger.debug("prefix cache warmup task cancelled during shutdown")
+
+    ingest_worker = getattr(app.state, "ingest_worker", None)
+    if ingest_worker is not None and hasattr(ingest_worker, "stop"):
+        await ingest_worker.stop()
+
+    try:
+        from Mojing.rag.embedder import aclose_embedder_http_clients
+        from Mojing.services.weather import aclose_qweather_http_clients
+
+        await aclose_qweather_http_clients()
+        await aclose_embedder_http_clients()
+    except Exception as exc:
+        logger.debug("module HTTP pool shutdown cleanup warning: {}", exc)
 
     container = getattr(app.state, "container", None)
     if container is None:

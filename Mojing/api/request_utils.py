@@ -101,8 +101,6 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
     device = _as_dict(payload.get("device"))
     delivery = _as_dict(payload.get("delivery"))
 
-    # 将外部前端业务标识与 Agent 内部路由主键严格隔离；
-    # 设备直连或本地调试场景可能不经过 Go Backend，因此允许这些外部字段为空。
     external_user_id = str(_pick(payload, "user_id", "userId") or "").strip() or None
     external_session_id = (
         str(_pick(payload, "session_id", "sessionId") or "").strip() or None

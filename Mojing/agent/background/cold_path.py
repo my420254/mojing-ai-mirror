@@ -22,6 +22,7 @@ from Mojing.runtime.obligations import (
     ACTION_GENERATE_DEEP_REPORT,
     ACTION_GENERATE_SKIN_DIARY,
     DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
+    DEPENDENCY_DEEP_REPORT_SUCCEEDED,
     DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
 )
 from Mojing.runtime.task_protocol import TaskExecutionResult
@@ -141,6 +142,8 @@ class ColdPathHook(PostrunHook):
             payload = _build_payload(ctx, item)
             if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
                 await self._bind_recent_active_image_dependency(payload, ctx)
+            elif dependency_type == DEPENDENCY_DEEP_REPORT_SUCCEEDED:
+                await self._bind_recent_active_deep_report_dependency(payload, ctx)
             elif dependency_type == DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED:
                 _bind_current_cabinet_research_dependency(payload, ctx)
             if not await self._can_create_obligation(
@@ -195,6 +198,8 @@ class ColdPathHook(PostrunHook):
         *,
         payload: dict[str, Any] | None = None,
     ) -> bool:
+        if dependency_type == DEPENDENCY_DEEP_REPORT_SUCCEEDED:
+            return bool(payload and payload.get("dependency_ref_id"))
         if (
             action_type != ACTION_GENERATE_SKIN_DIARY
             or dependency_type != DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED
@@ -286,6 +291,60 @@ class ColdPathHook(PostrunHook):
         payload.update(binding)
         payload.pop("dependency_ref_required", None)
         payload.pop("dependency_media_count", None)
+
+    async def _bind_recent_active_deep_report_dependency(
+        self,
+        payload: dict[str, Any],
+        ctx: TurnContext,
+    ) -> None:
+        if payload.get("dependency_ref_id"):
+            return
+        task = None
+        finder = getattr(self._runtime_task_repo, "find_latest_active_task_for", None)
+        if callable(finder):
+            try:
+                task = await finder(
+                    tenant_key=ctx.tenant_key,
+                    task_type="deep_research",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "cold_path active deep_research dependency lookup failed: err={}",
+                    exc,
+                )
+        if task is None:
+            latest_finder = getattr(self._runtime_task_repo, "find_latest_task_for", None)
+            if callable(latest_finder):
+                try:
+                    candidate = await latest_finder(
+                        tenant_key=ctx.tenant_key,
+                        task_type="deep_research",
+                    )
+                    cand_dict = _task_record_to_dict(candidate)
+                    if str(cand_dict.get("status") or "").strip().lower() == "succeeded":
+                        task = cand_dict
+                except Exception as exc:
+                    logger.warning(
+                        "cold_path latest deep_research lookup failed: err={}",
+                        exc,
+                    )
+
+        task_data = _task_record_to_dict(task)
+        task_id = str(task_data.get("task_id") or "").strip()
+        if not task_id:
+            payload["dependency_ref_required"] = True
+            return
+
+        binding = _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(
+                task_data.get("business_ref_type") or "deep_report_result"
+            ).strip(),
+            business_ref_id=str(task_data.get("business_ref_id") or "").strip(),
+            source="runtime_task_active_lookup",
+        )
+        payload.update(binding)
+        payload.pop("dependency_ref_required", None)
 
 
 def _fill_user_template(
@@ -407,7 +466,12 @@ def _cabinet_record_already_submitted(ctx: TurnContext) -> bool:
             continue
         tool_name = str(invocation.get("tool_name") or "").strip()
         status = str(invocation.get("status") or "").strip().lower()
-        if tool_name == "confirm_skincare_cabinet_record" and status in {
+        is_confirm = tool_name == "confirm_skincare_cabinet_record" or (
+            tool_name == "mutate_skincare_cabinet"
+            and str((invocation.get("input_json") or {}).get("action") or "").strip()
+            == "confirm_record"
+        )
+        if is_confirm and status in {
             "submitted",
             "succeeded",
             "deduped",
@@ -511,6 +575,8 @@ def _build_payload(ctx: TurnContext, item: dict[str, Any]) -> dict[str, Any]:
     dependency_type = str(item.get("dependency_type") or "").strip()
     if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
         _apply_current_image_analysis_dependency(payload, ctx)
+    elif dependency_type == DEPENDENCY_DEEP_REPORT_SUCCEEDED:
+        _apply_current_deep_report_dependency(payload, ctx)
     elif dependency_type == DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED:
         _apply_current_cabinet_research_dependency(payload, ctx)
     action_type = str(item.get("action_type") or "").strip()
@@ -532,7 +598,10 @@ def _build_payload(ctx: TurnContext, item: dict[str, Any]) -> dict[str, Any]:
     )
     generation_input.setdefault("source", "mixed")
     generation_input.setdefault(
-        "regeneration_reason", "user_requested_after_image_analysis"
+        "regeneration_reason",
+        "user_requested_after_deep_report"
+        if dependency_type == DEPENDENCY_DEEP_REPORT_SUCCEEDED
+        else "user_requested_after_image_analysis",
     )
     if not generation_input.get("evidence"):
         generation_input["evidence"] = _short_text(
@@ -621,6 +690,78 @@ def _current_image_analysis_dependency(ctx: TurnContext) -> dict[str, str]:
     return {}
 
 
+def _apply_current_deep_report_dependency(
+    payload: dict[str, Any], ctx: TurnContext
+) -> None:
+    binding = _current_deep_report_dependency(ctx)
+    if binding:
+        for key, value in binding.items():
+            if value:
+                payload[key] = value
+
+
+def _current_deep_report_dependency(ctx: TurnContext) -> dict[str, str]:
+    for invocation in reversed(ctx.tool_invocations or []):
+        if not isinstance(invocation, dict):
+            continue
+        if str(invocation.get("tool_name") or "").strip() not in {
+            "deep_research",
+            "deep_report_chat",
+        }:
+            continue
+        task_id = str(invocation.get("runtime_task_id") or "").strip()
+        if not task_id:
+            continue
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(
+                invocation.get("business_ref_type") or "deep_report_result"
+            ).strip(),
+            business_ref_id=str(invocation.get("business_ref_id") or "").strip(),
+            source="tool_invocation",
+        )
+
+    for result in reversed(ctx.tool_results or []):
+        parsed = _tool_result_payload(result)
+        if not parsed:
+            continue
+        tool_name = str(parsed.get("tool") or result.get("tool_name") or "").strip()
+        if tool_name not in {"deep_research", "deep_report_chat"}:
+            continue
+        task_id = str(
+            parsed.get("task_id") or parsed.get("runtime_task_id") or ""
+        ).strip()
+        if not task_id:
+            continue
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(
+                parsed.get("business_ref_type") or "deep_report_result"
+            ).strip(),
+            business_ref_id=str(parsed.get("business_ref_id") or "").strip(),
+            source="tool_result",
+        )
+
+    for task in reversed(ctx.runtime_tasks or []):
+        if not isinstance(task, dict):
+            continue
+        if str(task.get("task_type") or "").strip() != "deep_research":
+            continue
+        task_id = str(task.get("task_id") or "").strip()
+        if not task_id:
+            continue
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(
+                task.get("business_ref_type") or "deep_report_result"
+            ).strip(),
+            business_ref_id=str(task.get("business_ref_id") or "").strip(),
+            source="runtime_task",
+        )
+
+    return {}
+
+
 def _apply_current_cabinet_research_dependency(
     payload: dict[str, Any], ctx: TurnContext
 ) -> None:
@@ -639,13 +780,25 @@ def _bind_current_cabinet_research_dependency(
     _apply_current_cabinet_research_dependency(payload, ctx)
 
 
+def _is_cabinet_research_tool(
+    tool_name: str, payload: dict[str, Any] | None = None
+) -> bool:
+    name = str(tool_name or "").strip()
+    if name == "research_skincare_product":
+        return True
+    if name == "mutate_skincare_cabinet":
+        action = str((payload or {}).get("action") or "").strip()
+        return action in {"research_and_add", "research"}
+    return False
+
+
 def _current_cabinet_research_dependency(ctx: TurnContext) -> dict[str, str]:
     for invocation in reversed(ctx.tool_invocations or []):
         if not isinstance(invocation, dict):
             continue
-        if (
-            str(invocation.get("tool_name") or "").strip()
-            != "research_skincare_product"
+        if not _is_cabinet_research_tool(
+            str(invocation.get("tool_name") or ""),
+            invocation.get("input_json") if isinstance(invocation.get("input_json"), dict) else {},
         ):
             continue
         task_id = str(invocation.get("runtime_task_id") or "").strip()
@@ -663,7 +816,7 @@ def _current_cabinet_research_dependency(ctx: TurnContext) -> dict[str, str]:
         if not parsed:
             continue
         tool_name = str(parsed.get("tool") or result.get("tool_name") or "").strip()
-        if tool_name != "research_skincare_product":
+        if not _is_cabinet_research_tool(tool_name, parsed):
             continue
         task_id = str(
             parsed.get("task_id") or parsed.get("runtime_task_id") or ""
@@ -844,6 +997,7 @@ _SUPPORTED_OBLIGATION_ACTIONS = {
 
 _SUPPORTED_DEPENDENCY_TYPES = {
     DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+    DEPENDENCY_DEEP_REPORT_SUCCEEDED,
     DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
 }
 

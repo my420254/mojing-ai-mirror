@@ -37,7 +37,7 @@ class ParentChildChunk:
     doc_name: str
     parent_id: str
     section_path: str
-    chunk_type: str  # 分块类型："table"(表格)或 "text"(正文段落)
+    chunk_type: str
     child_content: str
     parent_content: str
     metadata: dict[str, Any] = field(default_factory=dict)

@@ -237,7 +237,6 @@ def _compatible_kwargs(method: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
         signature = inspect.signature(method)
     except (TypeError, ValueError):
         return kwargs
-    # 若目标方法接收 **kwargs 可变字典，直接全量放行
     if any(
         param.kind == inspect.Parameter.VAR_KEYWORD
         for param in signature.parameters.values()

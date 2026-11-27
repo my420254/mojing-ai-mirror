@@ -108,8 +108,7 @@ async def _update_backend_task(
     failure_message: str | None = None,
     result_summary: str | None = None,
 ) -> None:
-    """Single-Writer 边界收口：Python Executor 严禁直写 backend.backend_tasks / backend.chat_messages，仅维护自身 agent_runtime_tasks 心跳，并通过 Go 后端 /internal/agent/tasks/{task_id}/progress 投影进度。"""
-    del content_id, failure_code, failure_message, result_summary
+    """Single-Writer 边界收口：Python Executor 严禁直写 backend.backend_tasks / backend.chat_messages，仅维护自身 agent_runtime_tasks 心跳，并通过 Go 后端 /internal/agent/tasks/{task_id}/progress 投影进度与终态产物。"""
     if db is not None and hasattr(db, "acquire") and task_id:
         try:
             async with db.acquire() as conn:
@@ -126,32 +125,41 @@ async def _update_backend_task(
 
     backend_base = (
         str(
-            os.getenv("BACKEND_SERVICE_BASE_URL")
-            or os.getenv("BACKEND_API_BASE_URL")
+            os.getenv("BACKEND_API_BASE_URL")
+            or os.getenv("BACKEND_SERVICE_BASE_URL")
             or os.getenv("MOJING_BACKEND_BASE_URL")
             or ""
         )
         .strip()
         .rstrip("/")
     )
-    if backend_base and task_id and (status or stage or progress_percent is not None):
+    if backend_base and task_id and (status or stage or progress_percent is not None or content_id or failure_message):
         try:
             from Mojing.config import make_backend_agent_projection_token
 
             token = make_backend_agent_projection_token()
             headers = {"Authorization": f"Bearer {token}"} if token else {}
-            body = {
+            body: dict[str, Any] = {
                 "status": str(status or "progress"),
                 "stage": str(stage or ""),
                 "progress_percent": int(progress_percent or 0),
             }
+            if content_id:
+                body["content_id"] = str(content_id).strip()
+            if result_summary:
+                body["result_summary"] = str(result_summary).strip()
+            if failure_code:
+                body["failure_code"] = str(failure_code).strip()
+            if failure_message:
+                body["failure_message"] = str(failure_message).strip()
             async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
                 resp = await client.post(
                     f"{backend_base}/internal/agent/tasks/{task_id}/progress",
                     json=body,
                     headers=headers,
                 )
-                resp.raise_for_status()
+                if hasattr(resp, "raise_for_status"):
+                    resp.raise_for_status()
         except Exception as exc:
             logger.warning(
                 "executor.deep_research progress projection failed: task_id={} err={}",
@@ -422,7 +430,6 @@ async def _ensure_external_skin_analysis(
             summary = str(
                 content_meta.get("summary") or "面部皮肤光学检测已完成"
             ).strip()
-            # 从外部返回的 radarDimensions / skinAttribute 提取真实分数，绝不硬编码 82 / 混合性皮肤
             parsed_scores: list[float] = []
             parsed_skin_type = ""
             for ref in (sc_obj.get("formatted_object_refs") or []) if isinstance(sc_obj, dict) else []:
@@ -631,13 +638,24 @@ def make_deep_research_executor(
     runtime_task_repo: Any | None = None,
     activation_service: Any | None = None,
     personal_rag_store: PersonalRagStore | None = None,
+    obligation_repo: Any | None = None,
+    runtime: Any | None = None,
+    document_repo: Any | None = None,
+    skin_profile_repo: Any | None = None,
+    dream_wakeup: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """向外部 Kafka MQ 投递 ''deep_research.requested'' 消息或直连外部 DeepResearch HTTP 接口生成报告。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = task.payload
         tenant_key = str(payload.get("tenant_key") or task.tenant_key or "__default__")
-        source_session_key = str(payload.get("session_key") or task.session_key or "")
+        source_session_key = str(
+            payload.get("origin_session_key")
+            or payload.get("session_id")
+            or payload.get("session_key")
+            or task.session_key
+            or ""
+        ).strip()
         topic = str(
             payload.get("topic")
             or payload.get("user_query")
@@ -717,11 +735,11 @@ def make_deep_research_executor(
                     )
                     ma_row = await conn.fetchrow(
                         """
-                        SELECT id::text AS asset_id, object_key, media_url, created_at
+                        SELECT id::text AS asset_id, object_key, media_url, source_type, created_at
                         FROM backend.media_assets
                         WHERE user_id::text = $1
                           AND media_type = 'image'
-                          AND source_type = 'device_capture'
+                          AND source_type IN ('device_capture', 'app_chat_upload')
                           AND created_at >= NOW() - INTERVAL '24 hours'
                           AND deleted = FALSE
                         ORDER BY created_at DESC
@@ -986,6 +1004,54 @@ def make_deep_research_executor(
                 content_id=report_id,
                 result_summary=summary,
             )
+
+            if obligation_repo is not None and runtime is not None and tenant_key:
+                try:
+                    from Mojing.runtime.obligations import (
+                        DEPENDENCY_DEEP_REPORT_SUCCEEDED,
+                        dispatch_obligations_for_dependency,
+                    )
+                    from Mojing.services.skin_profile_context import (
+                        resolve_latest_skin_profile_context,
+                    )
+
+                    skin_profile_ctx = await resolve_latest_skin_profile_context(
+                        tenant_key=tenant_key,
+                        runtime_task_repo=runtime_task_repo,
+                        skin_profile_repo=skin_profile_repo,
+                        source_task_id=image_analysis_task_id,
+                    )
+                    await dispatch_obligations_for_dependency(
+                        obligation_repo=obligation_repo,
+                        runtime=runtime,
+                        tenant_key=tenant_key,
+                        dependency_type=DEPENDENCY_DEEP_REPORT_SUCCEEDED,
+                        source_session_key=source_session_key,
+                        profile_id=skin_profile_ctx.get("profile_id"),
+                        source_task_id=task.task_id,
+                        dependency_business_ref_type="deep_report_result",
+                        dependency_business_ref_id=report_id,
+                        document_repo=document_repo,
+                        skin_profile_context=skin_profile_ctx,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "executor.deep_research obligation dispatch failed: {}", exc
+                    )
+
+            emit_signal = getattr(dream_wakeup, "emit_business_signal", None)
+            if callable(emit_signal) and tenant_key:
+                try:
+                    await emit_signal(
+                        tenant_key=tenant_key,
+                        signal_type="deep_report_completed",
+                        source_id=report_id,
+                        reason="deep report completed",
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "executor.deep_research dream wakeup signal failed: {}", exc
+                    )
 
             if activation_service is not None and source_session_key:
                 try:

@@ -140,7 +140,7 @@ class ToolResultCache:
         redis_client: Any = None,
         *,
         key_prefix: str = "mojing:tool_cache:",
-        default_ttl_s: int = 300,  # 默认缓存有效期：5 分钟
+        default_ttl_s: int = 300,
     ) -> None:
         self._redis = redis_client
         self._key_prefix = key_prefix

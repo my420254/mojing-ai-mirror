@@ -118,7 +118,6 @@ class InMemoryRuntimeCompletionEventStore:
         """幂等保存事件(终态防篡改)"""
         async with self._lock:
             existing = self._find_existing_locked(event)
-            # 终态保护：若已有记录且已进入消费终态，直接返回，拒绝二次重置
             if existing is not None and existing.consume_status in {
                 "consumed",
                 "dropped",
@@ -175,7 +174,6 @@ class InMemoryRuntimeCompletionEventStore:
             ]
             if not candidates:
                 return None
-            # 按 (创建时间, 更新时间, ID) 升序排列，FIFO
             candidates.sort(key=lambda event: (event.created_at_ms, event.updated_at_ms, event.event_id))
             return candidates[0]
 

@@ -1,4 +1,7 @@
 from Mojing.subagent.dream.mutation.changeset import parse_memory_changeset
-from Mojing.subagent.dream.mutation.writer import MemoryChangeSetWriter
+from Mojing.subagent.dream.mutation.writer import (
+    DocumentUpdateWriter,
+    MemoryChangeSetWriter,
+)
 
-__all__ = ["MemoryChangeSetWriter", "parse_memory_changeset"]
+__all__ = ["DocumentUpdateWriter", "MemoryChangeSetWriter", "parse_memory_changeset"]

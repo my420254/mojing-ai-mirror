@@ -186,7 +186,6 @@ class OutboxDispatcher:
                 error_str,
             )
             if attempt >= max_attempts:
-                # 重试次数耗尽：标记最终失败，路由至对应 DLQ 死信主题并生成失败提醒唤醒
                 await self.repo.mark_failed(
                     task_id,
                     error=error_str,
@@ -196,7 +195,6 @@ class OutboxDispatcher:
                 await self._publish_dlq(envelope, error_str)
                 await self._trigger_failure_activation(envelope, error_str)
             else:
-                # 未达重试上限：释放认领并回退为 queued 待下次巡检重试
                 await self.repo.revert_to_queued(task_id, error=error_str)
             return False
 
@@ -229,7 +227,6 @@ class OutboxDispatcher:
             task_types=self.task_types,
         )
         if not claimed:
-            # 已被其他工作节点或后台轮询器抢先认领，或任务已在并发中被取消/终结
             return False
         return await self.dispatch_record(claimed)
 
@@ -259,13 +256,21 @@ class OutboxDispatcher:
         )
         observe_outbox_dlq(str(envelope.task_type or "unknown"), dlq_topic)
         dlq_key = str(envelope.tenant_key or envelope.task_id)
+        dlq_trace_id = str(envelope.trace_id or "").strip() or f"trace-dlq-{envelope.task_id}"
+        dlq_idemp_key = (
+            str(getattr(envelope, "dedupe_key", None) or "").strip()
+            or f"dlq:{envelope.task_id}"
+        )
         dlq_payload = {
             "event_type": f"{envelope.task_type}.dlq",
+            "schema_version": "1.0",
+            "producer": "mojing-agent-outbox-dlq",
+            "idempotency_key": dlq_idemp_key,
             "task_id": envelope.task_id,
             "task_type": str(envelope.task_type),
             "tenant_key": str(envelope.tenant_key or ""),
             "session_key": str(envelope.session_key or ""),
-            "trace_id": str(envelope.trace_id or ""),
+            "trace_id": dlq_trace_id,
             "dlq_reason": str(error or "")[:500],
         }
         try:
@@ -368,7 +373,6 @@ class OutboxPoller:
     async def run(self) -> None:
         while self._running:
             try:
-                # 贪婪批处理排空当前队列中全部就绪任务，排空后再进入定时休眠
                 while self._running:
                     dispatched = await self.dispatcher.poll_and_dispatch_one(
                         min_queued_age_s=self._min_queued_age_s,
@@ -393,7 +397,7 @@ class OutboxPoller:
             try:
                 await self._task
             except asyncio.CancelledError:
-                pass  # stop() 主动取消后台轮询任务的预期收敛
+                pass
             except Exception as exc:
                 logger.warning("OutboxPoller stop task failed: pod={} err={}", self.dispatcher.pod_name, exc)
             self._task = None

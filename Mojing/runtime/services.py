@@ -32,7 +32,7 @@ from Mojing.runtime.task_protocol import TaskEnvelope
 from Mojing.runtime.task_updater import RuntimeTaskUpdater
 
 if TYPE_CHECKING:
-    from Mojing.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
+    from Mojing.runtime.task_queue import InMemoryTaskQueue
     from Mojing.runtime.task_state import RuntimeTaskStore
 
 
@@ -42,16 +42,17 @@ class RuntimeServices:
     def __init__(
         self,
         *,
-        task_queue: InMemoryTaskQueue | RedisTaskQueue,
+        task_queue: InMemoryTaskQueue,
         task_state_store: RuntimeTaskStore | None = None,
         action_usage_store: object | None = None,
         outbox_task_types: tuple[str, ...] | set[str] | list[str] | None = None,
         outbox_fast_path: Callable[[str], Awaitable[Any]] | None = None,
+        task_card_projector: Callable[[TaskEnvelope], Awaitable[Any]] | None = None,
     ) -> None:
         """初始化运行时底座服务
 
         Args:
-            task_queue: 底层持久化消息队列(如 RedisTaskQueue 或单测用的 InMemoryTaskQueue)。
+            task_queue: 进程内异步消息队列(InMemoryTaskQueue，配合 PG agent_runtime_tasks 自愈)。
             task_state_store: 任务状态持久化数据库存储库(如 Postgres 仓库)。
             action_usage_store: 可选的租户动作计费与配额计量存储库。
             outbox_task_types: 走事务性发件箱的任务类型集合(不进入 Redis Stream)。
@@ -59,11 +60,17 @@ class RuntimeServices:
         """
         self._task_queue = task_queue
         self._task_state_store = task_state_store
-        # 封装状态更新器：负责将排队、执行中、完成、失败等流转状态写入 DB
         self._task_updater = RuntimeTaskUpdater(task_state_store)
         self._action_usage_store = action_usage_store
         self._outbox_task_types: set[str] = set(outbox_task_types or ())
         self._outbox_fast_path = outbox_fast_path
+        self._task_card_projector = task_card_projector
+
+    def set_task_card_projector(
+        self, projector: Callable[[TaskEnvelope], Awaitable[Any]] | None
+    ) -> None:
+        """注册后台自发任务（obligation / skin_profile_sync）的聊天任务卡投影回调。"""
+        self._task_card_projector = projector
 
     def set_outbox_handler(
         self,
@@ -112,7 +119,6 @@ class RuntimeServices:
         Returns:
             str: 消息队列为该任务分配的消息唯一 ID (queue_message_id)。
         """
-        # 步骤 1: DB-First 预写。先在数据库中注册一条排队记录
         if self._task_state_store is not None:
             try:
                 await self._task_updater.record_queued_required(
@@ -126,10 +132,8 @@ class RuntimeServices:
                     task.task_id,
                     exc,
                 )
-                # 数据库预写失败，坚决不可入队，立刻中断抛出
                 raise
 
-        # 事务性发件箱分支：若属于出战转发任务，坚决不进入 Redis Stream，由 Outbox 负责发 Kafka
         if (
             self._outbox_task_types
             and str(task.task_type or "") in self._outbox_task_types
@@ -138,8 +142,8 @@ class RuntimeServices:
             if self._task_state_store is not None:
                 await self._task_updater.attach_queue_message_id(task, queue_message_id)
             await self._record_action_submitted(task)
+            await self._maybe_project_background_task_card(task)
 
-            # 触发 Fast-Path 本地直发尝试(受原子行锁保护，谁抢到谁发)
             if self._outbox_fast_path is not None:
                 try:
                     asyncio.create_task(self._outbox_fast_path(task.task_id))
@@ -149,11 +153,9 @@ class RuntimeServices:
                     )
             return queue_message_id
 
-        # 步骤 2: 内部任务继续推入 Redis Stream
         try:
             queue_message_id = await self._task_queue.enqueue(task)
         except Exception as exc:
-            # 步骤 3: 队列投递失败时，安全自愈，立刻回写 DB 标记为失败，避免遗留假假成功的排队记录
             if self._task_state_store is not None:
                 await self._task_updater.mark_failed(
                     task,
@@ -162,20 +164,39 @@ class RuntimeServices:
                 )
             raise
 
-        # 步骤 4: 投递成功，将队列消息 ID 回填到数据库任务记录中，方便后续通过消息 ID 查 DB
         if self._task_state_store is not None:
             await self._task_updater.attach_queue_message_id(task, queue_message_id)
 
-        # 步骤 5: 递增租户动作调用计量计数器(用于 SaaS 计费或频率控制)
         await self._record_action_submitted(task)
         return queue_message_id
+
+    async def _maybe_project_background_task_card(self, task: TaskEnvelope) -> None:
+        if self._task_card_projector is None:
+            return
+        payload = task.payload if isinstance(task.payload, dict) else {}
+        source = str(payload.get("source") or "").strip()
+        service_role = str(getattr(task, "service_role", "") or "").strip()
+        if (
+            service_role != "mojing:obligation-dispatch"
+            and source not in {"obligation", "skin_profile_sync"}
+        ):
+            return
+        if str(task.task_type or "") not in {"deep_research", "skin_diary_generation"}:
+            return
+        try:
+            await self._task_card_projector(task)
+        except Exception as exc:
+            logger.warning(
+                "submit_task: background task card projection failed task_id={}: {}",
+                task.task_id,
+                exc,
+            )
 
     async def _record_action_submitted(self, task: TaskEnvelope) -> None:
         """记录动作提交配额度量(安全容错，非核心阻断链)"""
         store = self._action_usage_store
         if store is None:
             return
-        # 提取租户与动作键名
         tenant_key = str(
             task.tenant_key or task.payload.get("tenant_key") or ""
         ).strip()
@@ -183,10 +204,8 @@ class RuntimeServices:
         if not tenant_key or not action_key:
             return
         try:
-            # 累加提交计数器
             await store.incr_submitted(tenant_key, action_key)
         except Exception as exc:
-            # 计量埋点即便出现偶发异常，也绝不影响用户的正常主业务执行
             logger.warning(
                 "RuntimeServices.record_action_submitted failed: task_id={} tenant={} action={} err={}",
                 task.task_id,

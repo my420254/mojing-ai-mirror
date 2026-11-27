@@ -11,7 +11,6 @@ from typing import Any
 _PREGNANCY_TOKENS = ("孕", "怀孕", "备孕", "妊娠", "哺乳", "孕妇")
 _TOKEN_RE = re.compile(r"[a-zA-Z0-9\+\-\.]+|[\u4e00-\u9fff]{2,}")
 _PRE_RETRIEVE_TRIGGERS = (
-    # 核心活性成分与防腐剂
     "烟酰胺",
     "水杨酸",
     "果酸",
@@ -64,7 +63,6 @@ _PRE_RETRIEVE_TRIGGERS = (
     "防腐剂",
     "酒精",
     "香精",
-    # 药理/配伍/机制/浓度/pH
     "机制",
     "靶点",
     "配伍",
@@ -83,7 +81,6 @@ _PRE_RETRIEVE_TRIGGERS = (
     "反黑",
     "脱皮",
     "爆痘",
-    # 皮肤问题与临床场景
     "屏障受损",
     "泛红",
     "红血丝",
@@ -105,7 +102,6 @@ _PRE_RETRIEVE_TRIGGERS = (
     "刺痛",
     "灼热",
     "起疹",
-    # 妊娠与特殊人群红线
     "孕期",
     "怀孕",
     "备孕",
@@ -299,10 +295,21 @@ class SkinVaultRetriever:
         limit_k = max(1, min(10, int(top_k)))
         if query_embedding is None:
             try:
+                import asyncio
+
                 from Mojing.rag.embedder import aembed_query
 
-                query_embedding = await aembed_query(q)
-            except Exception:
+                query_embedding = await asyncio.wait_for(
+                    aembed_query(q), timeout=0.35
+                )
+            except Exception as exc:
+                from loguru import logger
+
+                logger.warning(
+                    "SkinVault query embedding unavailable, degrading to lexical: {}: {}",
+                    type(exc).__name__,
+                    exc,
+                )
                 query_embedding = None
         params: list[Any] = []
         where_parts: list[str] = []

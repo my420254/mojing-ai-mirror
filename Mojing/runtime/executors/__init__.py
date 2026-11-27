@@ -14,7 +14,6 @@ from Mojing.runtime.executors.skincare_cabinet import (
     make_cabinet_product_record_executor,
     make_cabinet_product_research_executor,
 )
-from Mojing.runtime.executors.subagent import make_subagent_dispatch_executor
 
 __all__ = [
     "_maybe_enqueue_skin_diary_generation",
@@ -27,5 +26,4 @@ __all__ = [
     "make_skin_diary_generation_executor",
     "make_skin_profile_sync_executor",
     "make_structured_memory_executor",
-    "make_subagent_dispatch_executor",
 ]

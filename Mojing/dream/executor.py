@@ -80,12 +80,10 @@ class DreamExecutor:
         results: list[TaskExecutionResult] = []
         for job in jobs:
             if job.status == "admitted":
-                # 将状态明确推进入队
                 await self._store.update_job_status(
                     job.job_id, "queued", queued_at_ms=now_ms()
                 )
                 job = await self._store.get_job(job.job_id) or job
-            # 顺序就地执行
             results.append(await self.execute(job.to_task_envelope()))
         return results
 
@@ -101,18 +99,15 @@ class DreamExecutor:
         """
         job = await self._store.get_job(task.task_id)
         if job is None:
-            # 容错: 即使因消息延迟未预先落库,直接从信封中恢复出 Job 实体
             job = DreamJob.from_task_envelope(task)
             await self._store.save_job(job)
 
-        # 标记为运行中
         await self._store.update_job_status(
             job.job_id, "running", started_at_ms=now_ms()
         )
         try:
             result = await self._runner(job)
         except Exception as exc:
-            # 异常全包容防御
             error = str(exc) or exc.__class__.__name__
             await self._store.update_job_status(
                 job.job_id,
@@ -122,11 +117,9 @@ class DreamExecutor:
             )
             return TaskExecutionResult.failed(error, summary="dream failed")
 
-        # 批量保存梦境产出的认知资产(如提炼出的用户画像、提炼的经验教训等)
         if result.artifacts:
             await self._store.save_artifacts(result.artifacts)
 
-        # 成功分支
         if result.status == "succeeded":
             await self._store.update_job_status(
                 job.job_id,
@@ -138,7 +131,6 @@ class DreamExecutor:
                 details=result.to_dict(),
             )
 
-        # 安全跳过分支(如反思评估后认为无需修改任何系统记忆)
         if result.status == "skipped":
             await self._store.update_job_status(
                 job.job_id,
@@ -150,7 +142,6 @@ class DreamExecutor:
                 details=result.to_dict(),
             )
 
-        # 失败兜底分支
         error = result.last_error or result.summary or "dream failed"
         await self._store.update_job_status(
             job.job_id,

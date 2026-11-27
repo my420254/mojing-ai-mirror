@@ -297,7 +297,6 @@ class TimeScopedSemanticCache:
         if not entity:
             return None, 0.0, "skip"
 
-        # O(1) Redis 精确哈希直查(<1ms，零向量编码推理开销)
         if hasattr(self._redis, "get"):
             for fast_key in (
                 self._exact_key(date_str, scope, entity, query),
@@ -359,7 +358,6 @@ class TimeScopedSemanticCache:
                     sim = _cosine_similarity(
                         _ngram_vec(query), _ngram_vec(item.get("q") or "")
                     )
-                # 若日期、查询作用域与城市实体完全一致且同为短天气问句，则提升匹配相似度权重
                 if sim >= self._threshold or (len(entity) >= 2 and sim >= 0.45):
                     if sim > best_sim:
                         best_sim = sim

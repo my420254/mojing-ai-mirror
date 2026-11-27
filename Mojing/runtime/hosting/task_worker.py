@@ -16,8 +16,7 @@
         task_queue, "background",
         consumer_group="mojing",
         executors={
-            "deep_research":   execute_deep_research,
-            "subagent_dispatch": execute_subagent_dispatch,
+            "dream": execute_dream,
         },
     )
     asyncio.create_task(postprocess_worker.run())
@@ -40,7 +39,7 @@ from Mojing.runtime.task_protocol import (
     TaskStream,
     make_consumer_name,
 )
-from Mojing.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
+from Mojing.runtime.task_queue import InMemoryTaskQueue
 from Mojing.runtime.task_state import TaskStateStore
 
 TaskExecutor = Callable[[TaskEnvelope], Awaitable[TaskExecutionResult | None]]
@@ -52,7 +51,7 @@ class TaskWorker:
 
     def __init__(
         self,
-        task_queue: InMemoryTaskQueue | RedisTaskQueue,
+        task_queue: InMemoryTaskQueue,
         stream: TaskStream,
         *,
         consumer_group: str = "mojing",
@@ -288,7 +287,6 @@ class TaskWorker:
         await self._mark_failed(task, error_text)
 
         if next_attempt < task.max_attempts:
-            # 重新入队，attempt +1
             retry = TaskEnvelope(
                 task_type=task.task_type,
                 payload=task.payload,
@@ -322,7 +320,6 @@ class TaskWorker:
             await self._record_action_failed(task)
             await self._mark_failed(task, error_text, summary="final_failure")
             await self._notify_final_failure(task, error_text)
-            # 超限，写 dead-letter
             dead = TaskEnvelope(
                 task_type="dead_letter",
                 payload={"original_task": task.to_dict(), "error": str(exc)},

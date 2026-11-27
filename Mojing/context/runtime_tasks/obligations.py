@@ -13,11 +13,11 @@ from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
 _ACTION_FACTS = {
     "deep_report.handoff": {
         "label": "深度分析报告",
-        "avoid": "不要重复调用 `deep_report_chat`",
+        "avoid": "不要重复调用 `deep_research`",
     },
     "skin_diary.handoff": {
         "label": "肌肤日记",
-        "avoid": "不要重复触发肌肤日记生成",
+        "avoid": "不要重复调用 `generate_skin_diary`",
     },
 }
 

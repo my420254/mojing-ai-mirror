@@ -13,11 +13,9 @@ load_dotenv()
 
 _WORKSPACE = Path(__file__).parent / "workspace"
 
-# App 与 Device 使用同一个主 Agent/loop，但静态 prompt bundle 分开装配。
-# compliance.md 是跨主 Agent + 子 Agent 共用的合规约束；同样通过 load_compliance() 注入到子 Agent。
 _APP_PROMPT_FILES = ("Agent.md", "SOUL.md", "TOOL.md")
 _DEVICE_PROMPT_FILES = ("Agent.md", "SOUL.md", "TOOL.md")
-_STABLE_FILES = (*_APP_PROMPT_FILES, "compliance.md")  # 兼容外部测试与工具链的历史文件名别名
+_STABLE_FILES = (*_APP_PROMPT_FILES, "compliance.md")
 _COMPLIANCE_FILE = "compliance.md"
 _DEVICE_PROMPT_DIR = _WORKSPACE / "device"
 
@@ -387,27 +385,23 @@ def make_mini_agent_llm_config() -> VolcengineConfig:
     )
 
 
-def make_task_queue():
-    """构建 Agent 内部轻量异步任务队列后端(默认优先使用 Redis Streams，未配时退化为内存队列)。
-
-    架构区分：
-    - 外部 4 类高耗时任务生命周期事件由 AGENT_MQ_DRIVER(生产环境为 Kafka + PG Outbox)承载；
-    - 本队列专责后处理/记忆抽取等可重做短任务；优先读 RUNTIME_TASK_REDIS_URL，保留 REDIS_URL 兼容旧配置。
-    """
-    from Mojing.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
-
-    redis_url = (
+def make_redis_url() -> str:
+    """解析 Redis 连接串（专供 Cache-Aside 热缓存、分布式锁与日配额限流使用）。"""
+    return (
         os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()
         or os.getenv("REDIS_URL", "").strip()
     )
-    if redis_url:
-        maxlen_raw = os.getenv("MOJING_TASK_STREAM_MAXLEN", "").strip()
-        maxlen = int(maxlen_raw) if maxlen_raw.isdigit() and int(maxlen_raw) > 0 else None
-        return RedisTaskQueue(
-            url=redis_url,
-            stream_prefix=make_task_stream_prefix(),
-            maxlen=maxlen,
-        )
+
+
+def make_task_queue():
+    """构建 Agent 内部轻量异步任务队列（统一采用进程内 InMemoryTaskQueue + PG agent_runtime_tasks 持久化自愈）。
+
+    架构区分：
+    - 外部 4 类高耗时领域引擎任务统一由 PG Transactional Outbox + Kafka 承载；
+    - Agent 内部后处理/记忆提炼/待办抽取/睡梦对账走进程内异步池，不再引入 Redis Streams 双套 MQ。
+    """
+    from Mojing.runtime.task_queue import InMemoryTaskQueue
+
     return InMemoryTaskQueue()
 
 

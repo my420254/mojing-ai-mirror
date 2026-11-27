@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import json
 from contextvars import ContextVar, Token
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
 
-from Mojing.services.weather import VolcengineWeatherSearchService
-from Mojing.tools.base import Tool, ToolResult
+from Mojing.services.weather import VolcengineWeatherSearchService, _clean_city_label
+from Mojing.tools.base import InjectedToolArg, Tool, ToolResult
 
 AUTHORIZED_LOCATION_PLACEHOLDER = "current"
 _LOCATION_PLACEHOLDERS = frozenset(
@@ -88,6 +88,7 @@ class QueryWeatherArgs(BaseModel):
         default="today",
         description="today=今天；tomorrow=明天；next_days=未来几天。",
     )
+    tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
 
     @field_validator("location", mode="before")
     @classmethod
@@ -137,7 +138,12 @@ class QueryWeatherTool(Tool):
         )
 
     async def execute(
-        self, location: str = "", focus: str = "general", time_scope: str = "today"
+        self,
+        location: str = "",
+        focus: str = "general",
+        time_scope: str = "today",
+        tenant_key: str = "",
+        **_: Any,
     ) -> ToolResult:
         raw_loc = str(location or "").strip()
         resolved_location = resolve_weather_location_arg(raw_loc)
@@ -166,6 +172,19 @@ class QueryWeatherTool(Tool):
             focus=focus,
             time_scope=time_scope,
         )
+        redis_cli = getattr(self._weather_service, "_redis", None)
+        clean_t = str(tenant_key or "").strip()
+        if payload.get("ok") and clean_t and redis_cli is not None and hasattr(redis_cli, "set"):
+            city_to_save = _clean_city_label(payload.get("location_query") or resolved_location)
+            if city_to_save:
+                try:
+                    await redis_cli.set(
+                        f"mojing:weather_last_city:v1:{clean_t}",
+                        city_to_save,
+                        ex=7 * 86400,
+                    )
+                except Exception as exc:
+                    logger.debug("QueryWeatherTool save last_city skipped: {}", exc)
         return ToolResult(
             content=json.dumps(payload, ensure_ascii=False, default=str),
             ok=bool(payload.get("ok")),

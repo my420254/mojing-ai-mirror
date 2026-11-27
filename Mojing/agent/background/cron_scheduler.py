@@ -60,7 +60,7 @@ async def ensure_system_dream_cron_job(cron_repo: CronRepository) -> str:
 class CronScheduler:
     """后台轮询调度器,随 FastAPI lifespan 启动/停止。"""
 
-    POLL_INTERVAL = 30 * 60  # 秒
+    POLL_INTERVAL = 30 * 60
     CLAIM_LIMIT = 50
     STALE_RUNNING_TTL_S = 900
 
@@ -80,12 +80,8 @@ class CronScheduler:
         self._runtime_task_repo = runtime_task_repo
         self._dream_maintenance_fn = dream_maintenance_fn
         self._task: asyncio.Task | None = None
-        # 正在运行的 session_key 集合,防止同一会话并发触发
         self._running_sessions: set[str] = set()
 
-    # ------------------------------------------------------------------
-    # 生命周期
-    # ------------------------------------------------------------------
 
     def start(self) -> None:
         """在 event loop 中启动后台轮询任务。"""
@@ -102,9 +98,6 @@ class CronScheduler:
                 pass
         logger.info("CronScheduler 已停止")
 
-    # ------------------------------------------------------------------
-    # 主循环
-    # ------------------------------------------------------------------
 
     async def _loop(self) -> None:
         while True:
@@ -162,9 +155,6 @@ class CronScheduler:
                 name=f"cron_job_{job_id}",
             )
 
-    # ------------------------------------------------------------------
-    # 单个 job 执行
-    # ------------------------------------------------------------------
 
     async def _run_job(self, job: dict) -> None:
         job_id = job["id"]
@@ -198,8 +188,6 @@ class CronScheduler:
                 return
 
             try:
-                # 执行后更新状态;若这里失败,宁可暂留 running 交给 stale recovery,
-                # 也不要立刻 release 回 active 导致 once 任务重复触发。
                 if cron_type == "once":
                     await self._repo.mark_done(job_id)
                 elif cron_type == "interval":
@@ -211,7 +199,6 @@ class CronScheduler:
                     if next_run:
                         await self._repo.update_next_run(job_id, next_run)
                     else:
-                        # cron 表达式异常时降级为 mark_done,避免永久卡死
                         logger.warning(
                             "CronScheduler: cron_expr 解析失败,job={} 标记为 done",
                             job_id,
@@ -272,13 +259,10 @@ class CronScheduler:
         """
         from Mojing.context.types import AttentionPacket
 
-        # 持锁覆盖整个 turn(get_or_create → run → save_turn),与主 Agent 行为一致
         session_lock = self._sessions.get_lock(session_key)
         async with session_lock:
             loop = await self._sessions.get_or_create(session_key, tenant_key)
             messages_before = loop.absolute_message_count
-            # MainAgent 的业务上下文由 ContextBuilder providers 每轮收集;
-            # 这里只追加 cron 触发本身这个一次性 attention。
             attention_packets = [
                 AttentionPacket(
                     content=_build_cron_trigger(message),

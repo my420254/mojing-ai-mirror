@@ -150,7 +150,10 @@ def _with_dependency_business_ref(
     payload = dict(updated.get("payload") or {})
     if ref_id:
         payload.setdefault("dependency_business_ref_id", ref_id)
-        payload.setdefault("product_id", ref_id)
+        if ref_type == "deep_report_result":
+            payload.setdefault("report_id", ref_id)
+        else:
+            payload.setdefault("product_id", ref_id)
     if ref_type:
         payload.setdefault("dependency_business_ref_type", ref_type)
     updated["payload"] = payload

@@ -65,8 +65,6 @@ _GUARDRAIL_NOOP: dict[str, Any] = {
 _MEMORY_MERGE_HINT_THRESHOLD = 80
 _SKIN_TREND_WINDOW_DAYS = 30
 
-# 趋势块注入门控：cursor 记录"上次已反映进 skin 记忆的最新 profile_id"。
-# 当前外部画像存储未接入 Agent DB，本地 repo 会返回空 cursor/空画像。
 _SKIN_MEMORY_CURSOR_BLOCK = "memory_skin_cursor"
 _SKIN_TREND_SKIP_NOTE = "本轮皮肤画像无新增，severity 时间线维持现状（不要仅为刷新趋势而新建/改写 skin 条目）"
 
@@ -107,7 +105,7 @@ async def _resolve_skin_injection(
         meta = await skin_profile_repo.get_block_meta(
             tenant_key, _SKIN_MEMORY_CURSOR_BLOCK
         )
-    except Exception as exc:  # 读 cursor 失败：退化为注入(= 现状行为，安全)
+    except Exception as exc:
         logger.warning("skin cursor read failed tenant={}: {}", tenant_key, exc)
         meta = None
     last_cursor = (meta or {}).get("last_profile_id")
@@ -129,7 +127,7 @@ async def _advance_skin_cursor(
             last_profile_id=latest_profile_id,
             content_hash="",
         )
-    except Exception as exc:  # cursor 推进失败不影响主链(下次会重注，最多多写一次)
+    except Exception as exc:
         logger.warning("skin cursor upsert failed tenant={}: {}", tenant_key, exc)
 
 
@@ -142,7 +140,7 @@ async def _compute_skin_trends(skin_profile_repo: Any, tenant_key: str) -> list:
         start = end - timedelta(days=_SKIN_TREND_WINDOW_DAYS)
         rows = await skin_profile_repo.list_profiles_in_range(tenant_key, start, end)
         return compute_trends(rows)
-    except Exception as exc:  # 皮肤逻辑失败不得让对话记忆比"没有皮肤追踪"更糟
+    except Exception as exc:
         logger.warning("skin trend compute failed tenant={}: {}", tenant_key, exc)
         return []
 
@@ -170,7 +168,7 @@ class MemoryExtractionOutcome:
         }
     )
     skin_trends_injected: bool = (
-        False  # 本轮是否注入了皮肤趋势块(门控判定，便于观测/日志)
+        False
     )
 
 
@@ -181,9 +179,6 @@ def load_compression_template() -> str:
     return ""
 
 
-# ------------------------------------------------------------------
-# 公共入口
-# ------------------------------------------------------------------
 
 ExtractCallback = Callable[..., Awaitable[None]]
 
@@ -397,9 +392,6 @@ def make_memory_extract_executor(
     return execute
 
 
-# ------------------------------------------------------------------
-# 提取实现
-# ------------------------------------------------------------------
 
 
 def _summarize_guardrail(
@@ -488,8 +480,6 @@ async def _run_extraction(
     else:
         memory_index = "（暂无记忆）"
 
-    # 已有 skin 条目的完整正文：update 时需要在它的完整 severity_timeline 上演进，
-    # 否则模型只看到一行 description，会把滚出当前 chunk 的历史日期行丢掉(数据丢失)。
     skin_existing = next(
         (
             (i, m)
@@ -512,7 +502,6 @@ async def _run_extraction(
         skin_profile_repo, tenant_key, skin_trends
     )
     if skin_trends and not inject_skin:
-        # 画像静态：跳过趋势块注入，提示 LLM 本轮无需刷新 severity 时间线
         skin_trend_block = _SKIN_TREND_SKIP_NOTE
     else:
         skin_trend_block = render_trend_facts(skin_trends)
@@ -569,7 +558,6 @@ async def _run_extraction(
         source=source,
     )
 
-    # 本轮注了趋势块且确实写入了 skin，说明新画像已反映 → 推进 cursor，后续静态压缩不再重注
     if inject_skin and any(
         str(a.get("memory_type") or "").strip() == "skin" for a in applied_actions
     ):
@@ -654,7 +642,6 @@ async def _execute_memory_action(
         record["error"] = "exact product records are not rewritten by the summarizer"
         return record
 
-    # 防御记忆投毒：严格检查提取出的记忆候选是否夹带 Prompt Injection
     topic_raw = str(action_obj.get("topic") or "")
     desc_raw = str(
         action_obj.get("description") or action_obj.get("description_update") or ""
@@ -710,7 +697,7 @@ async def _execute_memory_action(
             )
         elif action == "append":
             if guardrail_rejected:
-                pass  # skin append 含矛盾数字，丢弃不写(skin 应走 update，见 compression_memory.md)
+                pass
             else:
                 idx = int(action_obj.get("topic_id", 0)) - 1
                 if 0 <= idx < len(current_memories):
@@ -761,9 +748,6 @@ async def _execute_memory_action(
     return record
 
 
-# ------------------------------------------------------------------
-# 辅助工具
-# ------------------------------------------------------------------
 
 
 async def _mark_ledger_skipped(
@@ -912,7 +896,6 @@ def _messages_to_text(messages: list) -> str:
                     )
                     lines.append(f"[系统工具: {tc_name}]")
         elif isinstance(msg, ToolResultMessage):
-            # 工具返回与外部检索原文严格不进提取上下文，从根本上杜绝间接注入污染记忆
             pass
     return "\n".join(lines)
 

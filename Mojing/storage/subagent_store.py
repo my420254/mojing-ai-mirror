@@ -97,7 +97,6 @@ class SubagentStore:
         self._card_delivery = card_delivery
         self._session_guard = session_guard
         self._tool_cache = tool_cache
-        # session_key → (消息列表, 上次记忆巩固游标)
         self._sessions: dict[str, tuple[list, int]] = {}
         self._active_scene_skills: dict[str, list[str]] = {}
         self._last_active: dict[str, float] = {}
@@ -161,9 +160,6 @@ class SubagentStore:
         return list(self._sessions.keys())
 
     def _project_tool_cards(self, messages, *, tenant_key, origin_session_key) -> None:
-        # 后台异步运行的子智能体并没有绑定主会话 SSE 实时连接；
-        # 应通过已注册的 Go Backend 投递通道回推业务结果，切勿把卡片写入
-        # 小程序前端从不轮询的内部子智能体私有会话中造成丢失。
         delivery = self._card_delivery
         if delivery is None or not origin_session_key:
             return
@@ -532,7 +528,6 @@ class SubagentStore:
                         _watch_abort(), name=f"subagent_abort_watch_{session_key}"
                     )
 
-                # 内存缓存命中检查(对齐 SessionStore)
                 now = time.monotonic()
                 if (
                     session_key in self._sessions
@@ -575,15 +570,12 @@ class SubagentStore:
                 messages_before = last_consolidated + len(history)
                 messages_before_local = len(history)
 
-                # actual_media 是用户本轮真实上传；model_media 允许子 Agent 在明确
-                # 复核历史图时附带最近图片，但不污染 cold_path 的“本轮上传”信号。
                 actual_media = list(media or [])
                 model_media = await subagent.prepare_turn_media(
                     tenant_key,
                     message=message,
                     media=actual_media,
                 )
-                # 构建本轮上下文
                 context_builder = await subagent.make_context_builder(tenant_key)
                 for skill_name in self._active_scene_skills.get(session_key) or []:
                     try:
@@ -621,7 +613,6 @@ class SubagentStore:
                 ):
                     tool_registry._execution_runtime._tool_cache = self._tool_cache
 
-                # 为工具注入租户上下文(支持 set_context() 协议)
                 for tool in tool_registry.tools:
                     tool._tenant_key = tenant_key
                     tool._session_key = session_key
@@ -666,8 +657,6 @@ class SubagentStore:
                     visible_token = token
                     if on_token is not None:
                         await on_token(visible_token)
-                    # 来自 /agent/ingress 的前台调用已通过 on_token 实时流式推送；
-                    # 后台调用方亦可通过自定义回调接收进度分片事件。
                     if on_token is None and self._publish_fn is not None:
                         await self._publish_fn(
                             tenant_key,
@@ -685,7 +674,6 @@ class SubagentStore:
                 def _register_loop(loop_obj: Any) -> None:
                     self._active_loops[session_key] = loop_obj
 
-                # 执行单轮 ReactLoop
                 updated_history, reply = await self._runner.run_turn(
                     message=message,
                     history=history,
@@ -744,9 +732,6 @@ class SubagentStore:
 
                 visible_reply = reply
 
-                # 持久化：只要 ReactLoop 追加了新消息就落库(哪怕只有 user message / 失败轮)。
-                # ReactLoop.run() 会在入口立即追加 UserMessage，所以 new_msgs 在成功轮、
-                # 空回复轮、异常轮都可能非空。
                 all_serialized = _serialize_messages(updated_history)
                 new_message_objects = updated_history[messages_before_local:]
                 self._project_tool_cards(
@@ -768,7 +753,6 @@ class SubagentStore:
                     except Exception as exc:
                         logger.warning("SubagentStore.append_messages failed: {}", exc)
 
-                # 回写内存缓存(DB 落库后再更新，保证一致性)
                 self._sessions[session_key] = (updated_history, last_consolidated)
                 active_skill_names = list(
                     getattr(context_builder, "active_skill_names", []) or []
@@ -779,8 +763,6 @@ class SubagentStore:
                     self._active_scene_skills.pop(session_key, None)
                 self._last_active[session_key] = time.monotonic()
 
-                # Dispatch：只有 assistant 可见回复才触发 post-turn 副作用。
-                # first_token opener 已经展示给用户时，也应作为本轮 assistant_reply 的前缀。
                 if visible_reply:
                     dispatch_ctx = TurnContext(
                         tenant_key=tenant_key,
@@ -810,13 +792,6 @@ class SubagentStore:
                     await guard.release_session_lock(session_key, lock_token)
 
         if dispatch_ctx is not None:
-            # 三档优先级(从最优到 fallback)：
-            #   1. effects.dispatch() 自定义副作用 —— 当前未注入，预留扩展点
-            #   2. runtime task queue —— 生产路径走这一档：post-turn 任务进
-            #      agent_runtime_tasks，失败可重试、admin 可见
-            #   3. asyncio.create_task fire-and-forget —— 兜底降级，仅在未注入
-            #      runtime 时走(生产环境必然注入，不会走)；保留给本地调试或
-            #      未来新子 Agent 迁移期的过渡形态
             effects = subagent.make_post_turn_effects()
             if effects is not None:
                 for item in await effects.dispatch(dispatch_ctx):
@@ -1007,9 +982,6 @@ class SubagentStore:
                     service_role="mojing:subagent-post-turn",
                 )
             )
-        # 子 Agent 的输出是执行事实，不再独立写全局 obligation ledger。
-        # 全局待办由主会话 cold path 统一维护，避免子会话把“正在生成中”
-        # 这类通知文本再次解释成新的待办。
         if not tasks:
             return
 
@@ -1038,9 +1010,6 @@ class SubagentStore:
                 )
 
 
-# ------------------------------------------------------------------
-# 消息序列化辅助(与 SessionStore 保持一致)
-# ------------------------------------------------------------------
 
 
 def _serialize_messages(messages: list) -> list[dict]:

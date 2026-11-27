@@ -30,21 +30,16 @@ from Mojing.runtime.task_state import RuntimeTaskStore
 class RuntimeTaskAttentionProvider:
     """将后台运行时任务的状态变更动态提取为注意力包注入给大模型上下文"""
 
-    # 底层任务持久化状态数据库
     store: RuntimeTaskStore
 
-    # 注入提示词的最大任务记录数上限，防止一次呈现过多稀释模型注意力
     max_items: int = 5
 
-    # 关注的任务状态集合：仅关注完成、失败或等待外部介入的任务
     statuses: set[RuntimeTaskStatus] = field(
         default_factory=lambda: {"wait_external", "succeeded", "failed"}
     )
 
-    # 注意力包溯源标识
     source: str = "runtime_task_delta"
 
-    # 优先级权重(0-100，85 属于极高优先级，排在普通记忆之上)
     priority: int = 85
 
     async def collect_attention(
@@ -59,14 +54,12 @@ class RuntimeTaskAttentionProvider:
             list[AttentionPacket]: 包含精炼任务通报的注意力包列表(若无重要变更则返回空列表)。
         """
         try:
-            # 1. 从数据库按租户和会话过滤捞取最近更新的任务列表
             records = await self.store.list_recent_updates(
                 tenant_key=_optional_filter(ctx.tenant_key),
                 session_key=_optional_filter(ctx.cache_session_key),
                 limit=max(1, self.max_items * 2),
             )
         except AttributeError:
-            # 单测或轻量环境未实现 list_recent_updates 时优雅降级
             return []
         except Exception as exc:
             logger.warning(
@@ -74,23 +67,20 @@ class RuntimeTaskAttentionProvider:
             )
             return []
 
-        # 2. 状态过滤：仅保留进入终态或需人工关注的关键任务，并截取前 max_items 条
         important = [record for record in records if record.status in self.statuses][
             : max(1, self.max_items)
         ]
 
-        # 若无可通知任务，直接返回空，绝不生成垃圾 Prompt
         if not important:
             return []
 
-        # 3. 构造标准的注意力数据包 (AttentionPacket)
         return [
             AttentionPacket(
                 content=_render_runtime_task_notice(important),
                 source=self.source,
                 priority=self.priority,
-                lifetime="until_changed",  # 生命期：状态保持直到任务再次发生变更
-                placement="before_last_user",  # 位置：紧贴在用户最新一条输入之前，让模型立刻注意到
+                lifetime="until_changed",
+                placement="before_last_user",
                 metadata={
                     "runtime_tasks": [
                         _record_signature(record) for record in important
@@ -112,18 +102,15 @@ def _record_line(record: RuntimeTaskRecord) -> str:
     label = record.tool_name or record.task_type or "runtime_task"
     task_id = record.task_id
 
-    # 成功状态：高亮关联的业务实体(如产品 ID、报告 ID)
     if record.status == "succeeded":
         ref = _business_ref(record)
         suffix = f"，{ref}" if ref else ""
         return f"- {label}({task_id}) 已完成{suffix}。{_summary(record)}".rstrip()
 
-    # 失败状态：突出错误原因，供大模型反思向用户汇报
     if record.status == "failed":
         error = record.error or record.summary or "unknown error"
         return f"- {label}({task_id}) 失败：{error}"
 
-    # 等待外部系统：告知当前处于外部系统挂起等待中
     if record.status == "wait_external":
         external = (
             f"，external_job_id={record.external_job_id}"
@@ -132,7 +119,6 @@ def _record_line(record: RuntimeTaskRecord) -> str:
         )
         return f"- {label}({task_id}) 正在等待外部系统完成{external}。{_summary(record)}".rstrip()
 
-    # 其他默认状态呈现
     return f"- {label}({task_id}) 状态：{record.status}。{_summary(record)}".rstrip()
 
 

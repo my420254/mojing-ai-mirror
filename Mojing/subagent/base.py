@@ -174,9 +174,6 @@ class SubagentBase(ABC):
         del tenant_key
         raise NotImplementedError(f"subagent {self.name!r} does not define a tool registry")
 
-    # ------------------------------------------------------------------
-    # 可选方法：默认为空操作，子 Agent 按需覆盖
-    # ------------------------------------------------------------------
 
     async def fetch_dynamic_context_sections(
         self,

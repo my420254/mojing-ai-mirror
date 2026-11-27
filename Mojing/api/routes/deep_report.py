@@ -13,7 +13,6 @@ from Mojing.services._pg_helpers import is_uuid
 
 router = APIRouter()
 
-# 每个周期只允许 1 份初始成稿 + 1 次显式重新生成；继续重复点击必须在调用大模型前拦截。
 _DAILY_REPORT_CAP = 2
 _QUOTA_MSG = "今天的深度报告和一次重新生成都已经用过了。请打开已有报告。不要说已经开始生成新报告。"
 _SELFIE_MSG = "请先拍一张清晰的正面自拍，再重新生成深度报告。不要说已经开始生成。"

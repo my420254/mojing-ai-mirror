@@ -96,10 +96,8 @@ class DreamScheduler:
         4. 放行: 生成 DreamJob,更新候选人为 superseded;
         5. 入队: 若存在 runtime,打包为 TaskEnvelope 投递入队并更新状态为 queued。
         """
-        # 1. 存档候选人
         await self._store.save_candidate(candidate)
 
-        # 2. 补全准入事实环境
         ctx = context
         if ctx is None:
             ctx = DreamAdmissionContext(
@@ -115,19 +113,16 @@ class DreamScheduler:
                     candidate.scope_key
                 )
 
-        # 3. 策略准入判定
         decision = self._policy.admit(candidate, ctx)
         if not decision.allowed:
             await self._store.update_candidate_status(candidate.candidate_id, "skipped")
             return DreamScheduleResult(decision=decision)
 
-        # 4. 准入放行并建单
         await self._store.update_candidate_status(candidate.candidate_id, "admitted")
         job = DreamJob.from_candidate(candidate)
         await self._store.save_job(job)
         await self._store.update_candidate_status(candidate.candidate_id, "superseded")
 
-        # 5. 投递后台异步执行队列
         queue_message_id: str | None = None
         if self._runtime is not None:
             task = job.to_task_envelope(stream=self._stream, task_type=self._task_type)
@@ -137,7 +132,6 @@ class DreamScheduler:
             queue_message_id = await submit_task(
                 task, summary=f"dream admitted: {candidate.reason}"
             )
-            # 更新任务为已入队排队中
             await self._store.update_job_status(
                 job.job_id, "queued", queued_at_ms=now_ms()
             )

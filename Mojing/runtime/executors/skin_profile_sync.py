@@ -39,17 +39,12 @@ def make_skin_profile_sync_executor(
     runtime: RuntimeServices | None = None,
     activation_service: RuntimeActivationService | None = None,
     obligation_repo: Any | None = None,
+    dream_wakeup: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """把 pending 皮肤画像同步进 USER.md。"""
     from Mojing.agent.skin.skin_profile_sync import SkinProfileSyncer, SyncOutcome
 
-    _trigger_outcomes = {
-        SyncOutcome.FIRST_SEED,
-        SyncOutcome.SELF_UPDATE,
-        SyncOutcome.OVERWRITE,
-        SyncOutcome.NO_CHANGE,
-    }
-
+    del action_usage_repo
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         tenant_key = task.payload.get("tenant_key") or task.tenant_key or ""
         if not tenant_key:
@@ -91,20 +86,6 @@ def make_skin_profile_sync_executor(
                 details=details,
             )
         if result.outcome == SyncOutcome.NO_CHANGE:
-            details["skin_diary_dispatch"] = await _maybe_enqueue_skin_diary_generation(
-                tenant_key=tenant_key,
-                profile_id=result.profile_id,
-                skin_profile=result.profile,
-                source_task_id=str(task.payload.get("source_task_id") or "").strip(),
-                source_session_key=str(
-                    task.payload.get("session_key") or task.session_key or ""
-                ).strip(),
-                tenant_state_repo=tenant_state_repo,
-                action_usage_repo=action_usage_repo,
-                runtime=runtime,
-                document_repo=document_repo,
-                runtime_task_repo=runtime_task_repo,
-            )
             await _finalize_source_image_analysis(
                 runtime_task_repo=runtime_task_repo,
                 activation_service=activation_service,
@@ -137,22 +118,6 @@ def make_skin_profile_sync_executor(
                 summary=result.detail or "skin_profile_sync failed",
                 details=details,
             )
-        if result.outcome in _trigger_outcomes:
-            dispatched = await _maybe_enqueue_skin_diary_generation(
-                tenant_key=tenant_key,
-                profile_id=result.profile_id,
-                skin_profile=result.profile,
-                source_task_id=str(task.payload.get("source_task_id") or "").strip(),
-                source_session_key=str(
-                    task.payload.get("session_key") or task.session_key or ""
-                ).strip(),
-                tenant_state_repo=tenant_state_repo,
-                action_usage_repo=action_usage_repo,
-                runtime=runtime,
-                document_repo=document_repo,
-                runtime_task_repo=runtime_task_repo,
-            )
-            details["skin_diary_dispatch"] = dispatched
         await _finalize_source_image_analysis(
             runtime_task_repo=runtime_task_repo,
             activation_service=activation_service,
@@ -165,6 +130,7 @@ def make_skin_profile_sync_executor(
             runtime=runtime,
             document_repo=document_repo,
             skin_profile=result.profile,
+            dream_wakeup=dream_wakeup,
         )
         return TaskExecutionResult.succeeded(
             summary=f"skin_profile_sync outcome={result.outcome.value}",
@@ -188,6 +154,7 @@ async def _finalize_source_image_analysis(
     runtime: RuntimeServices | None = None,
     document_repo: DocumentRepository | None = None,
     skin_profile: dict[str, Any] | None = None,
+    dream_wakeup: Any | None = None,
 ) -> None:
     if runtime_task_repo is None:
         return
@@ -214,6 +181,7 @@ async def _finalize_source_image_analysis(
             runtime=runtime,
             document_repo=document_repo,
             skin_profile=skin_profile,
+            dream_wakeup=dream_wakeup,
         )
         return
     await runtime_task_repo.mark_task_failed(
@@ -232,6 +200,7 @@ async def _notify_image_analysis_succeeded(
     runtime: RuntimeServices | None = None,
     document_repo: DocumentRepository | None = None,
     skin_profile: dict[str, Any] | None = None,
+    dream_wakeup: Any | None = None,
 ) -> None:
     tenant_key = str(task.payload.get("tenant_key") or task.tenant_key or "").strip()
     if tenant_key:
@@ -261,6 +230,21 @@ async def _notify_image_analysis_succeeded(
                 source_task_id,
                 exc,
             )
+        emit_signal = getattr(dream_wakeup, "emit_business_signal", None)
+        if callable(emit_signal):
+            try:
+                await emit_signal(
+                    tenant_key=tenant_key,
+                    signal_type="skin_analysis_completed",
+                    source_id=str(profile_id or source_task_id),
+                    reason="skin analysis synced",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "skin_profile_sync dream wakeup signal failed: source_task_id={} err={}",
+                    source_task_id,
+                    exc,
+                )
     if activation_service is None:
         return
     if not tenant_key:
@@ -320,8 +304,6 @@ async def _maybe_enqueue_skin_diary_generation(
     if not is_valid_journey_stage(stage):
         return "skipped:not_supported_stage"
 
-    # 用户显式提交自拍测肤后，无论处于全天哪一时段均立即按所属日历日生成日记；
-    # 定时巡检类自动日记的时段过滤策略(03:00-03:59 静默等)保持独立不受影响。
     local = to_beijing_time(now)
     slot = "morning" if local.hour < 11 else "midday" if local.hour < 18 else "evening"
     window = SkinDiaryGenerationWindow(True, local.date(), slot, "auto_photo", local)

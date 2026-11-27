@@ -176,7 +176,6 @@ class SubagentRuntimeRepository:
                     "source_refs": artifact.source_refs,
                     "metadata": metadata,
                 }
-                # 子智能体产物黑洞表已在 Ticket 10 下线，不再写黑洞表。
                 del content_json
 
     async def _pg_output_json(self, run_id: str) -> dict[str, Any]:

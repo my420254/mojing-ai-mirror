@@ -57,8 +57,6 @@ _TRACE_ID_OVERRIDE: ContextVar[int | None] = ContextVar(
     "mojing_langfuse_trace_id_override", default=None
 )
 
-# 火山方舟 Doubao 2.0 系列默认参考单价(USD / 1M tokens；可通过 MOJING_MODEL_PRICING_USD_PER_1M 覆盖)
-# 按 1 USD ≈ 7.2 CNY 换算，支持 prefix cache 读缓存 80% 折扣。
 _DEFAULT_MODEL_PRICING_USD_PER_1M: dict[str, dict[str, float]] = {
     "doubao-seed-2-0-pro": {"input": 0.55, "cached_input": 0.11, "output": 2.20},
     "doubao-seed-2-0-lite": {"input": 0.20, "cached_input": 0.04, "output": 0.60},
@@ -171,7 +169,6 @@ def compute_generation_cost_and_usage(
             cached = raw_cached
             total_input = raw_input + raw_cached
         else:
-            # 未显式给 total 时兼容“未扣减 cached 的 total_input”传参方式
             cached = (
                 min(raw_input, raw_cached) if raw_input >= raw_cached else raw_cached
             )

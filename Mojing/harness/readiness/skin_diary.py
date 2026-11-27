@@ -32,12 +32,13 @@ class SkinDiaryGenerationReadiness:
         skin_profile_repo: SkinProcessorProfileService | None = None,
         skin_diary_service: SkinDiaryServiceClient | None = None,
         runtime_task_repo: RuntimeTaskRepository | None = None,
+        image_analysis_readiness: Any | None = None,
         now_fn: Any | None = None,
     ) -> None:
-        # 皮肤档案的就绪检查由测肤图像分析与档案同步流水线负责。
         del document_repo, skin_profile_repo
         self._skin_diary_service = skin_diary_service
         self._runtime_task_repo = runtime_task_repo
+        self._image_analysis_readiness = image_analysis_readiness
         self._now_fn = now_fn
 
     async def check_skin_diary_handoff(self, tenant_key: str) -> CapabilityDecision:
@@ -220,6 +221,37 @@ class SkinDiaryGenerationReadiness:
         )
         facts["has_succeeded_image_analysis"] = has_succeeded_image_analysis
         if not has_succeeded_image_analysis:
+            if self._image_analysis_readiness is not None:
+                img_status = await self._image_analysis_readiness.get_latest_status(
+                    tenant_key
+                )
+                facts["image_analysis_phase"] = img_status.phase
+                facts["has_fresh_image_today"] = bool(img_status.has_fresh_image_today)
+                if img_status.phase in ("running", "queued", "wait_external"):
+                    return CapabilityDecision(
+                        allowed=False,
+                        capability=capability,
+                        reason="image_analysis_in_progress",
+                        phase="in_progress",
+                        message_focus=(
+                            "今天的照片正在进行测肤分析，等测肤完成后才能生成今日肌肤日记；"
+                            "不要让用户重新拍照，也不要说今天没有照片。"
+                        ),
+                        facts=facts,
+                    )
+                if img_status.has_fresh_image_today:
+                    return CapabilityDecision(
+                        allowed=False,
+                        capability=capability,
+                        reason="need_analyze_image_first",
+                        phase="need_analyze_image",
+                        message_focus=(
+                            "用户今天已经发来照片，但尚未完成测肤分析。"
+                            "请先调用 `analyze_image` 对这张照片做测肤分析，测完后再生成今日肌肤日记；"
+                            "不要让用户重新拍照。"
+                        ),
+                        facts=facts,
+                    )
             return CapabilityDecision(
                 allowed=False,
                 capability=capability,
@@ -263,7 +295,7 @@ class SkinDiaryGenerationReadiness:
                     latest_img_task.get("updated_at")
                     or latest_img_task.get("created_at")
                 )
-                if ts is not None and ts.astimezone(tz).date() == today_local:
+                if ts is None or ts.astimezone(tz).date() == today_local:
                     return True
         else:
             checker = getattr(self._runtime_task_repo, "has_succeeded_task_for", None)
@@ -283,8 +315,6 @@ class SkinDiaryGenerationReadiness:
             return False
         try:
             async with db.acquire() as conn:
-                # 仅认当天（Asia/Shanghai 自然日）真实有效的面部测肤分析，
-                # 严禁拿昨天旧测肤或聊天上传的口红/商品 media_assets 触发今日肌肤日记
                 row = await conn.fetchrow(
                     """
                     SELECT 1

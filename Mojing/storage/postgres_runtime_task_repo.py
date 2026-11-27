@@ -651,6 +651,91 @@ class PostgresRuntimeTaskRepository:
             max_attempts=int(data.get("max_attempts") or 3),
         )
 
+    async def claim_recoverable_internal_tasks(
+        self,
+        *,
+        excluded_task_types: list[str] | tuple[str, ...],
+        queued_min_age_s: float = 0.0,
+        running_stale_s: float = 300.0,
+        limit: int = 200,
+    ) -> list[TaskEnvelope]:
+        """扫描并认领挂起或因进程中断卡住的 Agent 内部轻量任务，实现零 Redis Streams 下的 PG 崩溃自愈。"""
+        excluded = [str(t) for t in excluded_task_types if str(t)]
+        q_age = max(0.0, float(queued_min_age_s or 0.0))
+        r_age = max(5.0, float(running_stale_s or 300.0))
+        eff_limit = max(1, min(int(limit or 200), 500))
+        envelopes: list[TaskEnvelope] = []
+        async with self._db.acquire() as conn:
+            async with conn.transaction():
+                rows = await conn.fetch(
+                    f"""
+                    SELECT {_PG_SELECT_COLUMNS}
+                    FROM agent.agent_runtime_tasks
+                    WHERE deleted = false
+                      AND task_type <> ALL($1::text[])
+                      AND (
+                          (status = 'queued' AND updated_at <= now() - ($2 * interval '1 second'))
+                          OR (status = 'running' AND updated_at <= now() - ($3 * interval '1 second'))
+                      )
+                    ORDER BY created_at ASC
+                    LIMIT $4
+                    FOR UPDATE SKIP LOCKED
+                    """,
+                    excluded,
+                    q_age,
+                    r_age,
+                    eff_limit,
+                )
+                for raw in rows:
+                    data = dict_from_item(dict(raw))
+                    tid = str(data["task_id"])
+                    status = str(data.get("status") or "").strip().lower()
+                    attempt = int(data.get("attempt") or 0)
+                    max_attempts = max(1, int(data.get("max_attempts") or 3))
+                    if status == "running":
+                        if attempt + 1 >= max_attempts:
+                            await conn.execute(
+                                """
+                                UPDATE agent.agent_runtime_tasks
+                                SET status = 'failed',
+                                    last_error = COALESCE(last_error, 'internal task crashed before completion'),
+                                    output_summary = 'final_failure',
+                                    completed_at = now(),
+                                    updated_at = now()
+                                WHERE task_id = $1 AND deleted = false
+                                """,
+                                tid,
+                            )
+                            continue
+                        attempt += 1
+                    await conn.execute(
+                        """
+                        UPDATE agent.agent_runtime_tasks
+                        SET status = 'queued',
+                            attempt = $2,
+                            updated_at = now()
+                        WHERE task_id = $1 AND deleted = false
+                        """,
+                        tid,
+                        attempt,
+                    )
+                    envelopes.append(
+                        TaskEnvelope(
+                            task_id=tid,
+                            task_type=str(data["task_type"]),
+                            stream=str(data.get("stream_name") or data["task_type"]),
+                            payload=dict(data.get("payload") or {}),
+                            tenant_key=data.get("tenant_key"),
+                            session_key=data.get("session_key"),
+                            scope_key=data.get("scope_key"),
+                            trace_id=data.get("trace_id"),
+                            service_role=data.get("service_role") or "mojing:agent",
+                            attempt=attempt,
+                            max_attempts=max_attempts,
+                        )
+                    )
+        return envelopes
+
     async def find_latest_task_for(
         self, *, tenant_key: str, task_type: str
     ) -> dict[str, Any] | None:

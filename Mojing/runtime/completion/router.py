@@ -105,43 +105,33 @@ class RuntimeCompletionRouter:
         3. 调用策略引擎计算分流决策动作 (expired / drop / store_only / provider_pending / system_activation)；
         4. 执行对应的状态流转并向入口队列派发。
         """
-        # 1. 幂等入库保存
         stored = await self._store.upsert(event)
 
-        # 2. 探查会话当前是否正在被大模型占用
         session_busy = await self._session_state.is_busy(stored.session_key)
 
-        # 3. 策略决策推导
         decision = self._policy.decide(stored, session_busy=session_busy)
 
-        # 4.1 决策 A: 超时失效
         if decision.action == "expired":
             updated = await self._store.mark_expired(stored.event_id)
             return RuntimeCompletionRouteResult(updated or stored, decision)
 
-        # 4.2 决策 B: 丢弃
         if decision.action == "drop":
             updated = await self._store.mark_dropped(
                 stored.event_id, reason=decision.reason
             )
             return RuntimeCompletionRouteResult(updated or stored, decision)
 
-        # 4.3 决策 C: 仅记录
         if decision.action == "store_only":
             updated = await self._store.mark_stored(stored.event_id)
             return RuntimeCompletionRouteResult(updated or stored, decision)
 
-        # 4.4 决策 D: 等待作为上下文 Attention 注入(当前不主动弹窗)
         if decision.action == "provider_pending":
             return RuntimeCompletionRouteResult(stored, decision)
 
-        # 4.5 决策 E: 会话正忙，挂起保持 pending 等待空闲
         if decision.action == "keep_pending":
             return RuntimeCompletionRouteResult(stored, decision)
 
-        # 4.6 决策 F: 立即发起系统主动敲门唤醒 (system_activation)
         if decision.action == "system_activation":
-            # 若未配置唤醒发射池，安全降级为等待下轮上下文注入
             if self._activation_sink is None:
                 fallback = RuntimeCompletionRouteDecision(
                     "provider_pending",
@@ -149,11 +139,9 @@ class RuntimeCompletionRouter:
                 )
                 return RuntimeCompletionRouteResult(stored, fallback)
 
-            # 包装为 SystemActivationRequest 并投递入队
             ingress_id = await self._activation_sink.enqueue(
                 stored.to_activation_request()
             )
-            # 标记事件状态为已进入唤醒排队队列 (mark_activation_queued)
             updated = await self._store.mark_activation_queued(
                 stored.event_id,
                 ingress_id=ingress_id,
@@ -186,12 +174,10 @@ class RuntimeCompletionActivationTerminalHandler:
             item: 终态的入口消息项。
             status: 调度完成终态 ("delivered", "expired", "dropped", "superseded", "failed")。
         """
-        # 1. 反查由该入口消息关联的原始完工事件
         event = await self._store.find_by_activation_ingress_id(item.ingress_id)
         if event is None:
             return
 
-        # 2. 正常成功递送并完成对话 -> 标记完工事件正式消费成功
         if status == "delivered":
             await self._store.mark_activation_consumed(
                 event.event_id,
@@ -199,13 +185,10 @@ class RuntimeCompletionActivationTerminalHandler:
             )
             return
 
-        # 3. 超时过期
         if status == "expired":
             await self._store.mark_expired(event.event_id)
             return
 
-        # 4. 被丢弃或顶替(如因为用户突然插话导致该主动提醒让路)
-        # 关键自愈：退回 pending 状态！后续用户聊完时依然可以通过下轮上下文注入告诉用户！
         if status in {"dropped", "superseded"}:
             await self._store.mark_pending(
                 event.event_id,
@@ -213,7 +196,6 @@ class RuntimeCompletionActivationTerminalHandler:
             )
             return
 
-        # 5. 执行异常失败 -> 标记丢弃
         if status == "failed":
             await self._store.mark_dropped(
                 event.event_id,

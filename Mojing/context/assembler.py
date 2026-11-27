@@ -49,7 +49,7 @@ def estimate_text_tokens(text: Any) -> int:
     return max(1, int(len(s) / 1.6) + 2)
 
 
-_IMAGE_PART_EQUIV_CHARS = 410  # ~256 visual tokens per image (avoid counting raw base64 bytes as text tokens)
+_IMAGE_PART_EQUIV_CHARS = 410
 
 
 def estimate_message_tokens(message: Message) -> int:
@@ -74,7 +74,6 @@ def estimate_message_tokens(message: Message) -> int:
         text_len = len(str(raw or ""))
     if isinstance(message, AssistantMessage) and message.tool_calls:
         text_len += len(json.dumps(message.tool_calls, ensure_ascii=False))
-    # 按中英混排与 JSON 结构化字段的经验系数(约 1.6 个字符 / Token)估算开销
     return max(4, int(text_len / 1.6) + 4)
 
 
@@ -130,7 +129,6 @@ def trim_messages_to_budget(
         start_on="human",
     )
     if not trimmed_lc:
-        # 至少保留末尾活跃轮次的 UserMessage 及其后续工具链
         last_user = 0
         for i in range(len(messages) - 1, -1, -1):
             if isinstance(messages[i], UserMessage):
@@ -145,23 +143,21 @@ class ContextBudgetPolicy:
     """分桶上下文 Token 硬配额治理策略（stable_prefix 永不截断）。"""
 
     max_total_tokens: int = 12000
-    max_warm_total_tokens: int = 2200
-    max_warm_sub_bucket_tokens: int = 900
+    max_warm_total_tokens: int = 2400
+    max_warm_sub_bucket_tokens: int = 1300
     warm_sub_bucket_caps: dict[str, int] = field(
         default_factory=lambda: {
-            "safety_ontology": 500,
             "current_time": 120,
             "authorized_user_location": 240,
             "skincare_cabinet_warm": 500,
             "anchored_compression": 700,
-            "main_agent": 900,
+            "main_agent": 1300,
             "personal_memory": 600,
             "leak_canary": 160,
         }
     )
     warm_priority_order: tuple[str, ...] = (
         "leak_canary",
-        "safety_ontology",
         "current_time",
         "authorized_user_location",
         "skincare_cabinet_warm",
@@ -330,7 +326,6 @@ class ContextAssembler:
         prefix = stable_prefix or system_prompt
         stats = ContextBucketStats()
 
-        # 1. stable_prefix 桶：永不截断
         if prefix.strip():
             stats.stable_tokens = estimate_text_tokens(prefix)
             stats.stable_chars = len(prefix)
@@ -350,7 +345,6 @@ class ContextAssembler:
                 )
             )
 
-        # 2. dynamic_sections (WARM 桶)：独立子桶上限 + 全局 WARM 配额
         bounded_warm, warm_sub_stats, warm_trimmed = self._apply_warm_budget(
             dynamic_sections
         )
@@ -367,7 +361,6 @@ class ContextAssembler:
                 )
             )
 
-        # 3. attention_hints 桶：按 priority 升序筛选，严格不超过 max_attention_tokens
         ordered_hints = sorted(attention_hints, key=lambda h: h.priority)
         kept_hints: list[AttentionHint] = []
         att_used = 0
@@ -408,7 +401,6 @@ class ContextAssembler:
         stats.attention_chars = sum(len(h.content) for h in kept_hints)
         stats.attention_dropped_count = att_dropped
 
-        # 4. history 桶：在剩余总预算与 max_history_tokens 之间取严格下界，保证工具原子配对
         from Mojing.llm.messages import ToolResultMessage
         from Mojing.safety.untrusted import fence_untrusted
 
@@ -707,6 +699,28 @@ class ContextBuilder:
                 parts.append(str(content).strip())
         return "\n\n".join(parts)
 
+    async def _collect_attention_packets(
+        self,
+        ctx: ContextBuildContext,
+        *,
+        attention_packets: list[AttentionPacket] | None = None,
+    ) -> list[AttentionPacket]:
+        attention_batches: list[Any] = []
+        if self._attention_providers:
+            attention_batches = list(
+                await asyncio.gather(
+                    *(prov.collect_attention(ctx) for prov in self._attention_providers)
+                )
+            )
+        collected_packets = list(attention_packets or [])
+        for batch in attention_batches:
+            collected_packets.extend(batch)
+        filtered_packets: list[AttentionPacket] = []
+        for p in collected_packets:
+            if getattr(p, "content", "") and await self._should_emit_packet(ctx, p):
+                filtered_packets.append(p)
+        return filtered_packets
+
     async def build_runtime_items(
         self,
         history: Sequence[Message],
@@ -741,24 +755,51 @@ class ContextBuilder:
             metadata=merged_meta,
         )
 
-        stable_coros = [prov.collect_stable_prompt(ctx) for prov in self._stable_prompt_providers]
-        dynamic_coros = [prov.collect_dynamic_context(ctx) for prov in self._dynamic_context_providers]
-        attention_coros = [prov.collect_attention(ctx) for prov in self._attention_providers]
-
+        provider_snapshot = merged_meta.get("_turn_provider_snapshot")
         stable_batches: list[Any] = []
         dynamic_batches: list[Any] = []
-        attention_batches: list[Any] = []
-        if stable_coros or dynamic_coros or attention_coros:
+        hints: list[AttentionHint] | None = None
+        if isinstance(provider_snapshot, dict) and provider_snapshot.get("populated"):
+            stable_batches = list(provider_snapshot.get("stable_batches") or [])
+            dynamic_batches = list(provider_snapshot.get("dynamic_batches") or [])
+            hints = list(provider_snapshot.get("hints") or [])
+        else:
+            stable_coros = [
+                prov.collect_stable_prompt(ctx)
+                for prov in self._stable_prompt_providers
+            ]
+            dynamic_coros = [
+                prov.collect_dynamic_context(ctx)
+                for prov in self._dynamic_context_providers
+            ]
             all_results = await asyncio.gather(
                 *stable_coros,
                 *dynamic_coros,
-                *attention_coros,
+                self._collect_attention_packets(
+                    ctx, attention_packets=attention_packets
+                ),
             )
             n_st = len(stable_coros)
             n_dy = len(dynamic_coros)
             stable_batches = list(all_results[:n_st])
             dynamic_batches = list(all_results[n_st : n_st + n_dy])
-            attention_batches = list(all_results[n_st + n_dy :])
+            filtered_packets = list(all_results[-1])
+
+            hints = [
+                AttentionHint(
+                    content=str(getattr(p, "content", "")),
+                    placement=str(getattr(p, "placement", "before_last_user")),
+                    lifetime=str(getattr(p, "lifetime", "one_turn")),
+                    priority=int(getattr(p, "priority", 100)),
+                    source=str(getattr(p, "source", "attention")),
+                )
+                for p in filtered_packets
+            ]
+            if isinstance(provider_snapshot, dict):
+                provider_snapshot["populated"] = True
+                provider_snapshot["stable_batches"] = stable_batches
+                provider_snapshot["dynamic_batches"] = dynamic_batches
+                provider_snapshot["hints"] = hints
 
         stable_parts = list(self._stable_sections)
         for batch in stable_batches:
@@ -789,25 +830,6 @@ class ContextBuilder:
                 dyn_items.append(
                     ContextSection(content=body.strip(), source=f"scene_skill:{skill_name}")
                 )
-
-        collected_packets = list(attention_packets or [])
-        for batch in attention_batches:
-            collected_packets.extend(batch)
-        filtered_packets = []
-        for p in collected_packets:
-            if getattr(p, "content", "") and await self._should_emit_packet(ctx, p):
-                filtered_packets.append(p)
-
-        hints = [
-            AttentionHint(
-                content=str(getattr(p, "content", "")),
-                placement=str(getattr(p, "placement", "before_last_user")),
-                lifetime=str(getattr(p, "lifetime", "one_turn")),
-                priority=int(getattr(p, "priority", 100)),
-                source=str(getattr(p, "source", "attention")),
-            )
-            for p in filtered_packets
-        ]
         assembled = self._assembler.assemble(
             history,
             stable_prefix="\n\n".join(stable_parts),

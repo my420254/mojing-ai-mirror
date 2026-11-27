@@ -126,7 +126,6 @@ class RetrieveEvidenceTool(Tool):
             route, effective_query=effective_query, has_media=bool(eff_media)
         )
         if resolved_route.kind == "text_memory":
-            # 若开启显式 Query 改写或该租户已索引个人文档/报告，优先走严格租户隔离的 PersonalRagStore 混合检索
             if self._memory_db is not None and hasattr(self._memory_db, "acquire"):
                 rag_res = await self._query_personal_rag(
                     tenant_key=eff_tenant,

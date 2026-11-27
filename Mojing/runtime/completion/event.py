@@ -24,31 +24,28 @@ from Mojing.runtime.snowflake import next_uuidv7_str
 from Mojing.runtime.system_activation import SystemActivationRequest
 from Mojing.runtime.timing import now_ms as _now_ms
 
-# 异步任务物理执行结果状态
 RuntimeCompletionStatus = Literal[
-    "succeeded",  # 后台任务成功完成，业务结果已可用
-    "failed",  # 后台任务最终失败，包含错误日志
-    "cancelled",  # 后台任务被用户主动取消或策略熔断
-    "timed_out",  # 后台任务执行超时
+    "succeeded",
+    "failed",
+    "cancelled",
+    "timed_out",
 ]
 
-# 完工事实在路由器中的消费阶段
 RuntimeCompletionConsumeStatus = Literal[
-    "pending",  # 完工事实已入库，等待评估路由
-    "routed",  # 已成功生成主动唤醒请求 (system activation) 送往入口队列
-    "consumed",  # 已被某种方式(主动唤醒或上下文注意力包)正式消费入账
-    "dropped",  # 被策略主动放弃(例如发现不需要提醒用户)
-    "expired",  # 超出有效期未被消费，自动失效
+    "pending",
+    "routed",
+    "consumed",
+    "dropped",
+    "expired",
 ]
 
-# 完工事实递送给用户的策略选项
 RuntimeCompletionDeliveryPolicy = Literal[
-    "record_only",  # 仅在后台落盘存档，不打扰用户，也不进入模型 Prompt
-    "next_turn_context",  # 绝不主动唤醒；只在用户下次主动说话时，作为注意力数据包 (AttentionPacket) 注入模型
-    "notify_when_idle",  # 仅当会话空闲时才主动敲门提醒；若会话正在聊天中，保持 pending 等待空闲
-    "notify_or_next_turn",  # 【默认策略】会话空闲时主动敲门通知；若会话正忙，智能降级为用户下一轮说话时注入！
-    "force_notify",  # 无论会话多忙，强行尝试发起主动提醒排队
-    "external_only",  # 仅供外部前端 UI 轮询展示，不进入大模型大脑
+    "record_only",
+    "next_turn_context",
+    "notify_when_idle",
+    "notify_or_next_turn",
+    "force_notify",
+    "external_only",
 ]
 
 
@@ -146,7 +143,6 @@ class RuntimeCompletionEvent:
                 tenant_key=self.tenant_key,
                 dedupe_key=self.dedupe_key,
             )
-        # 严格防御校验：四项核心上下文必须完整，绝不允许出现无主事件
         if not self.tenant_key:
             raise ValueError("RuntimeCompletionEvent.tenant_key is required")
         if not self.session_key:

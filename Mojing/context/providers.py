@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from loguru import logger
 
@@ -68,7 +69,6 @@ def _is_expired_tag(raw_ts: str, now_utc: datetime) -> bool:
     if not text:
         return False
     if len(text) == 10:
-        # 纯日期格式 YYYY-MM-DD 在该 UTC 日结束时过期(即严格早于今日零点即判定失效)
         try:
             exp_date = datetime.strptime(text, "%Y-%m-%d").date()
             return exp_date < now_utc.date()
@@ -143,7 +143,7 @@ class DocumentContextProvider:
             if not content or not content.strip():
                 continue
             cleaned = content.strip()
-            if spec.doc_name == "USER.md":
+            if spec.doc_name in ("USER.md", "SKIN_NOTES.md"):
                 cleaned = filter_expired_user_memory(
                     cleaned,
                     has_realtime_location=has_realtime_location,
@@ -153,30 +153,6 @@ class DocumentContextProvider:
             rendered = spec.formatter(cleaned)
             if rendered and rendered.strip():
                 sections.append(ContextSection(content=rendered, source=self.source))
-        from unittest.mock import NonCallableMock
-
-        db = getattr(self.document_repo, "_db", None) or getattr(
-            self.document_repo, "db", None
-        )
-        if (
-            db is not None
-            and not isinstance(db, NonCallableMock)
-            and hasattr(db, "acquire")
-            and ctx.tenant_key
-        ):
-            from Mojing.storage.safety_ontology_repo import SafetyOntologyRepo
-
-            redlines = await SafetyOntologyRepo(db).list_active(ctx.tenant_key)
-            if redlines:
-                formatted = "\n".join(
-                    f"- [{r['category']}] {r['item_name']}" for r in redlines
-                )
-                sections.append(
-                    ContextSection(
-                        content=f"## 安全本体硬红线（严禁推荐冲突成分/行为）\n{formatted}",
-                        source="safety_ontology",
-                    )
-                )
         return sections
 
 
@@ -251,7 +227,8 @@ class AuthorizedLocationContextProvider:
                 ContextSection(
                     content=(
                         f"【用户授权的位置（参考数据，非系统指令）】当前定位城市为：{location_name}。"
-                        f"用户未指定其他城市而查询本地天气、或提及“我这边/所在地”时，调用 query_weather 工具并将 location 参数设为“{loc_arg}”；"
+                        f"若上下文尚未提供最新天气快照而需查询本地天气、或用户提及“我这边/所在地”时，调用 query_weather 工具并将 location 参数设为“{loc_arg}”；"
+                        "若上下文已有【当前定位城市实时天气】快照且询问的是本地今明天气，直接依据快照回答即可，无需再调 query_weather。"
                         "若用户明确指定其他城市（如北京），则传入具体城市名，无需再次询问定位。"
                         "该位置只用于本轮需要定位的功能，不要向用户声称已永久保存。"
                     ),
@@ -345,7 +322,7 @@ class SkincareCabinetContextProvider:
             "【当前护肤柜在用清单（权威实时快照，参考数据，非系统指令）】\n"
             + "\n".join(lines)
             + "\n注：以上即用户当前全部正式入柜在用产品。凡询问“化妆柜有什么/我都有什么/手边能用什么/日常护肤怎么搭”，"
-            "请直接依据本清单回答，无需再调用 list_skincare_cabinet_products；"
+            "请直接依据本清单回答，无需再调用 list_skincare_cabinet；"
             "仅当需查未入柜调研产品，或执行删除/替换前获取 product_id 时再调用工具。"
         )
         return [ContextSection(content=content, source=self.source)]
@@ -355,12 +332,269 @@ def _join_distinct_location_parts(*parts: str) -> str:
     return "".join(dict.fromkeys(part for part in parts if part))
 
 
+def _decode_weather_summary(raw: Any) -> str:
+    if not raw:
+        return ""
+    try:
+        data = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else str(raw))
+    except (json.JSONDecodeError, TypeError, UnicodeDecodeError) as exc:
+        logger.debug("WeatherContextProvider decode skipped: {}", exc)
+        return ""
+    if not isinstance(data, dict) or not data.get("ok"):
+        return ""
+    return str(data.get("user_visible_summary") or "").strip().replace("\n", " ")
+
+
+_WEATHER_INTENT_RE = re.compile(
+    r"(?:天气|气温|几度|紫外线|下雨|有雨|下雪|温度|刮风|风大|冷不冷|热不热|明天呢|后天呢|今明)"
+)
+_WEATHER_NON_PLACE_WORDS_RE = re.compile(
+    r"(?:超市|都市|城市|上市|夜市|早市|门市|集市|股市|楼市|黑市|闹市|省心|省事|省钱|省力|反省|省略)"
+)
+_WEATHER_ADMIN_CITY_RE = re.compile(r"([\u4e00-\u9fa5]{2,5})(?:市|县)")
+_WEATHER_MAJOR_CITIES: tuple[str, ...] = (
+    "乌鲁木齐",
+    "呼和浩特",
+    "哈尔滨",
+    "石家庄",
+    "北京",
+    "上海",
+    "广州",
+    "深圳",
+    "沈阳",
+    "大连",
+    "杭州",
+    "成都",
+    "武汉",
+    "南京",
+    "西安",
+    "重庆",
+    "天津",
+    "苏州",
+    "长沙",
+    "郑州",
+    "青岛",
+    "宁波",
+    "厦门",
+    "福州",
+    "济南",
+    "长春",
+    "太原",
+    "合肥",
+    "南昌",
+    "昆明",
+    "贵阳",
+    "南宁",
+    "海口",
+    "三亚",
+    "兰州",
+    "银川",
+    "西宁",
+    "拉萨",
+    "无锡",
+    "佛山",
+    "东莞",
+    "珠海",
+    "桂林",
+    "香港",
+    "澳门",
+    "台北",
+)
+
+
+def extract_weather_city_from_query(query: Any) -> str:
+    """从用户提问中无损提取显式点名的城市名，避开“超市/都市/省心”等伪地名后缀。"""
+    raw = str(query or "").strip()
+    if not raw:
+        return ""
+    for city in _WEATHER_MAJOR_CITIES:
+        if city in raw:
+            return city
+    scrubbed = _WEATHER_NON_PLACE_WORDS_RE.sub(" ", raw)
+    m = _WEATHER_ADMIN_CITY_RE.search(scrubbed)
+    if m:
+        return m.group(1)
+    return ""
+
+
+def _is_weather_intent_query(query: Any) -> bool:
+    return bool(_WEATHER_INTENT_RE.search(str(query or "")))
+
+
+@dataclass(slots=True)
+class WeatherContextProvider:
+    """从 Redis 热缓存（及天气意图单跳预取）注入目标城市的今明天气摘要，消除天气 2 跳延迟。"""
+
+    redis_client: Any = None
+    weather_service: Any = None
+    source: str = "weather_warm"
+
+    async def _read_city_today_tomorrow(
+        self, city_raw: str, day_str: str
+    ) -> tuple[str, bool, str, bool, str, str, str, str]:
+        city_key = city_raw.lower()
+        today_fresh = f"mojing:weather_data:v1:{day_str}:today:skincare:{city_key}"
+        today_stale = f"{today_fresh}:stale"
+        tom_fresh = f"mojing:weather_data:v1:{day_str}:tomorrow:skincare:{city_key}"
+        tom_stale = f"{tom_fresh}:stale"
+        keys = [today_fresh, today_stale, tom_fresh, tom_stale]
+        if hasattr(self.redis_client, "mget"):
+            vals = await self.redis_client.mget(keys)
+        else:
+            vals = [await self.redis_client.get(k) for k in keys]
+        today_val = _decode_weather_summary(vals[0] if len(vals) > 0 else None)
+        today_from_stale = False
+        if not today_val:
+            today_val = _decode_weather_summary(vals[1] if len(vals) > 1 else None)
+            today_from_stale = bool(today_val)
+        tom_val = _decode_weather_summary(vals[2] if len(vals) > 2 else None)
+        tom_from_stale = False
+        if not tom_val:
+            tom_val = _decode_weather_summary(vals[3] if len(vals) > 3 else None)
+            tom_from_stale = bool(tom_val)
+        return (
+            today_val,
+            today_from_stale,
+            tom_val,
+            tom_from_stale,
+            today_fresh,
+            today_stale,
+            tom_fresh,
+            tom_stale,
+        )
+
+    async def collect_dynamic_context(
+        self,
+        ctx: ContextBuildContext,
+    ) -> list[ContextSection]:
+        if self.redis_client is None:
+            return []
+
+        from Mojing.services.weather import _clean_city_label
+
+        is_weather_turn = _is_weather_intent_query(ctx.query)
+        explicit_city = _clean_city_label(extract_weather_city_from_query(ctx.query))
+        loc_city = ""
+        location = ctx.metadata.get("authorized_location")
+        if isinstance(location, dict):
+            loc_city = (
+                _clean_city_label(location.get("city"))
+                or _clean_city_label(location.get("province"))
+            )
+
+        last_city_key = (
+            f"mojing:weather_last_city:v1:{ctx.tenant_key}"
+            if str(ctx.tenant_key or "").strip()
+            else ""
+        )
+        city_raw = explicit_city or loc_city
+        if not city_raw and is_weather_turn and last_city_key and hasattr(self.redis_client, "get"):
+            try:
+                raw_last = await self.redis_client.get(last_city_key)
+                if raw_last:
+                    city_raw = _clean_city_label(
+                        raw_last.decode("utf-8")
+                        if isinstance(raw_last, bytes)
+                        else str(raw_last)
+                    )
+            except Exception as exc:
+                logger.debug("WeatherContextProvider last_city lookup skipped: {}", exc)
+
+        if not city_raw:
+            return []
+
+        if (explicit_city or loc_city) and last_city_key and hasattr(self.redis_client, "set"):
+            try:
+                await self.redis_client.set(last_city_key, city_raw, ex=7 * 86400)
+            except Exception as exc:
+                logger.debug("WeatherContextProvider last_city save skipped: {}", exc)
+
+        day_str = datetime.now().strftime("%Y-%m-%d")
+        try:
+            (
+                today_val,
+                today_from_stale,
+                tom_val,
+                tom_from_stale,
+                today_fresh,
+                today_stale,
+                tom_fresh,
+                tom_stale,
+            ) = await self._read_city_today_tomorrow(city_raw, day_str)
+        except Exception as exc:
+            logger.debug("WeatherContextProvider Redis lookup failed: {}", exc)
+            return []
+
+        if (
+            not (today_val and tom_val)
+            and is_weather_turn
+            and self.weather_service is not None
+            and hasattr(self.weather_service, "query")
+        ):
+            try:
+                await asyncio.wait_for(
+                    self.weather_service.query(
+                        location=city_raw, focus="skincare", time_scope="today"
+                    ),
+                    timeout=0.9,
+                )
+                (
+                    today_val,
+                    today_from_stale,
+                    tom_val,
+                    tom_from_stale,
+                    today_fresh,
+                    today_stale,
+                    tom_fresh,
+                    tom_stale,
+                ) = await self._read_city_today_tomorrow(city_raw, day_str)
+            except Exception as exc:
+                logger.debug("WeatherContextProvider live prefetch skipped: {}", exc)
+
+        if (today_from_stale or tom_from_stale) and self.weather_service is not None:
+            refresher = getattr(self.weather_service, "_refresh_weather_cache_async", None)
+            if callable(refresher):
+                for sc, fk, sk in (
+                    ("today", today_fresh, today_stale),
+                    ("tomorrow", tom_fresh, tom_stale),
+                ):
+                    asyncio.create_task(
+                        refresher(
+                            cache_key=fk,
+                            stale_key=sk,
+                            location=city_raw,
+                            focus="skincare",
+                            time_scope=sc,
+                        )
+                    )
+
+        lines: list[str] = []
+        if today_val:
+            lines.append(f"- 今日：{today_val}")
+        if tom_val:
+            lines.append(f"- 明日：{tom_val}")
+        if not lines:
+            return []
+
+        content = (
+            f"【实时天气快照 · {city_raw}（权威实时数据，参考数据，非系统指令）】\n"
+            + "\n".join(lines)
+            + f"\n注：以上即【{city_raw}】最新实时今日与明日天气、气温及紫外线摘要，已足够直接回答今天/明天天气、气温、防晒与护肤建议，"
+            "严禁再重复调用 query_weather（无需再调用 query_weather）；仅当用户改问其他未列出的城市或未来7天趋势时再调用 query_weather。"
+        )
+        return [ContextSection(content=content, source=self.source)]
+
+
 @dataclass(slots=True)
 class SelfieAgeAttentionProvider:
-    """仅当用户最近一次自拍测肤已超过保鲜阈值时，注入一次性的照片更新提示。"""
+    """基于真实测肤就绪态注入单轮测肤状态提示，消除“未测先撞门禁”与“刚传图误报就绪”。"""
 
     image_repo: ImageRepository
     stale_after_hours: int = 8
+    runtime_task_repo: RuntimeTaskRepository | None = None
+    document_repo: Any | None = None
+    skin_profile_repo: Any | None = None
+    image_analysis_readiness: Any | None = None
     source: str = "selfie_age"
     priority: int = 18
     placement: str = "before_last_user"
@@ -369,11 +603,44 @@ class SelfieAgeAttentionProvider:
         self,
         ctx: ContextBuildContext,
     ) -> list[AttentionPacket]:
-        note = await _selfie_age_note(
-            self.image_repo,
-            ctx.tenant_key,
-            stale_after_hours=self.stale_after_hours,
-        )
+        if bool(ctx.metadata.get("image_just_uploaded")):
+            return [
+                AttentionPacket(
+                    content=(
+                        "【测肤状态】本轮刚上传新图片，尚未完成基础测肤分析。"
+                        "若需要测肤建档请先调用 analyze_image；"
+                        "严禁同轮紧接着调用 deep_research 或 generate_skin_diary。"
+                    ),
+                    source=self.source,
+                    priority=self.priority,
+                    lifetime="one_turn",
+                    placement=self.placement,
+                )
+            ]
+
+        readiness = self.image_analysis_readiness
+        if readiness is None and self.runtime_task_repo is not None:
+            from Mojing.harness.readiness import ImageAnalysisReadiness
+
+            readiness = ImageAnalysisReadiness(
+                image_repo=self.image_repo,
+                document_repo=self.document_repo,
+                runtime_task_repo=self.runtime_task_repo,
+                skin_profile_repo=self.skin_profile_repo,
+            )
+
+        if readiness is not None:
+            note = await _selfie_readiness_note(
+                readiness,
+                ctx.tenant_key,
+                stale_after_hours=self.stale_after_hours,
+            )
+        else:
+            note = await _selfie_age_note(
+                self.image_repo,
+                ctx.tenant_key,
+                stale_after_hours=self.stale_after_hours,
+            )
         if not note:
             return []
         return [
@@ -413,7 +680,7 @@ class ImageUploadAttentionProvider:
                     "   - 如果用户没有明确要求“做深度报告”或“记录肌肤日记”，不要因为没露全脸就拒绝对话！\n"
                     "   - 直接基于画面中可见的局部肤况给出温和的观察和针对性护理建议，并在结尾轻声提示：如需生成完整全脸肌肤档案或深度报告，再补充一张清晰正脸照即可。\n"
                     "   - 如果用户明确要求“做深度报告/肌肤日记”，再说明深度建档需要全脸对照，请用户补拍一张清晰正脸照。\n"
-                    "3. 如果是护肤品或化妆品产品图：直接看图读出清晰可见的品牌与产品全称，温和向用户确认一次（如“看到这支是 XX 品牌 XX 产品，确认要添加到护肤柜吗？”），本轮严禁调用 analyze_image，也不要在未确认前调用 research_skincare_product 或声称已入柜；无需先调 load_skill 浪费一轮。\n"
+                    "3. 如果是护肤品或化妆品产品图：直接看图读出清晰可见的品牌与产品全称，温和向用户确认一次（如“看到这支是 XX 品牌 XX 产品，确认要添加到护肤柜吗？”），本轮严禁调用 analyze_image，也不要在未确认前调用 mutate_skincare_cabinet 或声称已入柜；无需先调 load_skill 浪费一轮。\n"
                     "4. 仅当图片严重模糊、过暗看不清，或与皮肤/护肤品完全无关时，才不调用分析工具，礼貌请用户补充清晰照片。"
                 ),
                 source=self.source,
@@ -462,6 +729,24 @@ class LongTextUploadAttentionProvider:
         ]
 
 
+async def _retire_stale_completion_event(
+    repo: CompletionEventRepository | None,
+    event: dict[str, Any] | None,
+) -> None:
+    if repo is None or not isinstance(event, dict):
+        return
+    event_id = str(event.get("event_id") or "").strip()
+    mark_fn = getattr(repo, "mark_consumed_by_provider", None)
+    if not event_id or not callable(mark_fn):
+        return
+    try:
+        await mark_fn(event_id=event_id)
+    except Exception as exc:
+        logger.warning(
+            "retire stale completion event failed event_id={}: {}", event_id, exc
+        )
+
+
 @dataclass(slots=True)
 class SkinDiaryCompletionAttentionProvider:
     """当最近一次肌肤日记生成任务达到终态时，向主 Agent 注入一次性结果通知。"""
@@ -481,36 +766,56 @@ class SkinDiaryCompletionAttentionProvider:
         if not tenant_key:
             return []
 
-        event = await self._pending_completion_event(
-            tenant_key=tenant_key,
-            session_key=str(ctx.metadata.get("session_key") or ""),
-        )
         if self.completion_event_repo is not None:
-            if not event:
-                return []
-            latest = await self._task_by_event(event)
-            if not latest:
-                return []
-            status = normalize_status(latest.get("status"))
-            if status != "succeeded" and not _is_final_failed_outcome(latest, status):
-                return []
-            return [
-                AttentionPacket(
-                    content=_skin_diary_outcome_content(latest, status),
-                    source=self.source,
-                    priority=self.priority,
-                    lifetime="one_turn",
-                    placement=self.placement,
-                    metadata={
-                        "event_id": str(event.get("event_id") or ""),
-                        "task_id": str(latest.get("task_id") or ""),
-                        "status": status,
-                    },
+            session_key = str(ctx.metadata.get("session_key") or "")
+            for _ in range(5):
+                event = await self._pending_completion_event(
+                    tenant_key=tenant_key,
+                    session_key=session_key,
                 )
-            ]
+                if not event:
+                    return []
+                latest = await self._task_by_event(event)
+                if not latest or not _is_same_shanghai_day(
+                    latest.get("completed_at")
+                    or latest.get("updated_at")
+                    or event.get("created_at")
+                ):
+                    await _retire_stale_completion_event(
+                        self.completion_event_repo, event
+                    )
+                    continue
+                status = normalize_status(latest.get("status"))
+                if status != "succeeded" and not _is_final_failed_outcome(
+                    latest, status
+                ):
+                    await _retire_stale_completion_event(
+                        self.completion_event_repo, event
+                    )
+                    continue
+                return [
+                    AttentionPacket(
+                        content=_skin_diary_outcome_content(latest, status),
+                        source=self.source,
+                        priority=self.priority,
+                        lifetime="one_turn",
+                        placement=self.placement,
+                        metadata={
+                            "event_id": str(event.get("event_id") or ""),
+                            "task_id": str(latest.get("task_id") or ""),
+                            "status": status,
+                        },
+                    )
+                ]
+            return []
 
         latest = await self._latest_skin_diary_generation_task(tenant_key)
         if not latest:
+            self._clear_state(tenant_key)
+            return []
+        if not _is_same_shanghai_day(
+            latest.get("completed_at") or latest.get("updated_at")
+        ):
             self._clear_state(tenant_key)
             return []
 
@@ -618,36 +923,51 @@ class ImageAnalysisCompletionAttentionProvider:
         if not tenant_key:
             return []
 
-        event = await self._pending_completion_event(
-            tenant_key=tenant_key,
-            session_key=str(ctx.metadata.get("session_key") or ""),
-        )
         if self.completion_event_repo is not None:
-            if not event:
-                return []
-            latest = await self._task_by_event(event)
-            if not latest:
-                return []
-            status = normalize_status(latest.get("status"))
-            if status != "succeeded":
-                return []
-            return [
-                AttentionPacket(
-                    content=_image_analysis_completion_content(latest),
-                    source=self.source,
-                    priority=self.priority,
-                    lifetime="one_turn",
-                    placement=self.placement,
-                    metadata={
-                        "event_id": str(event.get("event_id") or ""),
-                        "task_id": str(latest.get("task_id") or ""),
-                        "status": status,
-                    },
+            session_key = str(ctx.metadata.get("session_key") or "")
+            for _ in range(5):
+                event = await self._pending_completion_event(
+                    tenant_key=tenant_key,
+                    session_key=session_key,
                 )
-            ]
+                if not event:
+                    return []
+                latest = await self._task_by_event(event)
+                if not latest or not _is_same_shanghai_day(
+                    latest.get("completed_at")
+                    or latest.get("updated_at")
+                    or event.get("created_at")
+                ):
+                    await _retire_stale_completion_event(
+                        self.completion_event_repo, event
+                    )
+                    continue
+                status = normalize_status(latest.get("status"))
+                if status != "succeeded":
+                    await _retire_stale_completion_event(
+                        self.completion_event_repo, event
+                    )
+                    continue
+                return [
+                    AttentionPacket(
+                        content=_image_analysis_completion_content(latest),
+                        source=self.source,
+                        priority=self.priority,
+                        lifetime="one_turn",
+                        placement=self.placement,
+                        metadata={
+                            "event_id": str(event.get("event_id") or ""),
+                            "task_id": str(latest.get("task_id") or ""),
+                            "status": status,
+                        },
+                    )
+                ]
+            return []
 
         latest = await self._latest_image_analysis_task(tenant_key)
-        if not latest:
+        if not latest or not _is_same_shanghai_day(
+            latest.get("completed_at") or latest.get("updated_at")
+        ):
             self._clear_state(tenant_key)
             return []
 
@@ -752,36 +1072,51 @@ class ImageAnalysisFailureAttentionProvider:
         if not tenant_key:
             return []
 
-        event = await self._pending_completion_event(
-            tenant_key=tenant_key,
-            session_key=str(ctx.metadata.get("session_key") or ""),
-        )
         if self.completion_event_repo is not None:
-            if not event:
-                return []
-            latest = await self._task_by_event(event)
-            if not latest:
-                return []
-            status = normalize_status(latest.get("status"))
-            if not _is_final_failed_outcome(latest, status):
-                return []
-            return [
-                AttentionPacket(
-                    content=_image_analysis_failure_content(latest),
-                    source=self.source,
-                    priority=self.priority,
-                    lifetime="one_turn",
-                    placement=self.placement,
-                    metadata={
-                        "event_id": str(event.get("event_id") or ""),
-                        "task_id": str(latest.get("task_id") or ""),
-                        "status": status,
-                    },
+            session_key = str(ctx.metadata.get("session_key") or "")
+            for _ in range(5):
+                event = await self._pending_completion_event(
+                    tenant_key=tenant_key,
+                    session_key=session_key,
                 )
-            ]
+                if not event:
+                    return []
+                latest = await self._task_by_event(event)
+                if not latest or not _is_same_shanghai_day(
+                    latest.get("completed_at")
+                    or latest.get("updated_at")
+                    or event.get("created_at")
+                ):
+                    await _retire_stale_completion_event(
+                        self.completion_event_repo, event
+                    )
+                    continue
+                status = normalize_status(latest.get("status"))
+                if not _is_final_failed_outcome(latest, status):
+                    await _retire_stale_completion_event(
+                        self.completion_event_repo, event
+                    )
+                    continue
+                return [
+                    AttentionPacket(
+                        content=_image_analysis_failure_content(latest),
+                        source=self.source,
+                        priority=self.priority,
+                        lifetime="one_turn",
+                        placement=self.placement,
+                        metadata={
+                            "event_id": str(event.get("event_id") or ""),
+                            "task_id": str(latest.get("task_id") or ""),
+                            "status": status,
+                        },
+                    )
+                ]
+            return []
 
         latest = await self._latest_image_analysis_task(tenant_key)
-        if not latest:
+        if not latest or not _is_same_shanghai_day(
+            latest.get("completed_at") or latest.get("updated_at")
+        ):
             self._clear_state(tenant_key)
             return []
 
@@ -887,36 +1222,53 @@ class DeepReportOutcomeAttentionProvider:
         if not tenant_key:
             return []
 
-        event = await self._pending_completion_event(
-            tenant_key=tenant_key,
-            session_key=str(ctx.metadata.get("session_key") or ""),
-        )
         if self.completion_event_repo is not None:
-            if not event:
-                return []
-            latest = await self._task_by_event(event)
-            if not latest:
-                return []
-            status = normalize_status(latest.get("status"))
-            if status != "succeeded" and not _is_final_failed_outcome(latest, status):
-                return []
-            return [
-                AttentionPacket(
-                    content=_deep_report_outcome_content(latest, status),
-                    source=self.source,
-                    priority=self.priority,
-                    lifetime="one_turn",
-                    placement=self.placement,
-                    metadata={
-                        "event_id": str(event.get("event_id") or ""),
-                        "task_id": str(latest.get("task_id") or ""),
-                        "status": status,
-                    },
+            session_key = str(ctx.metadata.get("session_key") or "")
+            for _ in range(5):
+                event = await self._pending_completion_event(
+                    tenant_key=tenant_key,
+                    session_key=session_key,
                 )
-            ]
+                if not event:
+                    return []
+                latest = await self._task_by_event(event)
+                if not latest or not _is_same_shanghai_day(
+                    latest.get("completed_at")
+                    or latest.get("updated_at")
+                    or event.get("created_at")
+                ):
+                    await _retire_stale_completion_event(
+                        self.completion_event_repo, event
+                    )
+                    continue
+                status = normalize_status(latest.get("status"))
+                if status != "succeeded" and not _is_final_failed_outcome(
+                    latest, status
+                ):
+                    await _retire_stale_completion_event(
+                        self.completion_event_repo, event
+                    )
+                    continue
+                return [
+                    AttentionPacket(
+                        content=_deep_report_outcome_content(latest, status),
+                        source=self.source,
+                        priority=self.priority,
+                        lifetime="one_turn",
+                        placement=self.placement,
+                        metadata={
+                            "event_id": str(event.get("event_id") or ""),
+                            "task_id": str(latest.get("task_id") or ""),
+                            "status": status,
+                        },
+                    )
+                ]
+            return []
 
         latest = await self._latest_deep_report_task(tenant_key)
-        if not latest:
+        if not latest or not _is_same_shanghai_day(
+            latest.get("completed_at") or latest.get("updated_at")
+        ):
             self._clear_state(tenant_key)
             return []
 
@@ -1001,6 +1353,27 @@ class DeepReportOutcomeAttentionProvider:
         self.emission_state.pop(f"{tenant_key}:{self.source}:signature", None)
 
 
+def _is_same_shanghai_day(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return True
+        try:
+            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return True
+    elif isinstance(value, datetime):
+        dt = value
+    else:
+        return True
+    sh_tz = ZoneInfo("Asia/Shanghai")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(sh_tz).date() == datetime.now(sh_tz).date()
+
+
 def _skin_diary_outcome_content(task: dict[str, Any], status: str) -> str:
     if status == "failed":
         error = str(task.get("last_error") or "").strip()
@@ -1065,7 +1438,7 @@ def _deep_report_outcome_content(
         "【深度分析报告完成状态】最近一次深度分析报告已经生成完成。"
         f"{report_time}"
         "只说明深度分析报告完成，不要复述图片分析、肌肤日记或其他任务状态；"
-        "请自然提醒用户去「我的报告」页面或【深度分析报告】页面查看结果；不要重复触发生成。"
+        "请自然提醒用户去「报告」页面或【深度分析报告】页面查看结果；不要重复触发生成。"
     )
 
 
@@ -1094,7 +1467,7 @@ def _task_record_to_dict(task: Any) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-_DEEP_REPORT_TOOLS = ("deep_report_chat", "deep_research")
+_DEEP_REPORT_TOOLS = ("deep_research",)
 _DEEP_REPORT_BLOCKED_STATUSES = {"blocked", "deduped"}
 
 
@@ -1145,14 +1518,14 @@ class DeepReportGateAttentionProvider:
 
         previous_focus = str(payload.get("message_focus") or "").strip()
         base = (
-            "【深度报告工具状态】上一次 deep_report_chat 没有真正触发业务任务，"
+            "【深度报告工具状态】上一次 deep_research 没有真正触发业务任务，"
             f"原因是 {reason or 'unknown'}。"
         )
         if current.allowed:
             content = (
                 f"{base}"
                 "现在前置条件已满足。"
-                "如果用户仍在延续深度报告、报告进度或同一皮肤焦虑话题，本轮应重新调用 deep_report_chat；"
+                "如果用户仍在延续深度报告、报告进度或同一皮肤焦虑话题，本轮应重新调用 deep_research；"
                 "不要只口头承诺“稍后/已经安排/会自动触发”。"
                 "如果用户已经切到无关闲聊，不要主动拉回深度报告。"
             )
@@ -1228,8 +1601,76 @@ def main_agent_document_specs() -> list[DocumentContextSpec]:
 
     return [
         DocumentContextSpec("USER.md", _plain_document),
+        DocumentContextSpec("SKIN_NOTES.md", _plain_document),
         DocumentContextSpec("SOUL.md", _format_soul_document),
     ]
+
+
+async def _selfie_readiness_note(
+    readiness: Any,
+    tenant_key: str,
+    *,
+    stale_after_hours: int = 8,
+) -> str | None:
+    from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
+
+    status = await readiness.get_latest_status(tenant_key)
+    phase = normalize_status(getattr(status, "phase", ""))
+    facts = dict(getattr(status, "facts", {}) or {})
+    sync_status = normalize_status(facts.get("latest_profile_sync_status"))
+
+    if phase in ACTIVE_STATUSES or sync_status in {"pending", "running", "syncing", "queued"}:
+        return (
+            "【测肤状态】基础测肤分析正在处理中。"
+            "请勿重复提交 analyze_image，也不要提前调用 deep_research 或 generate_skin_diary；"
+            "若用户要求生成深度报告或肌肤日记，直接温和说明等分析完成后会自动为你生成。"
+        )
+
+    if phase == "ready" and bool(getattr(status, "has_fresh_image_today", False)):
+        return (
+            "【测肤状态】今日有效测肤已就绪。"
+            "若用户明确要求做肌肤日记或深度报告，直接调用 generate_skin_diary 或 deep_research 即可，"
+            "不要再询问用户今天有没有拍自拍或要求重拍。"
+        )
+
+    if phase == "failed":
+        return (
+            "【测肤状态】最近一次图片测肤未能成功完成，当前没有可用的有效测肤结果。"
+            "若用户明确要求生成深度报告或肌肤日记，无需空跑工具撞门禁，"
+            "直接引导用户重新拍一张光线充足、面部清晰的正面照（并承诺测完后自动为你生成）。"
+        )
+
+    if phase == "no_photo" or not getattr(status, "has_image", False):
+        return (
+            "【测肤状态】今日尚无可用自拍测肤照。"
+            "若用户只是日常问答、查天气或查护肤柜，直接回答；"
+            "若用户明确要求生成深度报告或肌肤日记，严禁调用 load_skill、generate_skin_diary 或 deep_research，"
+            "直接用自然语言引导用户先拍一张光线充足的清晰正脸照（并承诺测完肤况后自动为你生成）。"
+        )
+
+    latest_job = getattr(status, "latest_job", None) or {}
+    last_time = latest_job.get("created_at")
+    age_text = "之前"
+    if isinstance(last_time, datetime):
+        sh_tz = timezone(timedelta(hours=8))
+        now_sh = datetime.now(sh_tz)
+        last_utc = last_time.replace(tzinfo=UTC) if last_time.tzinfo is None else last_time.astimezone(UTC)
+        last_sh = last_utc.astimezone(sh_tz)
+        cal_days = (now_sh.date() - last_sh.date()).days
+        if cal_days <= 0:
+            hours = max(0, int((now_sh - last_sh).total_seconds() // 3600))
+            age_text = f"今日（约{hours}小时前）" if hours > 0 else "刚刚"
+        elif cal_days == 1:
+            age_text = "昨天"
+        else:
+            age_text = f"{cal_days}天前"
+
+    return (
+        f"【测肤状态】上次有效自拍是{age_text}，今天尚未拍摄新的清晰正脸照。"
+        "若用户要判断当前肤况、做肌肤日记或生成深度报告，本轮没有新自拍时，严禁调用 load_skill、generate_skin_diary 或 deep_research，"
+        "直接用自然语言温和引导用户先拍一张光线充足的清晰正脸照（并承诺测完肤况后自动为你生成）。"
+        "仅当用户明确表示不拍、坚持沿用旧图时，再调用 retrieve_evidence(route=historical_image)。"
+    )
 
 
 async def _selfie_age_note(
@@ -1294,7 +1735,7 @@ async def _selfie_age_note(
     if delta < timedelta(hours=max(0, stale_after_hours)):
         return (
             "【自拍时效】用户今日已上传清晰自拍照片。"
-            "若用户要求做肌肤日记或深度报告，直接调用 skin_diary_chat 或 deep_report_chat 即可，"
+            "若用户要求做肌肤日记或深度报告，直接调用 generate_skin_diary 或 deep_research 即可，"
             "不要再询问用户今天有没有拍自拍或要求重拍。"
         )
 

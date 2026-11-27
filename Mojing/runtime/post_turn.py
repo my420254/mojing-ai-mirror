@@ -92,7 +92,6 @@ async def enqueue_post_turn_tasks(
     }
     obligation_payload = {
         **common_payload,
-        # 确定性承诺派发规则仅消费上述有界结构化事实，绝不在主对话冷路径渲染进模型提示词。
         "execution_facts": {
             "media": list(media or [])[:8],
             "tool_results": _compact_tool_results(tool_results),

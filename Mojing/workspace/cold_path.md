@@ -10,13 +10,13 @@
 `obligations` 元素格式：
 {
   "action_type": "generate_skin_diary | generate_deep_report | confirm_skincare_cabinet_record",
-  "dependency_type": "image_analysis_succeeded | cabinet_product_research_succeeded",
+  "dependency_type": "image_analysis_succeeded | deep_report_succeeded | cabinet_product_research_succeeded",
   "evidence": { "user_request": "...", "agent_commitment": "..." },
   "payload": {
     "generation_input": {
       "source": "mixed",
       "evidence": "...",
-      "regeneration_reason": "user_requested_after_image_analysis"
+      "regeneration_reason": "user_requested_after_image_analysis | user_requested_after_deep_report"
     }
   }
 }
@@ -36,8 +36,9 @@
 
 ================ 三类可执行 obligation ================
 
-1. `generate_skin_diary`（依赖 `image_analysis_succeeded`）
-   - 仅当用户明确要求本次图片分析完成后“生成 / 同步 / 更新 / 刷新”今日肌肤日记或护肤计划，且助手明确承接并说明图片分析已提交时创建。
+1. `generate_skin_diary`（依赖 `image_analysis_succeeded` 或 `deep_report_succeeded`）
+   - 依赖 `image_analysis_succeeded`：当用户明确要求本次图片分析完成后“生成 / 同步 / 更新 / 刷新”今日肌肤日记或护肤计划，且助手明确承接并说明图片分析已提交时创建。
+   - 依赖 `deep_report_succeeded`：当深度分析报告已提交或正在生成中，用户明确要求“深度报告生成之后再给我生成肌肤日记”，且助手明确承诺等深度报告完成后会自动生成肌肤日记时创建（`regeneration_reason` 填 `"user_requested_after_deep_report"`）。
    - **首次肌肤日记不归 cold path**：若租户尚无 `image_analysis` 成功记录，或助手仅说明首次自拍后会由 `skin_profile_sync` 自动生成首次肌肤日记、用户并未主动要求生成日记，绝不创建。
    - 助手仍在请用户发自拍、选旧图/新图，或仅说“等分析完陪你接护理建议” → 不创建。
 

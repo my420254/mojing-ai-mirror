@@ -63,11 +63,8 @@ class ToolExecutionRuntime:
     负责承接来自 LLM 的单个 ToolCall，执行门禁校验、权限鉴权、模式派发、调用记录与结果归一化。
     """
 
-    # 遇到错误时追加到结果末尾的引导提示，促使 LLM 进行反思与重规划，避免无脑死循环
     _ERROR_HINT = "\n\n[Analyze the error above and try a different approach.]"
 
-    # 工具返回 JSON 中判定为“语义成功”的动作列表 (Action)
-    # 包括执行完成、提交后台、进入队列、去重命中、需用户审批等良性业务状态
     _SUCCESS_ACTIONS = {
         "executed",
         "submitted",
@@ -84,7 +81,6 @@ class ToolExecutionRuntime:
         "waiting_external",
     }
 
-    # 工具返回 JSON 中判定为“语义成功”的状态列表 (Status)
     _SUCCESS_STATUSES = {
         "executed",
         "submitted",
@@ -194,14 +190,12 @@ class ToolExecutionRuntime:
         Returns:
             归一化后的标准 ToolResult
         """
-        # 1. 工具存在性校验：若模型幻觉了不存在的工具名，直接返回错误并友好地告知可用工具列表
         if tool is None:
             available = ", ".join(available_tools)
             return self._error_result(
                 f"Unknown tool: '{call.name}'. Available: {available}"
             )
 
-        # 2. 调用前检查中断信号(若用户在执行前已打断，直接快速失败，避免浪费资源)
         if is_interrupted(interrupt_event):
             return interrupted_result(call.name, "not_started")
 
@@ -216,7 +210,6 @@ class ToolExecutionRuntime:
             }
         resolved_ctx = self._resolve_runtime_context(tool, runtime_context)
 
-        # 3. JSON Schema 格式合法性严格检查
         schema_errors = _json_schema_errors(tool.parameters, raw_params)
         if schema_errors:
             return self._error_result(
@@ -225,7 +218,6 @@ class ToolExecutionRuntime:
                 + " [参数不合法，必须修改参数后重试，禁止原样重复调用]"
             )
 
-        # 4. 参数类型纠偏与归一化(例如将字符串 "123" 强转为整型 123)
         params = raw_params
         try:
             params = tool.cast_params(params)
@@ -235,7 +227,6 @@ class ToolExecutionRuntime:
                 f"Failed to normalize parameters for '{call.name}': {self._stringify(exc)} [参数类型错误，必须修改参数格式后重试]"
             )
 
-        # 5. 构建工具调用上下文，并在审计存储中记录“调用已启动 (running)”
         ctx = self._build_invocation_context(
             call,
             tool,
@@ -245,7 +236,6 @@ class ToolExecutionRuntime:
         )
         invocation_id = await self._record_invocation_started(ctx)
 
-        # 6. 工具内部深度业务参数校验
         try:
             errors = tool.validate_params(params)
         except Exception as exc:
@@ -267,19 +257,16 @@ class ToolExecutionRuntime:
             await self._mark_invocation_completed(invocation_id, tool, result)
             return result
 
-        # 7. 执行生命周期门禁拦截检查 (Lifecycle Gate)
         gated = await self._invoke_before_tool(ctx)
         if gated is not None:
             await self._mark_invocation_completed(invocation_id, tool, gated)
             return gated
 
-        # 8. 真正执行前的最后一次中断检测
         if is_interrupted(interrupt_event):
             result = interrupted_result(call.name, "not_started")
             await self._mark_invocation_completed(invocation_id, tool, result)
             return result
 
-        # 10. 模式分流派发：Durable 持久化异步执行 vs Inline 内存同步执行
         try:
             if tool.execution_mode == "durable":
                 result = await self._invoke_durable(
@@ -296,7 +283,6 @@ class ToolExecutionRuntime:
                     runtime_context=resolved_ctx,
                 )
         except asyncio.CancelledError:
-            # 捕获协程级取消信号，准确审计记录为 cancelled 状态后重新向上抛出
             await self._mark_invocation_completed(
                 invocation_id,
                 tool,
@@ -304,7 +290,6 @@ class ToolExecutionRuntime:
             )
             raise
 
-        # 11. 标记审计记录为已完成 (completed/failed/succeeded)
         await self._mark_invocation_completed(invocation_id, tool, result)
         return result
 
@@ -426,7 +411,6 @@ class ToolExecutionRuntime:
         if query:
             ctx_dict["query"] = query
 
-        # 缓存判定：只读工具且未被显式禁止缓存
         is_cacheable = is_read_only and getattr(tool, "cacheable", True)
         if tool.name in ("retrieve_evidence", "runtime_status", "cron_list"):
             is_cacheable = False
@@ -447,7 +431,6 @@ class ToolExecutionRuntime:
                     metadata={"cache_hit": True},
                 )
 
-        # 写工具并发与幂等保护
         idemp_key = ""
         if not is_read_only and self._tool_cache is not None:
             sig = hashlib.sha256(
@@ -499,7 +482,6 @@ class ToolExecutionRuntime:
                 },
             )
         except Exception as exc:
-            # 判断是否为瞬时网络/超时异常
             is_transient = isinstance(
                 exc,
                 (asyncio.TimeoutError, TimeoutError, ConnectionError, OSError),
@@ -508,7 +490,6 @@ class ToolExecutionRuntime:
                 for k in ("timeout", "connection", "connect", "reset by peer")
             )
 
-            # 瞬时网络错误且为只读工具时：使用 tenacity 退避重试一次
             if is_transient and is_read_only and not is_interrupted(interrupt_event):
                 from tenacity import AsyncRetrying, stop_after_attempt, wait_fixed
 
@@ -651,7 +632,6 @@ class ToolExecutionRuntime:
             if key in resolved_ctx:
                 exec_params[key] = resolved_ctx[key]
 
-        # 1. 准备任务信封
         try:
             prepared = await tool.prepare_task(**exec_params)
         except Exception as exc:
@@ -667,26 +647,22 @@ class ToolExecutionRuntime:
                 f"Tool '{tool.name}' returned invalid durable task"
             )
 
-        # 2. 注入全局链路追踪 trace_id
         tool_trace_id = _clean_optional_str(resolved_ctx.get("trace_id"))
         if tool_trace_id:
             prepared.trace_id = tool_trace_id
             if isinstance(prepared.payload, dict):
                 prepared.payload["trace_id"] = tool_trace_id
 
-        # 3. 校验多租户与会话隔离完整性
         context_error = self._validate_durable_task_context(tool, prepared)
         if context_error:
             return self._error_result(context_error)
 
-        # 4. 提交前若已被打断，则放弃投递
         if is_interrupted(interrupt_event):
             logger.info(
                 "durable tool skipped before submit after interrupt: tool={}", tool.name
             )
             return interrupted_result(tool.name, "not_submitted")
 
-        # 5. 投递至后台任务队列
         started = time.perf_counter()
         try:
             queue_id = await self._submit_runtime_task(prepared, tool_name=tool.name)
@@ -697,7 +673,6 @@ class ToolExecutionRuntime:
             )
         _log_durable_tool(tool.name, _elapsed_ms(started))
 
-        # 6. 触发投递成功回调
         try:
             await tool.on_task_submitted(prepared, queue_id)
         except Exception as exc:
@@ -705,7 +680,6 @@ class ToolExecutionRuntime:
                 "tool on_task_submitted failed: tool={} err={}", tool.name, exc
             )
 
-        # 7. 返回携带排队凭证的统一结果
         return self.normalize_result(tool.durable_result(prepared, queue_id))
 
     @staticmethod
@@ -808,7 +782,6 @@ class ToolExecutionRuntime:
         自动辨识内部 JSON 中的 'ok'、'action'、'status'、'error' 字段，并在失败时自动追加 '_ERROR_HINT'。
         """
         payload = self._parse_payload(result.content)
-        # 非 JSON 普通文本输出
         if payload is None:
             if result.ok:
                 return result
@@ -820,7 +793,6 @@ class ToolExecutionRuntime:
                 media=list(result.media),
             )
 
-        # 结构化 JSON 载荷成功判定
         ok = self._payload_indicates_success(payload)
         if ok:
             return ToolResult(
@@ -831,7 +803,6 @@ class ToolExecutionRuntime:
                 media=list(result.media),
             )
 
-        # 结构化 JSON 载荷失败判定
         error = payload.get("error")
         if error is not None:
             err_text = result.content or f"Error: {error}"

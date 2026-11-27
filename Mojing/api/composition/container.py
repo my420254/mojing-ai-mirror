@@ -110,6 +110,24 @@ class AppContainer:
             await self.mcp_hub.close()
         if self.device_mcp_hub is not None and hasattr(self.device_mcp_hub, "close"):
             await self.device_mcp_hub.close()
+        seen_llm_ids: set[int] = set()
+        extra_pool = getattr(self, "_langgraph_mini_chat_models", None)
+        extra_models = list(extra_pool.values()) if isinstance(extra_pool, dict) else []
+        for model_inst in (
+            self.llm,
+            self.lite_llm,
+            self.mini_llm,
+            getattr(self, "hook_llm", None),
+            getattr(self, "_langgraph_mini_chat_model", None),
+            *extra_models,
+        ):
+            if (
+                model_inst is not None
+                and id(model_inst) not in seen_llm_ids
+                and hasattr(model_inst, "aclose")
+            ):
+                seen_llm_ids.add(id(model_inst))
+                await model_inst.aclose()
 
 
 async def build_container() -> AppContainer:

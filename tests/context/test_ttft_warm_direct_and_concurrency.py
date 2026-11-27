@@ -58,7 +58,7 @@ class TTFTWarmDirectAndConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         txt = secs[0].content
         self.assertIn("理肤泉 B5多效修护霜", txt)
         self.assertIn("舒缓修护", txt)
-        self.assertIn("无需再调用 list_skincare_cabinet_products", txt)
+        self.assertIn("无需再调用 list_skincare_cabinet", txt)
 
     async def test_authorized_location_provider_renders_location_for_query_weather_tool(self) -> None:
         from Mojing.context.types import ContextBuildContext

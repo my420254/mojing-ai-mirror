@@ -296,7 +296,6 @@ def merge_anchored_sections(
                 item = f"[c{cycle}] {item}"
             combined.append(item)
         if len(combined) > max_items_per_section:
-            # 同时保留头部最早的安全红线与尾部最新偏好，避免滑动窗口静默挤掉初始过敏史/禁忌约束
             head_keep = max(2, max_items_per_section // 2)
             tail_keep = max_items_per_section - head_keep
             combined = combined[:head_keep] + combined[-tail_keep:]
@@ -327,6 +326,7 @@ class ContextCompressor:
         target_tokens: int | None = None,
         min_keep_tokens: int = 0,
         keep_recent_messages: int = 0,
+        max_messages: int | None = None,
         summary_timeout_s: float = 8.0,
         include_summary_message: bool = False,
     ) -> None:
@@ -335,6 +335,7 @@ class ContextCompressor:
         self.target_tokens = target_tokens if target_tokens is not None else max_tokens
         self.min_keep_tokens = min_keep_tokens
         self.keep_recent_messages = keep_recent_messages
+        self.max_messages = int(max_messages) if max_messages is not None and int(max_messages) > 0 else None
         self._summary_timeout_s = max(0.5, float(summary_timeout_s or 8.0))
         self.include_summary_message = include_summary_message
         self._anchor_states: dict[tuple[str, str], tuple[int, str]] = {}
@@ -417,7 +418,6 @@ class ContextCompressor:
             llm_sections = parse_anchored_summary(resp_text)
             if not any(llm_sections.values()):
                 raise ValueError("empty_or_unstructured_summary")
-            # 三路合并：已有锚点 -> 本轮大模型增量摘要 -> 确定性安全约束与实体 ID 并集
             safety_sections: dict[str, list[str]] = {
                 "用户约束与红线": extractive_sections["用户约束与红线"],
                 "关键事实与档案凭证": extractive_sections["关键事实与档案凭证"],
@@ -446,7 +446,6 @@ class ContextCompressor:
     ) -> tuple[list[Any], list[Any]]:
         """确保保留窗口头部绝不残留孤立的 ToolResultMessage(缺失对应发起方 AssistantMessage)。"""
         while kept and isinstance(kept[0], ToolResultMessage):
-            # 若丢弃切片末尾恰好是其所属的 AssistantMessage，则连同它一起拉回保留窗口
             if (
                 dropped
                 and isinstance(dropped[-1], AssistantMessage)
@@ -460,7 +459,6 @@ class ContextCompressor:
             and isinstance(dropped[-1], AssistantMessage)
             and getattr(dropped[-1], "tool_calls", None)
         ):
-            # 同时确保尾部带有未决 tool_calls 的 AssistantMessage 不会与对应 ToolResultMessage 被切割分离
             while kept and isinstance(kept[0], ToolResultMessage):
                 kept.insert(0, dropped.pop())
         return dropped, kept
@@ -479,8 +477,12 @@ class ContextCompressor:
 
         stripped_messages, images_stripped = strip_historical_images(messages)
         tokens_before = self.estimate_messages_tokens(messages)
+        over_msg_cap = bool(
+            self.max_messages is not None
+            and len(stripped_messages) > self.max_messages
+        )
         if (
-            self.estimate_messages_tokens(stripped_messages) <= self.max_tokens
+            (not over_msg_cap and self.estimate_messages_tokens(stripped_messages) <= self.max_tokens)
             or len(stripped_messages) <= 1
         ):
             tokens_after = self.estimate_messages_tokens(stripped_messages)
@@ -497,13 +499,16 @@ class ContextCompressor:
             )
         messages = stripped_messages
 
-        # 寻找最早的分割下标 split_idx，使保留窗口 Token 数 <= target_tokens(同时不低于 min_keep_tokens，且保留最近 N 条)
-        split_idx = 0
         n = len(messages)
         max_split_idx = (
             max(0, n - int(self.keep_recent_messages))
             if int(self.keep_recent_messages or 0) > 0
             else n - 1
+        )
+        split_idx = (
+            min(max_split_idx, max(0, n - self.max_messages))
+            if over_msg_cap and self.max_messages is not None
+            else 0
         )
         while split_idx < max_split_idx:
             kept_tokens = self.estimate_messages_tokens(messages[split_idx:])
@@ -514,11 +519,19 @@ class ContextCompressor:
                 break
             split_idx += 1
 
-        # 对齐到完整的人类用户输入轮次边界，绝不在单轮中间或工具调用对内部强行切分
+        def _is_user_msg(m: Any) -> bool:
+            r = getattr(m, "type", None) or getattr(m, "role", "")
+            return r in ("human", "user")
+
+        if over_msg_cap and self.max_messages is not None and not _is_user_msg(messages[split_idx]):
+            fwd = split_idx + 1
+            while fwd <= max_split_idx and not _is_user_msg(messages[fwd]):
+                fwd += 1
+            if fwd <= max_split_idx and _is_user_msg(messages[fwd]):
+                split_idx = fwd
+
         while split_idx > 0:
-            cur = messages[split_idx]
-            role = getattr(cur, "type", None) or getattr(cur, "role", "")
-            if role in ("human", "user"):
+            if _is_user_msg(messages[split_idx]):
                 break
             split_idx -= 1
         if split_idx <= 0:

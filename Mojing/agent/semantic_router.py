@@ -27,26 +27,21 @@ from loguru import logger
 from Mojing.infra.llm_obs import observe_embed_fallback
 
 
-# 三档意图名称常量(与 router.py 中的 RouteLane.value 严格一致)
-LANE_CHAT = "chat"         # Mini 档：纯寒暄、礼貌短应答（0 工具）
-LANE_STANDARD = "standard" # Lite 档：日常 80%+ 问答、单跳/常规工具调用（完整工具池 + Prefix Cache）
-LANE_HARD = "hard"         # Pro 档：多跳重推理、报告/日记生成、复杂多意图（Pro + Prefix Cache）
+LANE_CHAT = "chat"
+LANE_STANDARD = "standard"
+LANE_HARD = "hard"
 VALID_LANES: tuple[str, ...] = (LANE_CHAT, LANE_STANDARD, LANE_HARD)
 
-# 默认模型与 CPU 并发线程配置
 DEFAULT_SEMANTIC_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 DEFAULT_ONNX_THREADS = 4
 
-# 线性分类头超参(基于 384 维 L2 单位向量做 L2 正则化多分类；C=24.0 适配单位球面句向量几何特征)
 LINEAR_HEAD_C = 24.0
 LINEAR_HEAD_MAX_ITER = 500
 LINEAR_HEAD_SEED = 42
 
-# 双阈值灰区 Fail-Open 默认门控阈值
 DEFAULT_PROB_THRESHOLD = 0.65
 DEFAULT_MARGIN_THRESHOLD = 0.18
 
-# 单轮编码输入文本最大截断长度(防止恶意万字长文本阻塞 ONNX 分词与推理)
 MAX_ROUTER_TEXT_CHARS = 512
 
 
@@ -55,7 +50,7 @@ class SemanticRouteResult:
     """Layer 1 语义路由单次判定结果与可观测遥测载荷。"""
 
     lane: str
-    source: str  # l1_semantic | l1_gray_standard | l1_gray_fail_open | l1_error_fail_open
+    source: str
     top1_lane: str
     top1_prob: float
     top2_lane: str
@@ -72,10 +67,8 @@ def normalize_router_text(text: str) -> str:
     return re.sub(r"[\s，。！？~、,.!?:;；：'\"“”‘’（）()\[\]【】]+", "", lowered)
 
 
-# 高纯度三档意图锚点库(Mini / Lite / Pro)
 ANCHOR_BANK: dict[str, tuple[str, ...]] = {
     LANE_CHAT: (
-        # 中英文日常问候与应答（不含业务请求）
         "在不在呀",
         "你在吗",
         "你在吗呀",
@@ -88,7 +81,6 @@ ANCHOR_BANK: dict[str, tuple[str, ...]] = {
         "hello nice to meet you",
         "good morning",
         "hi there",
-        # 致谢与告别
         "感谢你的帮助哦",
         "非常感谢你的贴心帮忙",
         "太感谢了辛苦你",
@@ -101,7 +93,6 @@ ANCHOR_BANK: dict[str, tuple[str, ...]] = {
         "bye bye",
         "先退下吧休息去",
         "退下休息吧",
-        # 纯情绪表达与闲聊
         "今天心情超开心",
         "最近好累想躺平",
         "你说话真温柔好喜欢你",
@@ -111,7 +102,6 @@ ANCHOR_BANK: dict[str, tuple[str, ...]] = {
         "没啥事就喊你一声",
     ),
     LANE_STANDARD: (
-        # 1. 护肤柜查询、盘点与增删改（单跳/常规工具）
         "我都有什么护肤品",
         "我的化妆柜里有什么东西",
         "手边能擦脸的有哪些",
@@ -120,7 +110,6 @@ ANCHOR_BANK: dict[str, tuple[str, ...]] = {
         "帮我把柜子里的旧防晒删掉",
         "我前天买的面霜是不是存进去了",
         "帮我查下某款产品的温和度或成分",
-        # 2. 日常天气、追问与结合天气/手边产品推荐
         "今天天气怎么样",
         "北京天气如何",
         "明天冷不冷下不下雨",
@@ -135,14 +124,12 @@ ANCHOR_BANK: dict[str, tuple[str, ...]] = {
         "今天用什么合适",
         "明天出门早上怎么搭护肤流程",
         "外面紫外线强吗要不要补防晒",
-        # 3. 通用护肤与参数科普
         "烟酰胺和维生素C能一起用吗",
         "早C晚A怎么建立耐受不容易泛红",
         "孕妇防晒应该注意避开哪些成分",
         "刷完泥膜后浮出来的白头怎么处理",
         "补光灯最高亮度和色温参数是多少",
         "熬夜脸暗黄平时怎么护理提亮",
-        # 4. 硬件指令（开灯/关灯/亮度/色温/音量/电量查询/拍照）
         "开下灯",
         "把灯开一下",
         "关掉灯",
@@ -155,7 +142,6 @@ ANCHOR_BANK: dict[str, tuple[str, ...]] = {
         "喇叭先静音不要出声",
         "魔镜现在还有多少电联网正常吗",
         "帮我拍张照片",
-        # 5. 定时提醒、任务进度查询与显式记忆读写
         "今晚十点提醒我敷补水面膜",
         "帮我定个明早七点半的防晒闹钟",
         "取消刚才设置的敷面膜提醒",
@@ -178,12 +164,10 @@ ANCHOR_BANK: dict[str, tuple[str, ...]] = {
         "以前用什么面霜过敏过你记得吗",
     ),
     LANE_HARD: (
-        # 1. 跨周期对比与多源复合分析（图片证据+历史趋势+天气+库存+红线）
         "对比我近两个月拍的所有皮肤照片评估水油和痘印变化曲线",
         "结合我过去一个月的肤况记录、气候变化与红线偏好重新规划全套方案",
         "把我的历史过敏体检档案、当前库存所有美白和抗老精华做全面成分冲突排查并重排周期表",
         "我最近经常熬夜长闭口又两颊脱皮刺痛泛红，请综合过往肌肤日记与现有护肤品深度诊断并给出一周修复周期计划",
-        # 3. 显式多域并发复合请求
         "把灯调成暖光再帮我查柜子里的精华成分冲突然后顺便定个明早提醒",
         "帮我拍张照评估现在的痘痘再结合上个月对比图生成深度护肤分析报告",
         "分析刚才回传的照片结果并结合我之前的长期禁忌做一次完整的护肤方案大改版",
@@ -292,7 +276,6 @@ class LocalSemanticRouter:
             )
             clf.fit(anchor_mat, labels)
 
-            # 提取分类头参数缓存为纯 NumPy 数组，推理阶段完全脱离 sklearn 开销
             self._embedder = embedder
             self._classes = tuple(str(c) for c in clf.classes_)
             self._weights = np.asarray(clf.coef_, dtype=np.float32)
@@ -416,7 +399,6 @@ class LocalSemanticRouter:
             margin = top1_prob - top2_prob
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
-            # 必须同时越过绝对置信度与分差双阈值；灰区统一回落至 STANDARD
             if top1_prob >= p_abs and margin >= p_margin:
                 return SemanticRouteResult(
                     lane=top1_lane,
@@ -671,7 +653,6 @@ async def aencode_semantic_text(
         finally:
             sem.release()
 
-    # 若单测 patch 了 encode_semantic_text，或缓存未命中时走有界信号量 + 专用线程池
     sync_fn = encode_semantic_text
     if sync_fn is _CANONICAL_SYNC_ENCODE:
         cached = get_semantic_router().get_cached_embedding(truncated)

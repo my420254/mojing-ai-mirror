@@ -23,7 +23,6 @@ from collections.abc import Awaitable, Callable
 from Mojing.runtime.session_ingress_protocol import SessionIngressItem
 from Mojing.runtime.session_ingress_state import SessionIngressStore
 
-# 准入拦截钩子函数签名：入参为新入队的 SessionIngressItem，返回可读的丢弃原因(若放行则返回 None)
 SessionIngressAdmissionHook = Callable[[SessionIngressItem], Awaitable[str | None]]
 
 
@@ -68,22 +67,17 @@ class SessionIngressQueue:
         Returns:
             SessionIngressItem: 写入存储后的最新项(若被钩子拒绝，状态为 dropped；正常通过则为 queued)。
         """
-        # 1. 物理写入底层存储，初始状态为 queued
         stored = await self._store.enqueue(item)
 
-        # 2. 依次执行准入评估钩子
         for hook in self._admission_hooks:
             drop_summary = await hook(stored)
-            # 若钩子判定放行，继续检查下一个钩子
             if drop_summary is None:
                 continue
-            # 若某个钩子判定需要丢弃，立刻持久化翻转状态为 dropped 并返回终态
             dropped = await self._store.mark_dropped(
                 stored.ingress_id, summary=drop_summary
             )
             return dropped or stored
 
-        # 3. 顺利通过所有准入检查，正常排队
         return stored
 
     async def get_next_queued(self, session_key: str) -> SessionIngressItem | None:

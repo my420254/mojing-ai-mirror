@@ -10,10 +10,15 @@ from Mojing.delivery.models import ProjectionRequest, ProjectionResult
 
 
 def build_backend_message_payload(request: ProjectionRequest) -> dict[str, Any]:
+    content = (
+        str(request.content or "").strip()
+        if request.card is not None
+        else _required(request.content, "content")
+    )
     payload: dict[str, Any] = {
         "user_id": _required(request.user_id, "user_id"),
         "session_id": _required(request.session_id, "session_id"),
-        "content": _required(request.content, "content"),
+        "content": content,
         "idempotency_key": _required(request.idempotency_key, "idempotency_key"),
         "source_type": _required(request.source_type, "source_type"),
     }

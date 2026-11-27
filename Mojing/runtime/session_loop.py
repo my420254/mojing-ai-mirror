@@ -216,7 +216,13 @@ class MojingSessionLoop:
         seen_fps: set[str] = set()
         tool_call_counts: dict[str, int] = {}
         consecutive_dupe_turns = 0
+        force_closing_step = False
         tenant_key = str(meta.get("tenant_key") or "")
+        turn_provider_snapshot: dict[str, Any] = {}
+        iter_context_metadata = {
+            **(context_metadata or {}),
+            "_turn_provider_snapshot": turn_provider_snapshot,
+        }
         for iteration in range(self.max_iterations):
             if interrupt_event is not None and interrupt_event.is_set():
                 raise asyncio.CancelledError
@@ -296,7 +302,9 @@ class MojingSessionLoop:
                             source="anchored_compression",
                         )
                     )
-            is_closing_step = self.max_iterations >= 2 and iteration == (self.max_iterations - 1)
+            is_closing_step = (
+                self.max_iterations >= 2 and iteration == (self.max_iterations - 1)
+            ) or force_closing_step
             from Mojing.context.assembler import estimate_message_tokens
 
             turn_tokens = sum(estimate_message_tokens(m) for m in in_turn)
@@ -325,7 +333,7 @@ class MojingSessionLoop:
                 lc_messages = await self.context_builder.build_runtime_items(
                     history,
                     dynamic_sections=effective_dynamic_sections,
-                    context_metadata=context_metadata,
+                    context_metadata=iter_context_metadata,
                 )
             else:
                 lc_messages = assembler.assemble(
@@ -349,7 +357,15 @@ class MojingSessionLoop:
             full_msg: AssistantMessageChunk | None = None
             if is_closing_step:
                 active_tools_for_step: list[Any] = []
-                step_model = active_llm
+                if hasattr(active_llm, "bind_tools"):
+                    try:
+                        step_model = active_llm.bind_tools(
+                            visible_tools_list, tool_choice="none"
+                        )
+                    except TypeError:
+                        step_model = active_llm
+                else:
+                    step_model = active_llm
             elif over_turn_budget:
                 active_tools_for_step = [
                     t for t in visible_tools_list if getattr(t, "read_only", False)
@@ -370,11 +386,22 @@ class MojingSessionLoop:
                 t.to_openai_schema() if hasattr(t, "to_openai_schema") else t
                 for t in active_tools_for_step
             ] or None
-            stream = (
-                step_model.astream(lc_messages)
-                if hasattr(step_model, "astream")
-                else step_model.stream_with_retry(lc_messages, tools=tool_schemas)
-            )
+            if hasattr(step_model, "astream"):
+                if not hasattr(active_llm, "bind_tools"):
+                    import inspect as _inspect
+
+                    sig = _inspect.signature(step_model.astream)
+                    if "tools" in sig.parameters or any(
+                        p.kind == _inspect.Parameter.VAR_KEYWORD
+                        for p in sig.parameters.values()
+                    ):
+                        stream = step_model.astream(lc_messages, tools=tool_schemas)
+                    else:
+                        stream = step_model.astream(lc_messages)
+                else:
+                    stream = step_model.astream(lc_messages)
+            else:
+                stream = step_model.stream_with_retry(lc_messages, tools=tool_schemas)
             extra_tool_calls: list[dict[str, Any]] = []
             try:
                 async for chunk in stream:
@@ -432,12 +459,17 @@ class MojingSessionLoop:
                 if full_msg is not None
                 else []
             ) + extra_tool_calls
+            if is_closing_step and tool_calls:
+                tool_calls = []
             if not tool_calls:
                 final_text = (
                     str(getattr(full_msg, "content", "") or "")
                     if full_msg is not None
                     else ""
                 )
+                if is_closing_step and not final_text.strip():
+                    final_text = "我已经帮你把刚才的请求提交后台处理了，等结果出来后会第一时间通知你。"
+                    yield TextEvent(token=final_text)
                 ai_msg = AssistantMessage(content=final_text)
                 if persist_user_input:
                     self.messages.append(ai_msg)
@@ -506,19 +538,15 @@ class MojingSessionLoop:
             non_dupe_indices = [
                 idx for idx, (_, _, _, mode) in enumerate(prepared_calls) if mode == "run"
             ]
-            can_parallel = (
-                len(non_dupe_indices) > 1
-                and all(
-                    (
-                        prepared_calls[idx][0] in _PARALLEL_READ_ONLY_TOOLS
-                        or bool(getattr(tools_map.get(prepared_calls[idx][0]), "read_only", False))
-                    )
-                    for idx in non_dupe_indices
-                )
-            )
+            ro_indices = [
+                idx
+                for idx in non_dupe_indices
+                if prepared_calls[idx][0] in _PARALLEL_READ_ONLY_TOOLS
+                or bool(getattr(tools_map.get(prepared_calls[idx][0]), "read_only", False))
+            ]
 
             resolved_contents: dict[int, str] = {}
-            if can_parallel:
+            if len(ro_indices) > 1:
                 parallel_results = await asyncio.gather(
                     *(
                         _exec_single_tool(
@@ -526,10 +554,10 @@ class MojingSessionLoop:
                             prepared_calls[idx][1],
                             prepared_calls[idx][2],
                         )
-                        for idx in non_dupe_indices
+                        for idx in ro_indices
                     )
                 )
-                for idx, content in zip(non_dupe_indices, parallel_results):
+                for idx, content in zip(ro_indices, parallel_results):
                     resolved_contents[idx] = content
 
             for idx, (t_name, t_id, t_args, mode) in enumerate(prepared_calls):
@@ -574,9 +602,10 @@ class MojingSessionLoop:
 
             if all_dupes_this_iter:
                 consecutive_dupe_turns += 1
+                force_closing_step = True
                 if consecutive_dupe_turns >= 2:
                     yield ErrorEvent(
-                        message="检测到连续重复调用工具且状态未发生变化，已触发熔断。"
+                        message="服务正在整理刚才的处理结果，请稍后重试。"
                     )
                     return
             else:

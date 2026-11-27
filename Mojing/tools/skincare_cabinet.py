@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from typing import Annotated, Any, Literal
 
 from loguru import logger
@@ -289,14 +291,20 @@ class ResearchSkincareProductTool(Tool):
                 kind="cabinet_research", tenant_key=user_id
             )
             if not q.allowed:
+                is_quota_full = str(q.reason or "").endswith("_daily_quota_exceeded")
                 return json_tool_result(
                     {
                         "ok": False,
                         "action": "rejected",
-                        "status": "quota_exceeded",
+                        "status": "quota_exceeded" if is_quota_full else "service_unavailable",
+                        "reason": q.reason,
                         "daily_used": q.used,
                         "daily_limit": q.limit,
-                        "message_focus": f"今天护肤品调研次数已达上限（{q.limit} 次/日），请明天再试或直接手动录入护肤柜。",
+                        "message_focus": (
+                            f"今天护肤品调研次数已达上限（{q.limit} 次/日），请明天再试或直接手动录入护肤柜。"
+                            if is_quota_full
+                            else f"产品调研配额服务当前不可用（{q.reason}），请如实告知用户稍后重试，不要谎称今日次数已用完。"
+                        ),
                     }
                 )
         if not eff_session or eff_session == "cli:direct":
@@ -555,11 +563,62 @@ class ConfirmSkincareCabinetRecordTool(Tool):
         )
 
 
+_CABINET_NAME_NORM_RE = re.compile(r"[\s()（）【】\[\]·・\-_/]+")
+
+
+def _norm_cabinet_text(value: str) -> str:
+    return _CABINET_NAME_NORM_RE.sub("", str(value or "").strip().lower())
+
+
+async def _resolve_in_cabinet_product_by_name(
+    cabinet_repo: Any,
+    *,
+    user_id: str,
+    brand: str = "",
+    product_name: str = "",
+) -> dict[str, Any] | None:
+    """当模型根据实时快照仅传了品牌/产品名而省略 product_id 时，在已入柜产品中做无歧义匹配。"""
+    if not hasattr(cabinet_repo, "list_by_cabinet_scope"):
+        return None
+    clean_brand = str(brand or "").strip()
+    clean_name = str(product_name or "").strip()
+    if clean_brand and clean_name and clean_brand.lower() not in clean_name.lower():
+        raw_query = f"{clean_brand} {clean_name}"
+    else:
+        raw_query = clean_name or clean_brand
+    q_norm = _norm_cabinet_text(raw_query)
+    if len(q_norm) < 2:
+        return None
+    items = await cabinet_repo.list_by_cabinet_scope(
+        user_id=user_id, scope="in_cabinet", limit=20
+    )
+    if not items:
+        return None
+    exact: list[dict[str, Any]] = []
+    partial: list[dict[str, Any]] = []
+    for item in items:
+        b_norm = _norm_cabinet_text(str(item.get("brand") or ""))
+        n_norm = _norm_cabinet_text(str(item.get("product_name") or ""))
+        full_norm = f"{b_norm}{n_norm}" if b_norm and b_norm not in n_norm else (n_norm or b_norm)
+        if not full_norm:
+            continue
+        if q_norm in {full_norm, n_norm}:
+            exact.append(item)
+        elif q_norm in full_norm or (len(full_norm) >= 2 and full_norm in q_norm):
+            partial.append(item)
+    if len(exact) == 1:
+        return exact[0]
+    if not exact and len(partial) == 1:
+        return partial[0]
+    return None
+
+
 class DeleteSkincareCabinetProductTool(Tool):
     """移出护肤柜产品(Human-in-the-loop：先请求用户确认，再执行删除)。"""
 
     name = "delete_skincare_cabinet_product"
     invalidates_tools = [
+        "list_skincare_cabinet",
         "list_skincare_cabinet_products",
         "lookup_skincare_cabinet_product_status",
     ]
@@ -589,6 +648,7 @@ class DeleteSkincareCabinetProductTool(Tool):
         self,
         *,
         product_id: int | str,
+        brand: str = "",
         product_name: str = "",
         reason: str = "用完了",
         user_confirmed: bool = False,
@@ -604,7 +664,22 @@ class DeleteSkincareCabinetProductTool(Tool):
 
         pid = _product_id_value(product_id)
         try:
-            existing = await self._cabinet_repo.get(product_id=pid, user_id=user_id)
+            existing = (
+                await self._cabinet_repo.get(product_id=pid, user_id=user_id)
+                if pid not in {0, "", "0"}
+                else None
+            )
+            if existing is None and (brand or product_name):
+                existing = await _resolve_in_cabinet_product_by_name(
+                    self._cabinet_repo,
+                    user_id=user_id,
+                    brand=brand,
+                    product_name=product_name,
+                )
+                if existing is not None:
+                    pid = _product_id_value(
+                        existing.get("id") or existing.get("product_id")
+                    )
         except CabinetQueryError:
             return json_tool_result(
                 {
@@ -787,6 +862,7 @@ class ReplaceSkincareCabinetProductTool(Tool):
         self,
         *,
         old_product_id: int | str,
+        old_brand: str = "",
         old_product_name: str = "",
         new_brand: str = "",
         new_product_name: str,
@@ -811,20 +887,24 @@ class ReplaceSkincareCabinetProductTool(Tool):
         clean_category = str(category or "护肤品").strip() or "护肤品"
         clean_reason = str(reason or "更换新护肤品").strip() or "更换新护肤品"
 
-        if not old_pid or not clean_new_name:
-            return json_tool_result(
-                {
-                    "ok": False,
-                    "action": "invalid_input",
-                    "status": "invalid_input",
-                    "message_focus": "缺少旧产品 ID 或新产品名称，请先核对护肤柜列表后再确认替换。",
-                }
-            )
-
+        existing: dict[str, Any] | None = None
         try:
-            existing = await self._cabinet_repo.get(
-                user_id=user_id, product_id=_product_id_value(old_pid)
-            )
+            if old_pid and old_pid != "0":
+                existing = await self._cabinet_repo.get(
+                    user_id=user_id, product_id=_product_id_value(old_pid)
+                )
+            if existing is None and (old_brand or old_product_name):
+                existing = await _resolve_in_cabinet_product_by_name(
+                    self._cabinet_repo,
+                    user_id=user_id,
+                    brand=old_brand,
+                    product_name=old_product_name,
+                )
+                if existing is not None:
+                    old_pid = str(
+                        _product_id_value(existing.get("id") or existing.get("product_id"))
+                        or ""
+                    ).strip()
         except CabinetQueryError:
             return json_tool_result(
                 {
@@ -832,6 +912,16 @@ class ReplaceSkincareCabinetProductTool(Tool):
                     "action": "failed",
                     "status": "query_failed",
                     "message_focus": "读取护肤柜旧产品信息失败，请稍后重试。",
+                }
+            )
+
+        if not old_pid or not clean_new_name:
+            return json_tool_result(
+                {
+                    "ok": False,
+                    "action": "invalid_input",
+                    "status": "invalid_input",
+                    "message_focus": "缺少旧产品 ID 或新产品名称，请先核对护肤柜列表后再确认替换。",
                 }
             )
         if not existing:
@@ -1605,7 +1695,8 @@ class MutateSkincareCabinetTool(Tool):
         if act == "replace":
             return await self._replace_tool.execute(
                 old_product_id=product_id,
-                old_product_name=old_product_name,
+                old_brand=brand,
+                old_product_name=old_product_name or product_name,
                 new_brand=new_brand,
                 new_product_name=new_product_name,
                 spec=spec,

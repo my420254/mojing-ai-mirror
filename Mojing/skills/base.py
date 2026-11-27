@@ -21,9 +21,6 @@ from typing import Any, Literal
 import yaml
 
 
-# 技能的两种物化注入模式(Materialization):
-# - "observation": 单次观测模式(作为 ToolResult 结果供大模型当轮查看，不常驻 System Prompt)
-# - "scene": 场景常驻模式(注入到 System Prompt 动态尾部，多轮交互中持续生效)
 SkillMaterialization = Literal["observation", "scene"]
 
 
@@ -38,32 +35,16 @@ class SkillDescriptor:
        让大模型以极低的 Token 成本(几十 Token)纵览所有可用能力。
     """
 
-    # 技能唯一英文标识名(如 "objection_handling"、"skin_diary_guidance")
     name: str
 
-    # 技能的一句话概要功能介绍(如 "处理用户对护肤品价格或繁琐步骤的疑虑")
     description: str
 
-    # 极其明确的触发时机(如 "当用户表达嫌贵、担心刺激或怀疑效果时使用")，大模型靠此字段判断何时调起
     when_to_use: str
 
-    # 该技能在磁盘上的物理文件绝对路径(Path 对象，方便调试和日志追踪)
     path: Path
 
-    # 技能物化模式，默认为单次查阅的 "observation"，复杂多轮流程可声明为 "scene"
     materialization: SkillMaterialization = "observation"
 
-    # 自定义扩展元数据字典
-    # ========================================================================
-    # 【为什么这里必须有一个 metadata 字段？】
-    # 1. 【扩展性与透传槽(Extension Catch-All)】:
-    #    业务方在编写 SKILL.md 的 YAML 头部时，常常会写很多业务自定义字段，
-    #    比如:category="sales"、version="1.2.0"、tags=["high_priority"]、required_tools=["coupon_search"]。
-    #    如果没有这个 metadata 字段，这些业务属性在解析时就会被白白丢弃！有了它，所有未显式声明的字段都能完整保留。
-    # 2. 【Python 高频考点:为什么用 field(default_factory=dict)？】:
-    #    在 Python 中，如果直接写 'metadata: dict = {}'，会导致所有 Skill 实例共享内存中同一个可变字典(Mutable Default 陷阱)！
-    #    一旦一个技能改了 metadata，所有技能全被污染。使用 'default_factory=dict'，每个实例都会独立创建一个全新的空字典。
-    # ========================================================================
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -114,27 +95,21 @@ def parse_skill_markdown(path: str | Path) -> SkillDocument:
     '''
     """
     target = Path(path)
-    # 读取原始文本并去除首尾多余空白
     raw = target.read_text(encoding="utf-8").strip()
 
-    # 第一步:把 YAML Frontmatter 头部与 Markdown 正文切分开
     frontmatter, body = _split_frontmatter(raw)
 
-    # 第二步:将 YAML 键名进行清洗和标准化
     data = _normalize_frontmatter(frontmatter)
 
-    # 第三步:提取名称(优先级:data["name"] -> data["skill"] -> 上级目录文件夹名称)
     name = str(
         data.get("name")
         or data.get("skill")
         or target.parent.name
     ).strip()
 
-    # 第四步:提取描述与触发时机
     description = str(data.get("description") or "").strip()
     when_to_use = str(data.get("when_to_use") or data.get("when") or "").strip()
 
-    # 第五步:处理嵌套的 metadata 并标准化物化模式(支持 materialization / kind / mode 等别名)
     nested_metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     materialization = _normalize_materialization(
         data.get("materialization")
@@ -143,17 +118,15 @@ def parse_skill_markdown(path: str | Path) -> SkillDocument:
         or nested_metadata.get("simpleclaw_materialization")
     )
 
-    # 第六步:打包为元数据描述符
     descriptor = SkillDescriptor(
         name=name,
         description=description,
         when_to_use=when_to_use,
         path=target,
         materialization=materialization,
-        metadata=data,  # 完整保留原始 YAML 中的所有配置(如 category、author 等)
+        metadata=data,
     )
 
-    # 返回完整的解析结果
     return SkillDocument(descriptor=descriptor, body=body.strip())
 
 
@@ -170,20 +143,17 @@ def _split_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
     if not raw.startswith("---\n"):
         return {}, raw
 
-    # 寻找闭合的横线边界
     end = raw.find("\n---\n", 4)
     if end < 0:
         return {}, raw
 
     fm_text = raw[4:end].strip()
-    # 截取闭合标记之后的所有文本作为正文
     body = raw[end + 5:]
     if not fm_text:
         return {}, body
     try:
         parsed = yaml.safe_load(fm_text)
     except Exception:
-        # YAML 语法错误容错:不崩溃主进程，安全回退为纯正文
         return {}, raw
     if not isinstance(parsed, dict):
         return {}, body

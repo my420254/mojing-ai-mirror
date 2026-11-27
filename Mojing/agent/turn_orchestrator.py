@@ -47,6 +47,11 @@ from Mojing.tools.weather import (
 _NEGATIVE_OR_CAUTION_RE = re.compile(
     r"(未|没|没有|没能|未能|暂未|尚未|不能|无法|失败|出错|异常|不要说|别说|切勿|严禁|停止|拦截|驳回|不是)"
 )
+_FUTURE_OR_CONDITIONAL_RE = re.compile(
+    r"(?:等.{0,16}(?:完成|结束|出来|好了|同步|出结果|测完).{0,6}(?:后|再|就|会|帮你|为您|为你)"
+    r"|(?:完成后|测完后|分析完|稍后|随后|之后|待会|一会儿).{0,10}(?:再|就|会|自动|帮你|为您|为你)"
+    r"|如果已答应)"
+)
 _POSITIVE_CLAIM_PATTERNS = (
     re.compile(
         r"(?:已经|已为你|已帮您|已帮你|已成功|正式|完成|成功|刚刚|这就|已).{0,10}(?:生成|入柜|加入|写入|保存|提交|转接|安排|设好|创建|发送|取消|记住|更新)"
@@ -59,17 +64,10 @@ _META_GUIDANCE_SEGMENT_RE = re.compile(
     r"(?:不要说|别说|严禁|切勿|注意不要|请不要|请勿重复调用|直接根据上一次|工具\s*`[^`]+`\s*已使用相同参数执行过)[^。！？!\n；;]*[。！？!\n；;]?"
 )
 _TOOL_FALLBACK_COPY: dict[str, str] = {
-    "notify_skin_diary_chat": "肌肤日记这次还没有提交或生成成功，请稍后再试。",
     "generate_skin_diary": "肌肤日记这次还没有生成或保存成功，请稍后再试。",
-    "deep_report_chat": "深度分析报告这次还没有提交成功，请稍后再试。",
     "deep_research": "深度分析报告这次还没有提交成功，请稍后再试。",
-    "confirm_skincare_cabinet_record": "护肤柜这次还没有写入成功，请稍后再试。",
-    "research_skincare_product": "产品调研这次还没有提交成功，请稍后再试。",
-    "cron_schedule": "定时提醒这次还没有设置成功，请稍后再试。",
-    "cron_add_once": "定时提醒这次还没有设置成功，请稍后再试。",
-    "cron_add_interval": "定时提醒这次还没有设置成功，请稍后再试。",
-    "cron_add_cron": "定时提醒这次还没有设置成功，请稍后再试。",
-    "cron_remove": "定时提醒这次还没有取消成功，请确认任务编号后再试。",
+    "mutate_skincare_cabinet": "护肤柜这次还没有写入成功，请稍后再试。",
+    "manage_reminder": "定时提醒这次还没有设置成功，请稍后再试。",
     "remember": "这条记忆这次还没有写入成功，请稍后再试。",
 }
 _STATUS_QUERY_TOOLS = frozenset({"check_runtime_status"})
@@ -112,7 +110,7 @@ def _is_unsuccessful_outcome(outcome: Mapping[str, Any]) -> bool:
     if outcome.get("ok") is True and tool_name in _STATUS_QUERY_TOOLS:
         return False
     action = str(outcome.get("action") or "").strip().lower()
-    if action in {"blocked", "deferred", "failed", "error", "no_change"}:
+    if action in {"blocked", "failed", "error", "no_change"}:
         return True
     status = str(outcome.get("status") or "").strip().lower()
     if status in {"failed", "error"}:
@@ -133,6 +131,13 @@ def _collect_unresolved_failures(
         name = str(item.get("tool_name") or item.get("name") or "").strip()
         failed = _is_unsuccessful_outcome(item)
         if name:
+            if (
+                failed
+                and name in by_tool
+                and by_tool[name] is None
+                and str(item.get("action") or "").strip().lower() == "deduped"
+            ):
+                continue
             by_tool[name] = item if failed else None
         elif failed:
             unnamed.append(item)
@@ -144,14 +149,16 @@ def _collect_unresolved_failures(
 
 
 def _has_positive_completion_claim(text: str) -> bool:
-    """检测回复分句是否包含未经工具支撑的正向完成断言。"""
+    """检测回复分句是否包含未经工具支撑的正向完成断言（排除否定与条件将来时承诺）。"""
     for clause in re.split(r"[。！？!\n；;，,（）()]+", str(text or "")):
         part = clause.strip()
         if not part:
             continue
-        if any(
-            pat.search(part) for pat in _POSITIVE_CLAIM_PATTERNS
-        ) and not _NEGATIVE_OR_CAUTION_RE.search(part):
+        if (
+            any(pat.search(part) for pat in _POSITIVE_CLAIM_PATTERNS)
+            and not _NEGATIVE_OR_CAUTION_RE.search(part)
+            and not _FUTURE_OR_CONDITIONAL_RE.search(part)
+        ):
             return True
     return False
 
@@ -178,6 +185,31 @@ _DEVICE_CONTROL_CLAIM_RE = re.compile(
 )
 
 
+_TOOL_DOMAIN_CLAIM_PATTERNS: dict[str, re.Pattern[str]] = {
+    "deep_research": re.compile(
+        r"(?:深度报告|深度分析报告|报告).{0,12}(?:已经|已为你|已帮您|已帮你|提交|生成|安排)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:深度报告|深度分析报告|提交生成)"
+    ),
+    "generate_skin_diary": re.compile(
+        r"(?:肌肤日记|护肤日记).{0,12}(?:已经|已为你|已帮您|已帮你|好了|生成)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:肌肤日记|护肤日记)"
+    ),
+    "notify_skin_diary_chat": re.compile(
+        r"(?:肌肤日记|护肤日记).{0,12}(?:已经|已为你|已帮您|已帮你|好了|生成)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:肌肤日记|护肤日记)"
+    ),
+    "analyze_image": re.compile(
+        r"(?:测肤|皮肤分析|图片分析).{0,12}(?:已经|已为你|已帮您|已帮你|提交|完成|开始)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:测肤|皮肤分析|图片分析)"
+    ),
+    "confirm_skincare_cabinet_record": re.compile(
+        r"(?:护肤柜|入柜|录入|加入|移除|删除|替换).{0,12}(?:已经|已为你|已帮您|已帮你|成功|完成)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:加入|录入|入柜|移除|删除|替换)"
+    ),
+    "mutate_skincare_cabinet": re.compile(
+        r"(?:护肤柜|入柜|录入|加入|移除|删除|替换).{0,12}(?:已经|已为你|已帮您|已帮你|成功|完成)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:加入|录入|入柜|移除|删除|替换)"
+    ),
+    "manage_reminder": re.compile(
+        r"(?:提醒|闹钟|定时).{0,12}(?:已经|已为你|已帮您|已帮你|设好|设置|取消|删掉)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:设好|设置|提醒|闹钟|定时)"
+    ),
+}
+
+
 def verify_turn_factuality(
     reply_text: str,
     tool_outcomes: Sequence[Mapping[str, Any]],
@@ -185,8 +217,26 @@ def verify_turn_factuality(
     """对照本轮工具结构化执行状态校验终态回复，拦截工具失败或未执行设备控制却口头宣称成功的幻觉。"""
     failures = _collect_unresolved_failures(tool_outcomes)
     if failures and _has_positive_completion_claim(reply_text):
+        has_other_action_success = any(
+            str(o.get("tool_name") or o.get("name") or "").strip() not in _STATUS_QUERY_TOOLS
+            and not _is_unsuccessful_outcome(o)
+            for o in tool_outcomes
+        )
         primary = failures[-1]
-        return False, _build_safe_failure_copy(primary), primary
+        failed_tool = str(primary.get("tool_name") or primary.get("name") or "").strip()
+        domain_pat = _TOOL_DOMAIN_CLAIM_PATTERNS.get(failed_tool)
+        if has_other_action_success and domain_pat is not None:
+            has_failed_domain_claim = any(
+                domain_pat.search(part)
+                and not _NEGATIVE_OR_CAUTION_RE.search(part)
+                and not _FUTURE_OR_CONDITIONAL_RE.search(part)
+                for part in (p.strip() for p in re.split(r"[。！？!\n；;，,（）()]+", str(reply_text or "")))
+                if part
+            )
+            if not has_failed_domain_claim:
+                failures = []
+        if failures:
+            return False, _build_safe_failure_copy(primary), primary
     has_device_claim = any(
         _DEVICE_CONTROL_CLAIM_RE.search(part) and not _NEGATIVE_OR_CAUTION_RE.search(part)
         for part in (p.strip() for p in re.split(r"[。！？!\n；;，,]+", str(reply_text or "")))
@@ -386,22 +436,94 @@ async def _run_chat_lane(
     turn_ctx["mark_simple_done"](final_text)
 
 
+_CABINET_MUTATION_KEYWORDS: tuple[str, ...] = (
+    "入柜",
+    "录入",
+    "加到",
+    "加入",
+    "加进",
+    "添加",
+    "删",
+    "移除",
+    "移出",
+    "替换",
+    "换掉",
+    "调研",
+)
+_REMINDER_KEYWORDS: tuple[str, ...] = (
+    "提醒",
+    "闹钟",
+    "定时",
+)
+_REMEMBER_KEYWORDS: tuple[str, ...] = (
+    "记住",
+    "记一下",
+    "记下来",
+    "别忘了",
+    "帮我记",
+    "过敏",
+    "不耐受",
+    "备孕",
+    "怀孕",
+    "孕期",
+    "哺乳期",
+    "刷酸",
+    "医美",
+    "光子",
+    "水光",
+    "激光",
+    "果酸换肤",
+    "术后",
+)
+
+
 def _pre_expose_domain_tools_for_turn(
-    message: str, media: Sequence[str] | None, loop: Any
+    message: str,
+    media: Sequence[str] | None,
+    loop: Any,
+    *,
+    photo_ready_today: bool | None = None,
+    deep_report_ready: bool | None = None,
 ) -> None:
-    """对明确涉及肌肤日记/深度报告/护肤柜变更的单轮请求直接解锁对应工具，省去 load_skill 中转轮次。"""
+    """对明确涉及特定单跳写/异步工具的当轮请求精准解锁工具；传图轮或今日无有效测肤照时不暴露报告/日记工具以防双跳撞门禁。"""
     reg = getattr(loop, "tool_registry", None)
+    avail = getattr(reg, "availability_state", None) if reg is not None else None
+    diary_allowed = bool(not media and photo_ready_today is not False)
+    report_ready_flag = deep_report_ready if deep_report_ready is not None else photo_ready_today
+    report_allowed = bool(not media and report_ready_flag is not False)
+    if avail is not None:
+        to_disable: list[str] = []
+        to_enable: list[str] = []
+        if diary_allowed:
+            to_enable.append("generate_skin_diary")
+        else:
+            to_disable.append("generate_skin_diary")
+        if report_allowed:
+            to_enable.append("deep_research")
+        else:
+            to_disable.append("deep_research")
+        if to_disable and hasattr(avail, "disable"):
+            avail.disable(*to_disable)
+        if to_enable and hasattr(avail, "enable"):
+            avail.enable(*to_enable)
     exp = getattr(reg, "exposure_state", None) if reg is not None else None
     if exp is None or not hasattr(exp, "expose"):
         return
     text = str(message or "")
     to_expose: list[str] = []
-    if "肌肤日记" in text or "护肤日记" in text:
-        to_expose.append("generate_skin_diary")
-    if "深度报告" in text or "深度肌肤报告" in text or "深度分析报告" in text:
-        to_expose.append("deep_research")
-    if media or any(k in text for k in ("护肤柜", "化妆柜", "入柜", "录入", "加到", "添加")):
+    if not media:
+        if diary_allowed and ("肌肤日记" in text or "护肤日记" in text):
+            to_expose.append("generate_skin_diary")
+        if report_allowed and ("深度报告" in text or "深度肌肤报告" in text or "深度分析报告" in text):
+            to_expose.append("deep_research")
+    if any(k in text for k in _REMINDER_KEYWORDS):
+        to_expose.append("manage_reminder")
+    if any(k in text for k in _REMEMBER_KEYWORDS):
+        to_expose.append("remember")
+    if media:
         to_expose.extend(["mutate_skincare_cabinet", "analyze_image"])
+    elif any(k in text for k in _CABINET_MUTATION_KEYWORDS):
+        to_expose.append("mutate_skincare_cabinet")
     if to_expose:
         exp.expose(*to_expose)
 
@@ -452,7 +574,59 @@ async def _run_agent_loop(
         "turn_obs_meta": turn_ctx.get("obs_meta"),
     }
 
-    _pre_expose_domain_tools_for_turn(message, media, loop)
+    photo_ready_today: bool | None = None
+    deep_report_ready: bool | None = None
+    msg_str = str(message or "")
+    wants_diary = not media and ("肌肤日记" in msg_str or "护肤日记" in msg_str)
+    wants_report = not media and (
+        "深度报告" in msg_str or "深度肌肤报告" in msg_str or "深度分析报告" in msg_str
+    )
+    if wants_diary or wants_report:
+        img_readiness = getattr(c, "image_analysis_readiness", None)
+        if img_readiness is None and getattr(c, "image_repo", None) is not None:
+            from Mojing.harness.readiness import ImageAnalysisReadiness
+
+            img_readiness = ImageAnalysisReadiness(
+                image_repo=getattr(c, "image_repo", None),
+                document_repo=getattr(c, "document_repo", None),
+                runtime_task_repo=getattr(c, "runtime_task_repo", None),
+                skin_profile_repo=getattr(c, "skin_profile_repo", None),
+            )
+        if img_readiness is not None and hasattr(img_readiness, "get_latest_status"):
+            try:
+                img_status = await img_readiness.get_latest_status(tenant_key)
+                photo_ready_today = bool(
+                    getattr(img_status, "has_fresh_image_today", False)
+                    and str(getattr(img_status, "phase", "") or "") in {"ready", "asset_available"}
+                )
+            except Exception as exc:
+                logger.debug("pre_expose image readiness check skipped: {}", exc)
+        if wants_report:
+            dr_readiness = getattr(c, "deep_report_readiness", None)
+            if dr_readiness is None and img_readiness is not None:
+                from Mojing.harness.readiness import DeepReportReadiness
+
+                dr_readiness = DeepReportReadiness(
+                    document_repo=getattr(c, "document_repo", None),
+                    image_repo=getattr(c, "image_repo", None),
+                    skin_profile_repo=getattr(c, "skin_profile_repo", None),
+                    image_analysis_readiness=img_readiness,
+                    runtime_task_repo=getattr(c, "runtime_task_repo", None),
+                )
+            if dr_readiness is not None and hasattr(dr_readiness, "check_deep_report_handoff"):
+                try:
+                    dr_dec = await dr_readiness.check_deep_report_handoff(tenant_key)
+                    deep_report_ready = bool(getattr(dr_dec, "allowed", False))
+                except Exception as exc:
+                    logger.debug("pre_expose deep_report readiness check skipped: {}", exc)
+
+    _pre_expose_domain_tools_for_turn(
+        message,
+        media,
+        loop,
+        photo_ready_today=photo_ready_today,
+        deep_report_ready=deep_report_ready,
+    )
 
     turn_outcomes: list[dict[str, Any]] = []
     buffered_after_failure: list[str] = []

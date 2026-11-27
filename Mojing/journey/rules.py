@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 
-# 事件名到对应里程碑键名的映射字典
 _EVENT_MILESTONE_MAP: dict[str, str] = {
     "skin_diary_generated": "skin_diary_generated",
 }
@@ -58,14 +57,12 @@ async def record_journey_event(
     stage_before = journey["stage"]
     milestones = dict(journey["milestones"])
 
-    # 标记里程碑: 幂等防重，已标记的里程碑不重复写入
     milestone = _EVENT_MILESTONE_MAP.get(event)
     if milestone and not milestones.get(milestone):
         milestones[milestone] = True
 
     stage_after = _maybe_promote(stage_before, milestones)
 
-    # 仅在旅程阶段或里程碑真正发生改变时才写数据库，避免产生无用 IO
     if stage_after != stage_before or milestones != journey["milestones"]:
         await repo.save_journey(
             tenant_key,

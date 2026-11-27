@@ -18,6 +18,7 @@ from Mojing.config import (
     make_llm_config,
     make_llm_fallback_config,
     make_mini_agent_llm_config,
+    make_redis_url,
     make_skin_diary_service_base_url,
     make_skin_diary_service_timeout_s,
     make_skin_processor_service_base_url,
@@ -204,11 +205,7 @@ async def build_infrastructure() -> InfrastructureBundle:
         task_state_store=runtime_task_repo,
         action_usage_store=action_usage_repo,
     )
-    redis_url = (
-        getattr(task_queue, "_url", None)
-        or os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()
-        or os.getenv("REDIS_URL", "").strip()
-    )
+    redis_url = make_redis_url()
     task_scope_locks = ScopeLockRegistry(redis_url=redis_url)
     session_guard = None
     tool_cache = None
@@ -239,6 +236,64 @@ async def build_infrastructure() -> InfrastructureBundle:
 
     registry.set_runtime_services(runtime)
     delivery = await build_delivery(session_repo=session_repo)
+
+    async def _project_background_task_card(task_env: Any) -> None:
+        from Mojing.delivery.cards import task_card
+        from Mojing.runtime.activations.targeting import resolve_main_activation_session
+
+        payload = task_env.payload if isinstance(task_env.payload, dict) else {}
+        tenant_key = str(payload.get("tenant_key") or task_env.tenant_key or "").strip()
+        if not tenant_key:
+            return
+        ttype = str(getattr(task_env, "task_type", "") or "").strip()
+        if ttype == "deep_research":
+            card = task_card(
+                card_id=f"deep_report:task:{task_env.task_id}",
+                source_kind="deep_report",
+                title="深度报告",
+                body="正在生成深度报告，完成后可在这里查看。",
+                task_id=task_env.task_id,
+                status="active",
+                progress_percent=0,
+                retryable=True,
+            )
+            content = ""
+        elif ttype == "skin_diary_generation":
+            card = task_card(
+                card_id=f"skin_diary:task:{task_env.task_id}",
+                source_kind="skin_diary",
+                title="肌肤日记",
+                body="正在生成肌肤日记，完成后可在这里查看。",
+                task_id=task_env.task_id,
+                status="active",
+                progress_percent=0,
+                retryable=True,
+            )
+            content = ""
+        else:
+            return
+        raw_session = str(
+            payload.get("origin_session_key")
+            or payload.get("session_id")
+            or payload.get("session_key")
+            or task_env.session_key
+            or ""
+        ).strip()
+        main_session = resolve_main_activation_session(
+            tenant_key=tenant_key,
+            source_session_key=raw_session,
+        )
+        await delivery.activation_service.project_activation_reply(
+            tenant_key=tenant_key,
+            internal_session_key=main_session,
+            content=content,
+            source_id=task_env.task_id,
+            trace_id=str(getattr(task_env, "trace_id", "") or ""),
+            dedupe_key=f"bg_task_card:{ttype}:{task_env.task_id}",
+            card=card,
+        )
+
+    runtime.set_task_card_projector(_project_background_task_card)
 
     from Mojing.mcp import ExternalMCPHub
 

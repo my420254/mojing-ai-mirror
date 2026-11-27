@@ -17,6 +17,7 @@ from Mojing.context.providers import (
     SkincareCabinetContextProvider,
     SkinDiaryCompletionAttentionProvider,
     SelfieAgeAttentionProvider,
+    WeatherContextProvider,
     main_agent_document_specs,
 )
 from Mojing.context.runtime_tasks import (
@@ -45,5 +46,6 @@ __all__ = [
     "SkincareCabinetResearchRuntimeTaskAttentionProvider",
     "SkinDiaryHandoffRuntimeTaskAttentionProvider",
     "SelfieAgeAttentionProvider",
+    "WeatherContextProvider",
     "main_agent_document_specs",
 ]

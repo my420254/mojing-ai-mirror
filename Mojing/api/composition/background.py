@@ -38,9 +38,9 @@ from Mojing.runtime.executors import (
     make_skin_diary_generation_executor,
     make_skin_profile_sync_executor,
     make_structured_memory_executor,
-    make_subagent_dispatch_executor,
 )
 from Mojing.runtime.hosting import ApplicationLifecycle, WorkerSpec, build_task_workers
+from Mojing.runtime.internal_recovery import InternalTaskRecoveryService
 from Mojing.runtime.kafka.wiring import attach_status_consumers
 from Mojing.runtime.outbox import OUTBOX_TASK_TYPES, OutboxDispatcher, OutboxPoller
 from Mojing.runtime.streams import MojingTaskStream
@@ -194,6 +194,7 @@ def build_background(
             runtime=infra.runtime,
             activation_service=activation_service,
             obligation_repo=infra.obligation_repo,
+            dream_wakeup=session_bundle.dream_wakeup,
         ),
     }
     obligation_extract_executors = {
@@ -227,7 +228,6 @@ def build_background(
     }
     submitters = infra.messaging.submitters
 
-    # 事务性发件箱(Transactional Outbox)：直接由各 Pod 抢单并投递 Kafka，不进入 Redis Stream
     outbox_executors = {
         "image_analysis": make_image_analysis_executor(
             image_repo=infra.image_repo,
@@ -253,6 +253,11 @@ def build_background(
             deep_research_service=infra.deep_research_service,
             runtime_task_repo=infra.runtime_task_repo,
             activation_service=activation_service,
+            obligation_repo=infra.obligation_repo,
+            runtime=infra.runtime,
+            document_repo=infra.document_repo,
+            skin_profile_repo=infra.skin_profile_service,
+            dream_wakeup=session_bundle.dream_wakeup,
         ),
     }
     outbox_dispatcher = OutboxDispatcher(
@@ -263,14 +268,12 @@ def build_background(
         if infra.messaging.publishers
         else None,
     )
-    # 注册 Fast-Path 快速直发回调到 RuntimeServices
     infra.runtime.set_outbox_handler(
         task_types=OUTBOX_TASK_TYPES,
         fast_path=outbox_dispatcher.dispatch_fast_path,
     )
     outbox_poller = OutboxPoller(outbox_dispatcher)
 
-    # 内部工作队列(Redis Stream)：仅保留 Agent 内部执行的闭环工单
     worker_specs = [
         WorkerSpec(
             "worker-postprocess",
@@ -307,21 +310,9 @@ def build_background(
             },
         ),
         WorkerSpec(
-            "worker-subagent-dispatch",
-            MojingTaskStream.SUBAGENT_DISPATCH,
-            {
-                "subagent_dispatch": make_subagent_dispatch_executor(
-                    session_bundle.subagent_store
-                ),
-            },
-        ),
-        WorkerSpec(
-            "worker-background-legacy",
+            "worker-background",
             MojingTaskStream.BACKGROUND,
             {
-                "subagent_dispatch": make_subagent_dispatch_executor(
-                    session_bundle.subagent_store
-                ),
                 "dream": DreamExecutor(
                     store=infra.dream_repo,
                     runner=MojingDreamSubagentRunner(
@@ -372,6 +363,11 @@ def build_background(
             runtime_task_repo=infra.runtime_task_repo,
             activation_service=activation_service,
             deep_research_service=infra.deep_research_service,
+            obligation_repo=infra.obligation_repo,
+            runtime=infra.runtime,
+            document_repo=infra.document_repo,
+            skin_profile_repo=infra.skin_profile_service,
+            dream_wakeup=session_bundle.dream_wakeup,
         ),
         skincare_cabinet_handler=SkincareCabinetCompletionCoordinator(
             runtime_task_repo=infra.runtime_task_repo,
@@ -381,13 +377,21 @@ def build_background(
             document_repo=infra.document_repo,
         ),
     )
+    internal_recovery = InternalTaskRecoveryService(
+        repo=infra.runtime_task_repo,
+        task_queue=infra.task_queue,
+    )
     lifecycle = ApplicationLifecycle(
         db=infra.db,
         workers=worker_bundle,
         cron_scheduler=cron_scheduler,
         mq_publishers=infra.messaging.publishers,
         mq_consumers=infra.messaging.consumers,
-        managed_services=[infra.delivery.activation_service, outbox_poller],
+        managed_services=[
+            infra.delivery.activation_service,
+            outbox_poller,
+            internal_recovery,
+        ],
     )
     return BackgroundBundle(cron_scheduler=cron_scheduler, lifecycle=lifecycle)
 

@@ -150,7 +150,6 @@ class KafkaEnvelopePublisher:
             if delivered.get("error") is not None:
                 raise KafkaException(delivered["error"])
         else:
-            # 增量流式分片：非阻塞触发回调，杜绝在 asyncio 事件循环中同步 flush 导致线程被动挂起
             self._producer.poll(0)
 
         message = delivered.get("message")
@@ -402,7 +401,6 @@ class KafkaStatusConsumerWorker:
                             dlq_topic,
                             message_id,
                         )
-                        # 必须等待死信队列(DLQ)生产者可靠落盘确认后，再手动提交消费位移 Offset，防止丢消息
                         await _await_native_call(
                             self.consumer.commit, message=message, asynchronous=False
                         )

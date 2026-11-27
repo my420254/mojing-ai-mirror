@@ -33,6 +33,7 @@ from Mojing.context import (
     ImageAnalysisCompletionAttentionProvider,
     ImageAnalysisFailureAttentionProvider,
     ImageUploadAttentionProvider,
+    WeatherContextProvider,
     LongTextUploadAttentionProvider,
     ObligationRuntimeTaskAttentionProvider,
     SelfieAgeAttentionProvider,
@@ -128,18 +129,15 @@ class MainAgent:
             runtime_task_repo=self._runtime_task_repo,
             skin_profile_repo=self._skin_profile_repo,
             tool_invocation_store=self._tool_invocation_store,
+            redis_client=self._redis_client,
         )
 
-        # 启动时预热所有合法阶段的 stable_sections(文件 I/O 只发生一次)
         self._stable_cache: dict[tuple[str, str], list[str]] = {
             (s, surface): load_stable_sections(stage=s, prompt_surface=surface)
             for s in self._VALID_STAGES
             for surface in ("app", "device")
         }
 
-    # ------------------------------------------------------------------
-    # 冷启动装配(SessionStore.get_or_create 调用)
-    # ------------------------------------------------------------------
 
     async def make_context_builder(
         self,
@@ -200,6 +198,10 @@ class MainAgent:
                 redis_client=self._redis_client,
                 weather_service=self._weather_service,
             ),
+            WeatherContextProvider(
+                redis_client=self._redis_client,
+                weather_service=self._weather_service,
+            ),
             SkincareCabinetContextProvider(
                 skincare_cabinet_repo=self._skincare_cabinet_repo
             ),
@@ -212,6 +214,9 @@ class MainAgent:
             LongTextUploadAttentionProvider(),
             SelfieAgeAttentionProvider(
                 image_repo=self._image_repo,
+                runtime_task_repo=self._runtime_task_repo,
+                document_repo=self._document_repo,
+                skin_profile_repo=self._skin_profile_repo,
             ),
             *self._runtime_task_attention_providers(),
         ]

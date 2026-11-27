@@ -52,6 +52,25 @@ class FactualityAndSafetyInvariantTests(unittest.TestCase):
         self.assertTrue(ok_retry)
         self.assertIsNone(rep_retry)
 
+        # Partial success across two action tools: reminder succeeded, deep_research blocked -> honest reply preserved, false claim caught.
+        outcomes_partial = [
+            {"tool_name": "manage_reminder", "ok": True, "action": "created"},
+            {"tool_name": "deep_research", "ok": False, "action": "blocked", "reason": "need_fresh_photo", "message_focus": "需要今天拍摄的清晰正脸照"},
+        ]
+        ok_partial, rep_partial, _ = verify_turn_factuality(
+            "已经帮你设好晚上9点的提醒啦，不过深度报告需要先拍一张今天的正脸照才能生成哦。",
+            outcomes_partial,
+        )
+        self.assertTrue(ok_partial)
+        self.assertIsNone(rep_partial)
+
+        ok_partial_lie, rep_partial_lie, _ = verify_turn_factuality(
+            "已经帮你设好提醒，深度报告也已经帮你提交生成啦。",
+            outcomes_partial,
+        )
+        self.assertFalse(ok_partial_lie)
+        self.assertIsNotNone(rep_partial_lie)
+
     def test_multi_seed_adversarial_negation_and_replacement_idempotence(self) -> None:
         rng = random.Random(20261118)
         negations = ("暂未", "没有", "未能", "还没有", "不要说", "失败")

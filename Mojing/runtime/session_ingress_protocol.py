@@ -25,23 +25,14 @@ from typing import Any, Literal
 
 from Mojing.runtime.timing import now_ms as _now_ms
 
-# 消息入口类型：真实人类用户发言 vs 系统主动唤醒事件
 SessionIngressMessageType = Literal["user_message", "system_activation"]
 
-# 调度优先级：用户发言默认为 high，系统后台通知默认为 low
 SessionIngressPriority = Literal["high", "low"]
 
-# 轮次类型：面向用户的对话轮次 vs 面向系统的静默/主动交互轮次
 SessionIngressTurnKind = Literal["user_turn", "system_turn"]
 
-# 投递可靠性保障策略：必须保证执行 (must_run) vs 尽力而为可丢弃 (best_effort)
 SessionIngressDeliveryPolicy = Literal["must_run", "best_effort"]
 
-# 抢占与冲突淘汰策略：
-# - keep: 绝不丢弃，顽强排队等待；
-# - drop_if_session_busy: 如果当前会话正在被大模型占用输出，则主动放弃；
-# - drop_if_user_arrives: 如果真实用户进场发言，本条系统通知立刻让路放弃；
-# - drop_if_session_busy_or_user_arrives: 只要会话忙碌或者有用户消息到达，立刻自动淘汰。
 SessionIngressPreemptPolicy = Literal[
     "keep",
     "drop_if_session_busy",
@@ -49,18 +40,16 @@ SessionIngressPreemptPolicy = Literal[
     "drop_if_session_busy_or_user_arrives",
 ]
 
-# 会话入口消息状态机终态与流转态
 SessionIngressStatus = Literal[
-    "queued",  # 已进入等待队列，等待调度器评估并捞取
-    "dispatching",  # 调度器已选中本条消息，正准备派发给 turn runner 执行
-    "delivered",  # 消息已成功派发并驱动一轮对话完成
-    "dropped",  # 触发防抖或抢占策略被预期内主动放弃(正常调度决策，非系统异常)
-    "superseded",  # 被同类型更新的消息(如用户发了更新的修改意图)顶替覆盖
-    "expired",  # 超过了设定的最大等待时间 (expires_at_ms) 未被消费，超时失效
-    "failed",  # 在派发调度或执行过程中抛出未捕获异常
+    "queued",
+    "dispatching",
+    "delivered",
+    "dropped",
+    "superseded",
+    "expired",
+    "failed",
 ]
 
-# 单条调度执行结果状态
 SessionIngressDispatchStatus = Literal["delivered", "dropped"]
 
 
@@ -194,8 +183,8 @@ class SessionIngressItem:
 class SessionIngressDispatchResult:
     """Turn 运行器在尝试派发消费某条 ingress 项后的执行收据"""
 
-    status: SessionIngressDispatchStatus  # 调度执行状态 ("delivered" 成功递送 或 "dropped" 决定放弃)
-    summary: str | None = None  # 调度决策备注说明
+    status: SessionIngressDispatchStatus
+    summary: str | None = None
 
     @classmethod
     def delivered(cls, summary: str | None = None) -> SessionIngressDispatchResult:

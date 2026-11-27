@@ -217,13 +217,8 @@ async def _execute_external_skin_processor_http(
         try:
             await image_repo.mark_succeeded(
                 job_id,
-                result={
-                    "profile_id": profile_id,
-                    "task_id": task.task_id,
-                    "summary": summary_text,
-                    "detected_at": detected_at,
-                },
-                external_job_id=profile_id,
+                profile_id=profile_id,
+                summary=summary_text,
             )
         except Exception as exc:
             logger.warning(

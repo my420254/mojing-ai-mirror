@@ -78,8 +78,6 @@ class SubagentDefinition:
         if self.max_turns is not None and self.max_turns <= 0:
             raise ValueError("SubagentDefinition.max_turns must be positive")
         if self.kind == "persistent" and self.adapter is None:
-            # 允许注册仅包含元数据的声明定义(如用于文档/能力发现)，但在描述符中显式标注
-            # 缺少执行适配器，而不是在注册阶段直接报错阻断。
             self.metadata = {**self.metadata, "adapter_missing": True}
 
     @classmethod

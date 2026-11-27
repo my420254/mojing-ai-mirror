@@ -34,7 +34,7 @@ class DreamAssetLoader:
 
         documents: dict[str, str] = {}
         metadata: dict[str, dict[str, Any]] = {}
-        for doc_name in ("USER.md", "SOUL.md"):
+        for doc_name in ("USER.md", "SKIN_NOTES.md", "SOUL.md"):
             try:
                 documents[doc_name] = (
                     await self._document_repo.get(tenant_key, doc_name) or ""
@@ -42,12 +42,14 @@ class DreamAssetLoader:
                 metadata[doc_name] = (
                     await self._document_repo.get_metadata(tenant_key, doc_name) or {}
                 )
-            except Exception:
+            except Exception as exc:
+                logger.debug("DreamAssetLoader doc load skipped doc={}: {}", doc_name, exc)
                 documents[doc_name] = ""
                 metadata[doc_name] = {}
         return DreamAssetSnapshot(
             memory_entries=memory_entries,
             user_md=documents["USER.md"],
+            skin_notes_md=documents["SKIN_NOTES.md"],
             soul_md=documents["SOUL.md"],
             document_metadata=metadata,
         )

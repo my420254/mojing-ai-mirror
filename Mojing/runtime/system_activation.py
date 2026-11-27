@@ -33,15 +33,14 @@ from Mojing.runtime.session_ingress_protocol import (
     SessionIngressPriority,
 )
 
-# 系统主动唤醒事件源枚举
 SystemActivationSourceType = Literal[
-    "runtime_task",  # 来自后台持久化异步任务完成
-    "cron",  # 来自定时任务调度器(如早安提醒)
-    "dream",  # 来自离线做梦记忆沉淀反思
-    "hook",  # 来自外部业务钩子
-    "external_callback",  # 来自第三方系统 Webhook 回调
-    "manual",  # 来自运营管理后台手动触发
-    "system_monitor",  # 来自系统健康度巡检报警
+    "runtime_task",
+    "cron",
+    "dream",
+    "hook",
+    "external_callback",
+    "manual",
+    "system_monitor",
 ]
 
 

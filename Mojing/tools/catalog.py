@@ -181,7 +181,6 @@ class ToolCatalog:
             if score > 0:
                 ranked.append((score, -index, descriptor))
 
-        # 按打分降序排列
         ranked.sort(reverse=True)
         limit = max(1, int(max_results or 8))
         return [descriptor for _, _, descriptor in ranked[:limit]]
@@ -306,7 +305,6 @@ def _query_terms(query: str) -> list[str]:
         term = term.strip()
         if term and term not in terms:
             terms.append(term)
-    # 提取中文连续汉字的二元与三元子串,让"护肤建议"能匹配到"护肤品"
     for run in re.findall(r"[\u4e00-\u9fff]{2,}", text):
         if run not in terms:
             terms.append(run)

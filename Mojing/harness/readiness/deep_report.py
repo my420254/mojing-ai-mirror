@@ -217,15 +217,11 @@ class DeepReportReadiness:
                 facts=facts,
             )
 
-        within_24h = (
-            _is_within_24h(latest_image_at)
-            if latest_image_at is not None
-            else bool(image_analysis_status.has_fresh_image_today)
-        )
-        facts["has_photo_within_24h"] = within_24h
+        has_fresh_photo_today = bool(image_analysis_status.has_fresh_image_today)
+        facts["has_fresh_image_today"] = has_fresh_photo_today
 
         if image_phase not in (_REPORT_READY_IMAGE_PHASE, "asset_available") or (
-            not within_24h and not facts["user_md_updated_after_latest_report"]
+            not has_fresh_photo_today and not facts["user_md_updated_after_latest_report"]
         ):
             is_stale = image_phase in (_REPORT_READY_IMAGE_PHASE, "asset_available")
             return CapabilityDecision(
@@ -234,8 +230,8 @@ class DeepReportReadiness:
                 reason="need_fresh_photo",
                 phase="stale" if is_stale else image_phase,
                 message_focus=(
-                    "生成深度报告需要使用 24 小时内拍摄的清晰正脸照。"
-                    "当前没有 24 小时内的可用照片，请先重新拍一张清晰正脸照再生成，确保报告贴合你现在的肤况。"
+                    "生成深度报告需要使用今天拍摄的清晰正脸照。"
+                    "当前今天还没有可用的新照片，请先重新拍一张清晰正脸照再生成，确保报告贴合你现在的肤况。"
                 ),
                 facts=facts,
             )

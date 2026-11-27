@@ -111,6 +111,98 @@ def _build_qweather_jwt() -> tuple[str, str]:
 
 _QWEATHER_LOC_ID_CACHE: dict[str, tuple[str, str]] = {}
 
+_STATIC_QWEATHER_CITY_IDS: dict[str, str] = {
+    "北京": "101010100",
+    "上海": "101020100",
+    "天津": "101030100",
+    "重庆": "101040100",
+    "哈尔滨": "101050101",
+    "长春": "101060101",
+    "沈阳": "101070101",
+    "大连": "101070201",
+    "呼和浩特": "101080101",
+    "石家庄": "101090101",
+    "太原": "101100101",
+    "西安": "101110101",
+    "济南": "101120101",
+    "青岛": "101120201",
+    "乌鲁木齐": "101130101",
+    "拉萨": "101140101",
+    "西宁": "101150101",
+    "兰州": "101160101",
+    "银川": "101170101",
+    "郑州": "101180101",
+    "南京": "101190101",
+    "无锡": "101190201",
+    "苏州": "101190401",
+    "武汉": "101200101",
+    "杭州": "101210101",
+    "宁波": "101210401",
+    "合肥": "101220101",
+    "福州": "101230101",
+    "厦门": "101230201",
+    "南昌": "101240101",
+    "长沙": "101250101",
+    "贵阳": "101260101",
+    "成都": "101270101",
+    "广州": "101280101",
+    "深圳": "101280601",
+    "珠海": "101280701",
+    "佛山": "101280800",
+    "东莞": "101281601",
+    "昆明": "101290101",
+    "南宁": "101300101",
+    "海口": "101310101",
+    "三亚": "101310201",
+}
+
+
+def resolve_static_qweather_location_id(raw_location: Any) -> tuple[str, str] | None:
+    """对高频省会、直辖市与重点城市执行 O(1) 静态 LocationID 映射，消除外网 geo/lookup 串行往返。"""
+    cleaned = _clean_city_label(raw_location)
+    if not cleaned:
+        return None
+    loc_id = _STATIC_QWEATHER_CITY_IDS.get(cleaned)
+    if loc_id:
+        return loc_id, cleaned
+    return None
+
+
+_QWEATHER_HTTP_CLIENTS: dict[int, tuple[Any, Any]] = {}
+
+
+def _get_qweather_http_client() -> Any:
+    import httpx
+
+    loop = asyncio.get_running_loop()
+    lid = id(loop)
+    entry = _QWEATHER_HTTP_CLIENTS.get(lid)
+    if entry is not None:
+        cached_loop, client = entry
+        if cached_loop is loop and not loop.is_closed() and not client.is_closed:
+            return client
+    for k in list(_QWEATHER_HTTP_CLIENTS):
+        c_loop, c_client = _QWEATHER_HTTP_CLIENTS[k]
+        if c_loop is loop or c_loop.is_closed() or c_client.is_closed:
+            _QWEATHER_HTTP_CLIENTS.pop(k, None)
+            if c_loop is loop and not loop.is_closed() and not c_client.is_closed:
+                loop.create_task(c_client.aclose())
+    client = httpx.AsyncClient(
+        timeout=4.0,
+        trust_env=False,
+        limits=httpx.Limits(max_connections=16, max_keepalive_connections=8, keepalive_expiry=60.0),
+    )
+    _QWEATHER_HTTP_CLIENTS[lid] = (loop, client)
+    return client
+
+
+async def aclose_qweather_http_clients() -> None:
+    loop = asyncio.get_running_loop()
+    for k in list(_QWEATHER_HTTP_CLIENTS):
+        c_loop, c_client = _QWEATHER_HTTP_CLIENTS.pop(k)
+        if c_loop is loop and not getattr(c_client, "is_closed", True):
+            await c_client.aclose()
+
 
 async def _query_qweather_direct(
     *,
@@ -122,52 +214,76 @@ async def _query_qweather_direct(
 ) -> dict[str, Any] | None:
     """使用国内低延迟和风天气 API 并行查询实时与 7 日预报，并一次性预热今/明/未来三档 Redis 缓存。"""
     try:
-        import httpx
-
         api_host, token = _build_qweather_jwt()
         if not (api_host and token):
             return None
         headers = {"Authorization": f"Bearer {token}"}
         norm_loc = location.strip()
-        cached_loc = _QWEATHER_LOC_ID_CACHE.get(norm_loc)
-        async with httpx.AsyncClient(timeout=2.2, trust_env=False, headers=headers) as client:
-            if cached_loc is not None:
-                loc_id, display_name = cached_loc
-            else:
-                coords = _parse_lat_lon(norm_loc)
-                lookup_q = f"{coords[1]:.6f},{coords[0]:.6f}" if coords else norm_loc
-                geo_resp = await client.get(
-                    f"{api_host}/geo/v2/city/lookup",
-                    params={"location": lookup_q, "range": "cn", "number": "1", "lang": "zh"},
-                )
-                if geo_resp.status_code != 200:
-                    return None
-                geo_data = geo_resp.json() or {}
-                locs = geo_data.get("location") or []
-                if str(geo_data.get("code") or "") != "200" or not locs:
-                    return None
-                loc0 = locs[0] if isinstance(locs[0], dict) else {}
-                loc_id = str(loc0.get("id") or "").strip()
-                display_name = (
-                    _clean_city_label(loc0.get("name"))
-                    or _clean_city_label(loc0.get("adm2"))
-                    or norm_loc
-                )
-                if not loc_id:
-                    return None
-                _QWEATHER_LOC_ID_CACHE[norm_loc] = (loc_id, display_name)
-                if display_name:
-                    _QWEATHER_LOC_ID_CACHE[display_name] = (loc_id, display_name)
-
-            now_resp, daily_resp, idx_resp = await asyncio.gather(
-                client.get(f"{api_host}/v7/weather/now", params={"location": loc_id, "lang": "zh"}),
-                client.get(f"{api_host}/v7/weather/7d", params={"location": loc_id, "lang": "zh"}),
-                client.get(
-                    f"{api_host}/v7/indices/1d",
-                    params={"location": loc_id, "type": "5,3", "lang": "zh"},
-                ),
-                return_exceptions=True,
+        cached_loc = _QWEATHER_LOC_ID_CACHE.get(norm_loc) or resolve_static_qweather_location_id(norm_loc)
+        redis_loc_key = f"mojing:qweather:loc_id:v1:{_clean_city_label(norm_loc) or norm_loc.lower()}"
+        if cached_loc is None and redis_client is not None and hasattr(redis_client, "get"):
+            try:
+                raw_loc_entry = await redis_client.get(redis_loc_key)
+                if raw_loc_entry:
+                    decoded_loc = (
+                        raw_loc_entry.decode("utf-8")
+                        if isinstance(raw_loc_entry, bytes)
+                        else str(raw_loc_entry)
+                    )
+                    if "|" in decoded_loc:
+                        r_id, r_name = decoded_loc.split("|", 1)
+                        if r_id.strip():
+                            cached_loc = (r_id.strip(), r_name.strip() or norm_loc)
+                            _QWEATHER_LOC_ID_CACHE[norm_loc] = cached_loc
+            except Exception as exc:
+                logger.debug("QWeather Redis loc_id lookup skipped: {}", exc)
+        client = _get_qweather_http_client()
+        if cached_loc is not None:
+            loc_id, display_name = cached_loc
+        else:
+            coords = _parse_lat_lon(norm_loc)
+            lookup_q = f"{coords[1]:.6f},{coords[0]:.6f}" if coords else norm_loc
+            geo_resp = await client.get(
+                f"{api_host}/geo/v2/city/lookup",
+                params={"location": lookup_q, "range": "cn", "number": "1", "lang": "zh"},
+                headers=headers,
             )
+            if geo_resp.status_code != 200:
+                return None
+            geo_data = geo_resp.json() or {}
+            locs = geo_data.get("location") or []
+            if str(geo_data.get("code") or "") != "200" or not locs:
+                return None
+            loc0 = locs[0] if isinstance(locs[0], dict) else {}
+            loc_id = str(loc0.get("id") or "").strip()
+            display_name = (
+                _clean_city_label(loc0.get("name"))
+                or _clean_city_label(loc0.get("adm2"))
+                or norm_loc
+            )
+            if not loc_id:
+                return None
+            _QWEATHER_LOC_ID_CACHE[norm_loc] = (loc_id, display_name)
+            if display_name:
+                _QWEATHER_LOC_ID_CACHE[display_name] = (loc_id, display_name)
+            if redis_client is not None and hasattr(redis_client, "set"):
+                try:
+                    await redis_client.set(
+                        redis_loc_key, f"{loc_id}|{display_name}", ex=30 * 86400
+                    )
+                except Exception as exc:
+                    logger.debug("QWeather Redis loc_id save skipped: {}", exc)
+
+        now_resp, daily_resp, idx_resp = await asyncio.gather(
+            client.get(f"{api_host}/v7/weather/now", params={"location": loc_id, "lang": "zh"}, headers=headers),
+            client.get(f"{api_host}/v7/weather/7d", params={"location": loc_id, "lang": "zh"}, headers=headers),
+            client.get(
+                f"{api_host}/v7/indices/1d",
+                params={"location": loc_id, "type": "5,3", "lang": "zh"},
+                headers=headers,
+            ),
+            return_exceptions=True,
+        )
         if isinstance(now_resp, Exception) or isinstance(daily_resp, Exception):
             return None
         now_json = now_resp.json() if now_resp.status_code == 200 else {}
@@ -294,23 +410,21 @@ async def _reverse_geocode_city(
             logger.debug("Reverse geocode Redis lookup skipped: {}", exc)
 
     try:
-        import httpx
-
         api_host, token = _build_qweather_jwt()
         if api_host and token:
-            async with httpx.AsyncClient(timeout=2.0, trust_env=False) as geo_client:
-                resp = await geo_client.get(
-                    f"{api_host}/geo/v2/city/lookup",
-                    params={
-                        "location": f"{lon:.6f},{lat:.6f}",
-                        "range": "cn",
-                        "number": "1",
-                        "lang": "zh",
-                    },
-                    headers={"Authorization": f"Bearer {token}"},
-                )
-                resp.raise_for_status()
-                payload = resp.json() or {}
+            geo_client = _get_qweather_http_client()
+            resp = await geo_client.get(
+                f"{api_host}/geo/v2/city/lookup",
+                params={
+                    "location": f"{lon:.6f},{lat:.6f}",
+                    "range": "cn",
+                    "number": "1",
+                    "lang": "zh",
+                },
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            resp.raise_for_status()
+            payload = resp.json() or {}
             locations = payload.get("location") or []
             if str(payload.get("code") or "") == "200" and locations:
                 loc0 = locations[0] if isinstance(locations[0], dict) else {}
@@ -605,7 +719,6 @@ class VolcengineWeatherSearchService:
             request_payload.get("Query"),
         )
         try:
-            # 豆包定制搜索端点为公网 API，刻意禁用系统环境代理继承，防止被宿主机无效代理/NO_PROXY 配置阻断。
             client_kwargs: dict[str, Any] = {
                 "timeout": self._timeout_s,
                 "trust_env": False,
@@ -1195,7 +1308,6 @@ def _build_search_request(location: str, *, time_scope: str) -> dict[str, Any]:
         "Query": f"{location}{suffix_by_scope[time_scope]}",
         "SearchType": "web",
         "Count": 10,
-        # 若开启 NeedUrl=true 会意外过滤掉包含 WeatherCard 在内的结构化如意卡片结果。
         "Filter": {"NeedContent": False},
     }
 
@@ -1217,7 +1329,6 @@ def _find_weather_card(result: dict[str, Any]) -> dict[str, Any] | None:
         card = _weather_card_from_source(source)
         if card is not None:
             return card
-    # CardResults 为官方文档约定的结构化卡片来源；此兜底兼容将同一如意卡片内联在 WebResults 中的部署形态。
     for item in _dict_items(result.get("WebResults")):
         for source in (item, item.get("RuyiInfo")):
             if isinstance(source, dict):

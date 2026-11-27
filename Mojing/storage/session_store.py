@@ -50,7 +50,7 @@ class SessionStore:
         compressor: ContextCompressor | None = None,
         memory_extractor: ExtractCallback | None = None,
         memory_ledger_store: MemoryLedgerStore | None = None,
-        session_ttl: int = 1800,  # 不活跃超过此秒数时淘汰内存会话(默认 30 分钟)
+        session_ttl: int = 1800,
     ) -> None:
         self._llm = llm
         self._main_agent = main_agent
@@ -61,21 +61,11 @@ class SessionStore:
         self._memory_ledger_store = memory_ledger_store
         self._session_ttl = session_ttl
         self._sessions: dict[str, MojingSessionLoop] = {}
-        # session_key -> 当前持有内存中提示词/工具画像的所属租户标识。
-        # 当硬件设备发生解绑/换绑迁移时，设备会话保留历史对话正文，但必须为新绑定账号
-        # 重建租户作用域隔离的上下文与工具配置。
         self._session_tenants: dict[str, str] = {}
-        # session_key → 当前热装配能力。用于同一会话在 app / device 上下文间切换时
-        # 重建 tool_registry/context_builder，但保留消息历史。
         self._session_capabilities: dict[str, AgentCapabilities] = {}
-        # session_key → 当前热装配 journey stage。DB 里的 journey_json 是事实来源；
-        # 这里仅用于判断内存 MojingSessionLoop 是否需要刷新阶段 prompt。
         self._session_stages: dict[str, str] = {}
-        # session_key → 最后活跃时间戳(用于 TTL 淘汰)
         self._last_active: dict[str, float] = {}
-        # tenant_key → set of session_keys，用于 clear_tenant_sessions
         self._tenant_index: dict[str, set[str]] = {}
-        # session_key → asyncio.Lock，防止同一会话并发写
         self._locks: dict[str, asyncio.Lock] = {}
 
     @property
@@ -108,7 +98,6 @@ class SessionStore:
         """
         capabilities = capabilities or AgentCapabilities()
 
-        # TTL 淘汰：长时间不活跃的会话从内存中移除
         now = time.monotonic()
         if session_key in self._sessions:
             if now - self._last_active.get(session_key, 0) > self._session_ttl:
@@ -118,8 +107,6 @@ class SessionStore:
                 loop = self._sessions[session_key]
                 previous_tenant = self._session_tenants.get(session_key, tenant_key)
                 if previous_tenant != tenant_key:
-                    # 无论是否设备历史模式，只要当前会话归属租户发生变化（如解绑/换绑），
-                    # 必须立即驱逐上一任租户的内存消息与上下文快照，严防跨租户串号。
                     self._evict(session_key, keep_lock=True)
                 else:
                     stage = await self._current_stage(tenant_key)
@@ -154,7 +141,6 @@ class SessionStore:
                         )
                     return loop
 
-        # 冷启动：读租户当前 stage
         stage = await self._current_stage(tenant_key)
 
         builder = await self._main_agent.make_context_builder(
@@ -183,7 +169,6 @@ class SessionStore:
             on_context_compressed=_on_context_compressed,
         )
 
-        # 从数据库加载已有历史记录及 consolidated 指针
         if device_scoped_history:
             stored, last_consolidated = await self._repo.load_messages(
                 tenant_key,
@@ -310,7 +295,6 @@ class SessionStore:
             logger.warning("maybe_compress: update_consolidated failed: {}", exc)
             return False
 
-        # DB 落库成功后，再推进内存指针并触发 durable memory_extract。
         loop.messages = result.current
         loop.history_offset = new_ptr
         loop.consolidated_from = 0
@@ -323,7 +307,6 @@ class SessionStore:
             new_ptr,
         )
 
-        # 触发 durable memory_extract(入队本身同步等待，真正提取由 worker 异步执行)
         if self._memory_extractor is not None and dropped_messages:
             ledger = await self._create_memory_ledger(
                 tenant_key=tenant_key,
@@ -506,11 +489,9 @@ class SessionStore:
             if isinstance(append_result, tuple) and len(append_result) == 2:
                 actual_start_seq, inserted_count = append_result
             else:
-                # 兼容仅实现了旧版 append 接口契约的轻量测试或自定义会话仓储。
                 actual_start_seq, inserted_count = start_seq, len(new_msgs)
             verify = getattr(self._repo, "messages_persisted", None)
             if verify is None:
-                # 沿用轮次持久化核验机制引入之前编写的轻量测试/自定义仓储 append 契约。
                 return True
             return await verify(
                 tenant_key=tenant_key,
@@ -674,9 +655,6 @@ class SessionStore:
         return list(self._sessions.keys())
 
 
-# ------------------------------------------------------------------
-# 消息序列化辅助函数
-# ------------------------------------------------------------------
 
 
 def _normalize_tool_args(raw: Any) -> dict[str, Any]:

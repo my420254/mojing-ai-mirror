@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
-# 通用领域品牌/俗称 -> 通用成分/临床医学同义词映射表(不绑定任何特定个体用户)
 _DOMAIN_SYNONYMS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("达芙文", "阿达帕林"), "阿达帕林 维A酸"),
     (("泰尔丝", "异维a酸", "异维A酸"), "异维A酸 维A酸"),
@@ -165,7 +164,6 @@ def score_self_query_match(
             adj += 0.035
         else:
             date_ok = False
-            # 若同源其他日期的报告存在明确冲突的日期/月份，施加负向偏置降权
             if _BLOB_EXPLICIT_DATE_RE.search(low) or _BLOB_EXPLICIT_MONTH_RE.search(low):
                 adj -= 0.025
     elif constraints.must_year_tokens:

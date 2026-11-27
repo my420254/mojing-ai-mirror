@@ -36,7 +36,6 @@ from Mojing.runtime.session_ingress_protocol import (
 from Mojing.runtime.session_ingress_queue import SessionIngressQueue
 from Mojing.runtime.session_turn_result import SessionTurnResult, SessionTurnResultStore
 
-# 单轮执行回执状态到入口存储状态机更新方法的映射表
 _TURN_RESULT_TO_INGRESS_MARKER = {
     "delivered": "mark_delivered",
     "dropped": "mark_dropped",
@@ -45,13 +44,11 @@ _TURN_RESULT_TO_INGRESS_MARKER = {
     "failed": "mark_failed",
 }
 
-# 单轮执行器函数类型：入参为 SessionIngressItem，执行一轮完整的智能体推理并返回结果回执
 SessionTurnExecutor = Callable[
     [SessionIngressItem],
     Awaitable[SessionIngressDispatchResult | SessionTurnResult | None],
 ]
 
-# 终态通知回调函数类型：当消息进入终态时通知外部订阅者(如 WebSocket 前端推送)
 IngressTerminalCallback = Callable[[SessionIngressItem, str], Awaitable[None]]
 
 
@@ -81,10 +78,8 @@ class SessionTurnScheduler:
         self._drain_locks = drain_locks or ScopeLockRegistry()
         self._on_terminal = on_terminal
         self._result_store = result_store
-        # 记录当前正在占用大模型进行思考生成的会话集合
         self._busy_sessions: set[str] = set()
         self._busy_lock = asyncio.Lock()
-        # 将准入丢弃逻辑挂载到队列的入队前置拦截钩子中
         self._queue.add_admission_hook(self.should_drop_on_enqueue)
 
     async def is_idle(self, session_key: str) -> bool:
@@ -105,7 +100,6 @@ class SessionTurnScheduler:
             "drop_if_session_busy_or_user_arrives",
         }:
             return None
-        # 如果会话当前正忙，立刻给出丢弃原因，使其在入队瞬间直接进入 dropped 状态
         if await self.is_busy(item.session_key):
             return "best-effort ingress dropped because session was busy at submission"
         return None
@@ -121,23 +115,18 @@ class SessionTurnScheduler:
             int: 本次排空过程中成功递送并执行完毕的轮次数量 (delivered count)。
         """
         delivered = 0
-        # 1. 抢占当前会话的专属消费锁
         async with self._drain_locks.hold(f"session_ingress:{session_key}"):
             while True:
-                # 2. 如果会话正处于繁忙中，暂缓消费，等待当前运行轮次结束
                 if await self.is_busy(session_key):
                     return delivered
 
-                # 3. 原子认领队首排在第一位的合法消息(翻转为 dispatching 状态)
                 item = await self._queue.claim_next_queued(
                     session_key,
                     summary="dispatching session turn",
                 )
-                # 队列已彻底排空，没有待处理消息，退出循环
                 if item is None:
                     return delivered
 
-                # 4.1 校验关卡 A：检查消息在等待期间是否已超时过期
                 if item.is_expired():
                     await self._queue.store.mark_expired(
                         item.ingress_id,
@@ -146,7 +135,6 @@ class SessionTurnScheduler:
                     await self._notify_terminal(item, "expired")
                     continue
 
-                # 4.2 校验关卡 B：检查是否已被后续带有相同 dedupe_key 的更新消息覆盖作废
                 if await self._is_superseded(item):
                     await self._queue.store.mark_superseded(
                         item.ingress_id,
@@ -155,7 +143,6 @@ class SessionTurnScheduler:
                     await self._notify_terminal(item, "superseded")
                     continue
 
-                # 4.3 校验关卡 C：检查是否有更新的真实用户消息到达，促使本条尽力而为通知主动让路
                 if await self._is_preempted(item):
                     await self._queue.store.mark_dropped(
                         item.ingress_id,
@@ -164,13 +151,10 @@ class SessionTurnScheduler:
                     await self._notify_terminal(item, "dropped")
                     continue
 
-                # 5. 正式将当前会话标记为 Busy(繁忙占用状态)
                 await self._set_busy(session_key, True)
                 try:
-                    # 6. 调用真正的智能体单轮执行函数(如运行 ReAct 推理)
                     result = await self._execute_turn(item)
                 except Exception as exc:
-                    # 7. 异常熔断自愈：捕获未预料异常，记录失败回执，确保会话不被死锁
                     error = str(exc) or exc.__class__.__name__
                     await self._save_result(
                         SessionTurnResult(
@@ -186,7 +170,6 @@ class SessionTurnScheduler:
                     )
                     await self._notify_terminal(item, "failed")
                 else:
-                    # 8.1 若返回的是结构化的 SessionTurnResult 回执
                     if isinstance(result, SessionTurnResult):
                         await self._save_result(result)
                         delivered_delta = await self._mark_from_turn_result(
@@ -196,7 +179,6 @@ class SessionTurnScheduler:
                         await self._notify_terminal(item, result.status)
                         continue
 
-                    # 8.2 若返回的是 SessionIngressDispatchResult 或 None
                     outcome = result or SessionIngressDispatchResult.delivered()
                     if outcome.status == "dropped":
                         await self._save_result(
@@ -225,7 +207,6 @@ class SessionTurnScheduler:
                         await self._notify_terminal(item, "delivered")
                         delivered += 1
                 finally:
-                    # 9. 无论执行成功与否，无条件释放会话的 Busy 状态，允许后续轮次继续推进
                     await self._set_busy(session_key, False)
 
     async def _is_superseded(self, item: SessionIngressItem) -> bool:
@@ -299,7 +280,6 @@ class SessionTurnScheduler:
             )
             return 0
 
-        # 反射调用对应的 mark_* 方法(如 mark_delivered)
         marker = getattr(self._queue.store, marker_name)
         await marker(
             item.ingress_id,

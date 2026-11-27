@@ -417,8 +417,6 @@ class PostprocessHook(PostrunHook):
     def __init__(self, llm: LLMProvider, document_repo: DocumentRepository) -> None:
         self._llm = llm
         self._doc_repo = document_repo
-        # 系统提示 = postprocess.md 规则 + USER.md 格式骨架(都稳定不变)
-        # → 整体进 prefix cache，每轮 LLM 调用都能复用，省 prefill
         self._system_prompt = _build_system_prompt(
             _load_postprocess_prompt(),
             _load_user_md_template(),
@@ -440,7 +438,6 @@ class PostprocessHook(PostrunHook):
             )
 
     async def _run(self, ctx: TurnContext) -> TaskExecutionResult:
-        # 获取该租户当前的动态文档(可能为空，新用户首次写入)
         user_md = await self._doc_repo.get(ctx.tenant_key, "USER.md")
         soul_md = await self._doc_repo.get(ctx.tenant_key, "SOUL.md")
 
@@ -455,7 +452,6 @@ class PostprocessHook(PostrunHook):
             postprocess_hints=list(ctx.postprocess_hints or []),
         )
 
-        # 为该租户构建一个全新的 ToolRegistry，注册局部文档 patch 工具
         registry = ToolRegistry()
         changed_docs: list[str] = []
         for tool in (
@@ -480,7 +476,6 @@ class PostprocessHook(PostrunHook):
         )
 
         error_message: str | None = None
-        # 消费循环事件——仅关注副作用(文档写入)
         async for event in loop.run(input_text):
             if getattr(event, "type", None) == "error":
                 error_message = getattr(event, "message", "")

@@ -145,7 +145,6 @@ class SessionIngressStore(Protocol):
 class InMemorySessionIngressStore:
     """进程内内存型会话入口存储实现(协程安全互斥锁保护，开箱即用)"""
 
-    # 处于未决状态的状态集合
     _PENDING_STATUSES = {"queued", "dispatching"}
 
     def __init__(self) -> None:
@@ -175,7 +174,6 @@ class InMemorySessionIngressStore:
             ]
             if not queued:
                 return None
-            # 按照 (优先级, 创建时间, ID) 进行多级加权排序
             queued.sort(key=_pending_sort_key)
             return queued[0]
 
@@ -194,10 +192,8 @@ class InMemorySessionIngressStore:
             ]
             if not queued:
                 return None
-            # 排序挑选最应该执行的项
             queued.sort(key=_pending_sort_key)
             item = queued[0]
-            # 原子更新为派发中状态
             updated = replace(
                 item,
                 status="dispatching",
@@ -246,7 +242,6 @@ class InMemorySessionIngressStore:
             ]
             if not candidates:
                 return None
-            # 倒序排列，优先返回最新鲜的那条候选消息
             candidates.sort(
                 key=lambda item: (item.created_at_ms, item.ingress_id), reverse=True
             )

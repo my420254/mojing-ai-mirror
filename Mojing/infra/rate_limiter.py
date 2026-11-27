@@ -27,8 +27,6 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# 在 Redis 服务端原子执行的令牌桶补充与扣减 Lua 脚本
-# 按墙钟经过时间懒惰计算新增令牌并完成原子扣减，消除 Read-Modify-Write 竞态
 _LUA_TOKEN_BUCKET = """
 local key = KEYS[1]
 local capacity = tonumber(ARGV[1])
@@ -64,9 +62,9 @@ end
 
 
 class Priority(str, Enum):
-    HIGH = "high"  # 实时硬件语音交互 / 前台活跃用户对话
-    NORMAL = "normal"  # 标准小程序图文咨询请求
-    LOW = "low"  # 后台系统唤醒 / 预缓存 / 批量异步同步任务
+    HIGH = "high"
+    NORMAL = "normal"
+    LOW = "low"
 
 
 @dataclass
@@ -103,13 +101,13 @@ class MultiTierAgentRateLimiter:
         self,
         *,
         redis_client: Any | None = None,
-        tenant_rate_per_sec: float = 0.2,  # 单租户令牌恢复速率(约每分钟 12 次请求)
-        tenant_burst: int = 6,  # 前台交互对话允许的短时突发请求桶容量
+        tenant_rate_per_sec: float = 0.2,
+        tenant_burst: int = 6,
         model_name: str = "doubao-pro",
-        model_rpm: int = 180,  # 上游商用大模型 API 每分钟请求数(RPM)配额上限
-        model_tpm: int = 300_000,  # 上游商用大模型每分钟吞吐 Token 数(300,000 TPM)上限
-        max_global_inflight: int = 35,  # 与 PostgreSQL 连接池(20)+ 有界排队容量匹配的全局在途并发上限
-        shed_threshold_ratio: float = 0.80,  # 当在途并发达到 80% 水位时触发低优先级后台唤醒降载
+        model_rpm: int = 180,
+        model_tpm: int = 300_000,
+        max_global_inflight: int = 35,
+        shed_threshold_ratio: float = 0.80,
         key_prefix: str = "mojing:ratelimit",
     ) -> None:
         self.redis = redis_client
@@ -120,7 +118,6 @@ class MultiTierAgentRateLimiter:
         self.model_tpm = model_tpm
         self.key_prefix = key_prefix
 
-        # 用于 Redis 不可用时的进程内本地兜底令牌桶映射
         self._tenant_buckets: dict[str, TokenBucket] = {}
         self.model_rpm_bucket = TokenBucket(
             capacity=model_rpm / 3.0, refill_rate_per_sec=model_rpm / 60.0
@@ -134,7 +131,6 @@ class MultiTierAgentRateLimiter:
         self._inflight = 0
         self._lock = asyncio.Lock()
 
-        # 限流拦截与放行统计遥测指标
         self.total_admitted: int = 0
         self.total_rejected: int = 0
         self.total_shedded: int = 0
@@ -180,9 +176,7 @@ class MultiTierAgentRateLimiter:
         estimated_tokens: int = 1000,
     ) -> tuple[bool, str]:
         """对进入网关的请求依次执行非阻塞三层准入评估(全局并发/降载 -> 单租户桶 -> 模型 RPM/TPM)。"""
-        # 第一阶段：快速占位内存并发计数器(耗时 < 0.005ms，杜绝在持锁期间发起网络 I/O)
         async with self._lock:
-            # 第一层门槛：全局在途并发控制与基于优先级的过载降载
             if self._inflight >= self.max_global_inflight:
                 self.total_rejected += 1
                 self.rejection_reasons["global_concurrency_saturated"] = (
@@ -199,15 +193,12 @@ class MultiTierAgentRateLimiter:
                 )
                 return False, "load_shed_low_priority_activation"
 
-            # 预占在途并发槽位
             self._inflight += 1
 
-        # 第二阶段：无锁执行 Redis 令牌桶校验(支持多请求并行与超时保护)
         admitted = True
         reject_reason = ""
 
         try:
-            # 第二层门槛：单租户分布式令牌桶(优先 Redis，异常时回退本地内存桶)
             admitted_tenant = False
             if self.redis is not None:
                 try:
@@ -239,14 +230,12 @@ class MultiTierAgentRateLimiter:
                 admitted = False
                 reject_reason = "tenant_rate_limit_exceeded"
             else:
-                # 第三层门槛：下游大模型全局 RPM 与 TPM 余量校验
                 admitted_model = False
                 if self.redis is not None:
                     try:
                         rpm_key = f"{self.key_prefix}:model_rpm:{self.model_name}"
                         tpm_key = f"{self.key_prefix}:model_tpm:{self.model_name}"
 
-                        # 并行并发获取 RPM 与 TPM 令牌，节省 50% 网络延迟
                         res_rpm, res_tpm = await asyncio.wait_for(
                             asyncio.gather(
                                 self._redis_consume(
@@ -296,7 +285,6 @@ class MultiTierAgentRateLimiter:
             admitted = False
             reject_reason = "rate_limiter_internal_error"
 
-        # 第三阶段：校验结果收敛与计数器回退
         if not admitted:
             async with self._lock:
                 if self._inflight > 0:

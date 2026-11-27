@@ -30,10 +30,6 @@ if TYPE_CHECKING:
     from Mojing.dream.protocol import DreamCandidate
 
 
-# 信号优先级 (DreamSignalPriority):
-# - "low": 低优先级(如常规例行闲时巡检)。
-# - "normal": 普通优先级(如正常完成一轮复杂诊断后的沉淀)。
-# - "high": 高优先级(如突发严重报错后的故障复盘,需优先做梦吸取教训)。
 DreamSignalPriority = Literal["low", "normal", "high"]
 
 

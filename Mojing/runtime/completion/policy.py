@@ -25,14 +25,13 @@ from typing import Literal, Protocol
 
 from Mojing.runtime.completion.event import RuntimeCompletionEvent
 
-# 路由决策动作类型枚举
 RuntimeCompletionRouteDecisionAction = Literal[
-    "store_only",  # 仅存库，不作任何外部输出
-    "keep_pending",  # 暂时挂起，等待会话空闲后再评估
-    "provider_pending",  # 挂起等待下次对话，注入 AttentionProvider
-    "system_activation",  # 发起主动系统唤醒，敲门通知
-    "drop",  # 策略性主动丢弃
-    "expired",  # 超时失效
+    "store_only",
+    "keep_pending",
+    "provider_pending",
+    "system_activation",
+    "drop",
+    "expired",
 ]
 
 
@@ -86,50 +85,41 @@ class DefaultRuntimeCompletionRoutePolicy:
         session_busy: bool,
     ) -> RuntimeCompletionRouteDecision:
         """执行决策推导"""
-        # 1. 优先检查生命周期是否已超时
         if event.is_expired():
             return RuntimeCompletionRouteDecision("expired", "completion event expired")
 
         policy = event.delivery_policy
 
-        # 2. 纯记录策略
         if policy == "record_only":
             return RuntimeCompletionRouteDecision("store_only", "silent completion")
 
-        # 3. 仅下轮上下文注入策略
         if policy == "next_turn_context":
             return RuntimeCompletionRouteDecision(
                 "provider_pending", "provider-only completion"
             )
 
-        # 4. 仅外部消费策略
         if policy == "external_only":
             return RuntimeCompletionRouteDecision(
                 "store_only", "external-only completion"
             )
 
-        # 5. 强行提醒策略
         if policy == "force_notify":
             return RuntimeCompletionRouteDecision(
                 "system_activation", "activation requested"
             )
 
-        # 6. 空闲时提醒策略(忙时挂起等待)
         if policy == "notify_when_idle":
             if session_busy:
                 return RuntimeCompletionRouteDecision("keep_pending", "session busy")
             return RuntimeCompletionRouteDecision("system_activation", "session idle")
 
-        # 7. 空闲提醒或忙时代偿降级策略(工业界最佳体验实践)
         if policy == "notify_or_next_turn":
             if session_busy:
-                # 巧妙降级：正在聊别的，不弹窗插话，下轮用户说话时由大模型自然告知
                 return RuntimeCompletionRouteDecision(
                     "provider_pending", "session busy"
                 )
             return RuntimeCompletionRouteDecision("system_activation", "session idle")
 
-        # 兜底保底
         return RuntimeCompletionRouteDecision(
             "provider_pending", "unknown policy fallback"
         )

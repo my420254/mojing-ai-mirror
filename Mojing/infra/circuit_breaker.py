@@ -70,13 +70,11 @@ class CircuitBreaker:
         self._last_state_change = time.monotonic()
         self._lock = asyncio.Lock()
 
-        # 滑动窗口样本双端队列，元素结构为：(单调时钟时间戳, 是否成功: bool)
         self._window: deque[tuple[float, bool]] = deque()
         self._consecutive_failures = 0
         self._half_open_successes = 0
         self._half_open_in_flight = 0
 
-        # 进程生命周期累计统计计数器
         self.total_calls = 0
         self.total_trips = 0
         self.total_fast_fails = 0

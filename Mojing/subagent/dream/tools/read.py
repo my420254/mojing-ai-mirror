@@ -162,7 +162,7 @@ class ReadDocumentTool(Tool):
         "properties": {
             "doc_name": {
                 "type": "string",
-                "enum": ["USER.md", "SOUL.md", "SKIN_DIARY_TODO.md"],
+                "enum": ["USER.md", "SKIN_NOTES.md", "SOUL.md", "SKIN_DIARY_TODO.md"],
             },
         },
         "required": ["doc_name"],

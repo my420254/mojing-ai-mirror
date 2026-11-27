@@ -365,8 +365,6 @@ def phrase_supported(phrase: str, allowed: str) -> bool:
             cat_lower = category.lower()
             if name_lower in allowed_lower and cat_lower in allowed_lower:
                 return True
-            # 允许同条产品记录内的合规简称/省略系列名(如「修丽可色修精华」匹配「修丽可植萃舒缓亮妍精华露(色修)」)，
-            # 通过按行与 JSON 对象边界切分单品记录，严格禁止跨不同产品的拼凑幻觉。
             if len(name) >= 4:
                 chunks = re.split(r"[\n{}]+", allowed_lower)
                 for chunk in chunks:

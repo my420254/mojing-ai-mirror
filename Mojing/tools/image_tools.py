@@ -155,7 +155,6 @@ class AnalyzeImageTool(Tool):
         eff_owner = str(owner_user_id or "").strip() or None
         eff_binding = str(binding_id or "").strip() or None
 
-        # 解析图片：本轮上传 → 本轮硬件回图 → 最近存库
         image_ref = ""
         source = "explicit"
         if eff_media:
@@ -386,9 +385,10 @@ class AnalyzeImageTool(Tool):
             message_focus=self._submitted_message_focus(),
             model_guidance=(
                 "本工具结果只表示图片分析任务已提交，不代表分析完成。"
-                "工具返回后只做任务提交状态回馈：告诉用户图片分析已经开始，结果出来后会同步。"
+                "工具返回后直接告诉用户图片分析已经开始处理，结果出来后会同步。"
+                "若用户同时要求生成深度报告或肌肤日记，可自然承诺“等分析完成后会自动为你生成”，"
+                "本轮严禁再调用 check_runtime_status、deep_research 或 generate_skin_diary。"
                 "不要复述工具调用前已经说过的图片观察，不要说分析、肌肤日记或报告已经完成。"
-                "肤况同步成功后系统自动生成日记，不再询问是否更新，也不要重复手动提交。"
             ),
         )
 

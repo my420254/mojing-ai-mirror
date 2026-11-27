@@ -46,10 +46,27 @@ def _get_store_and_worker(
         request.app.state, "ingest_worker", None
     )
     if worker is None:
-        from Mojing.storage.safety_ontology_repo import SafetyOntologyRepo
+        from Mojing.storage.document_repo import DocumentRepository
 
+        doc_repo = (
+            getattr(container, "doc_repo", None)
+            or getattr(container, "document_repo", None)
+            if container is not None
+            else None
+        )
+        if doc_repo is None and db is not None:
+            doc_repo = DocumentRepository(
+                db,
+                redis_client=getattr(container, "redis_client", None)
+                if container is not None
+                else None,
+            )
         worker = PersonalDocIngestWorker(
-            store, safety_ontology_repo=SafetyOntologyRepo(db)
+            store,
+            document_repo=doc_repo,
+            dream_wakeup=getattr(container, "dream_wakeup", None)
+            if container is not None
+            else None,
         )
         request.app.state.ingest_worker = worker
     return store, worker

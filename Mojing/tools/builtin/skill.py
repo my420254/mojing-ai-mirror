@@ -30,8 +30,6 @@ SKILL_UNLOCK_TOOLS: dict[str, tuple[str, ...]] = {
     "deep_report.offer": ("deep_research", "analyze_image", "unload_skill"),
     "skin_diary.offer_refresh": ("generate_skin_diary", "analyze_image", "unload_skill"),
     "device_connection_help": ("device_command", "device_status", "unload_skill"),
-    "reminder": ("manage_reminder", "unload_skill"),
-    "memory": ("remember", "unload_skill"),
 }
 
 
@@ -44,17 +42,14 @@ class LoadSkillTool(Tool):
                  本工具仅向会话历史记录返回极短的确认通知，节省长期记忆 Token。
     """
 
-    # 工具唯一标识
     name = "load_skill"
 
-    # 引导 LLM 在明确进入特定场景时先行加载对应技能，并规范过渡话术行为
     description = (
         "按需加载本地 SKILL.md 场景规则并解锁对应专属工具。"
         "进入护肤柜变更、深度报告、肌肤日记、提醒或硬件控制场景前先调用本工具；"
         "调用当轮仅输出极短过渡句，正式回复等加载完成后再输出。"
     )
 
-    # 参数 Schema
     parameters = {
         "type": "object",
         "properties": {
@@ -66,10 +61,8 @@ class LoadSkillTool(Tool):
         "required": ["name"],
     }
 
-    # 加载了新技能指南，模型需要基于最新指导继续输出
     needs_followup = True
 
-    # 运行时状态治理分类(修改 ContextBuilder 激活技能集合，严禁走只读缓存或跳过 execute)
     tool_category = "runtime_governance"
     read_only = False
     cacheable = False
@@ -103,7 +96,6 @@ class LoadSkillTool(Tool):
             - scene 模式下返回简短激活确认并注入 Prompt 尾部；
             - observation 模式下返回完整技能 Markdown 文本
         """
-        # 1. 基础上下文健全性防御检查
         if self._context_builder is None:
             return ToolResult(
                 content="Error: context_builder is not available for load_skill",
@@ -118,7 +110,6 @@ class LoadSkillTool(Tool):
         if not skill_name:
             return ToolResult(content="Error: skill name is required", ok=False)
 
-        # 2. 触发 ContextBuilder 激活逻辑，获取该技能的物化模式 (materialization: "scene" 或 "observation")
         try:
             materialization = self._context_builder.activate_skill(skill_name)
         except KeyError as exc:
@@ -132,9 +123,6 @@ class LoadSkillTool(Tool):
         if unlock_names and self._exposure_state is not None and hasattr(self._exposure_state, "expose"):
             self._exposure_state.expose(*unlock_names)
 
-        # 3. 分支 A：场景技能 (scene skill)
-        # 该模式下，技能全文已通过 activate_skill 挂入 ContextBuilder，在后续 prompt 拼装时常驻 System Prompt 动态尾部。
-        # 这里返回给 LLM 的只需是一条极短的确认通知，指导模型不要重复前言，专注进行后续场景问答。
         if materialization == "scene":
             return ToolResult(
                 content=(
@@ -147,8 +135,6 @@ class LoadSkillTool(Tool):
                 metadata={"skill_name": skill_name, "materialization": materialization},
             )
 
-        # 4. 分支 B：观察型技能 (observation skill)
-        # 该模式下，技能全文直接作为常规工具返回结果嵌入当前轮的消息序列中。
         try:
             body = self._context_builder.render_skill_body(skill_name)
         except Exception as exc:
@@ -172,16 +158,13 @@ class UnloadSkillTool(Tool):
     彻底避免“上一场景的陈旧规约污染后续无关联对话”。
     """
 
-    # 工具唯一标识
     name = "unload_skill"
 
-    # 供 LLM 理解的退出场景判定指导
     description = (
         "当当前 scene 已完成、已不相关，或用户明显切到别的话题时，调用本工具退出已激活的 scene skill。"
         "退出后，不要继续按该 skill 的流程推进。"
     )
 
-    # 参数 Schema
     parameters = {
         "type": "object",
         "properties": {
@@ -193,7 +176,6 @@ class UnloadSkillTool(Tool):
         "required": ["name"],
     }
 
-    # 卸载技能通常代表场景收尾，无需强制触发后续轮次
     needs_followup = False
     tool_category = "runtime_governance"
     read_only = False
@@ -229,10 +211,8 @@ class UnloadSkillTool(Tool):
         if not skill_name:
             return ToolResult(content="Error: skill name is required", ok=False)
 
-        # 从 ContextBuilder 的激活技能集合中移除
         self._context_builder.deactivate_skill(skill_name)
 
-        # 结果无需持久化沉淀到长程历史 (persist_to_history=False)，纯粹作为即时调度的内存态切换
         return ToolResult(
             content=f"Deactivated scene skill '{skill_name}'.",
             ok=True,

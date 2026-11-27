@@ -47,14 +47,13 @@ def build_sessions(
         admission_context_factory=dream_admission.build,
     )
 
-    # 在线会话滑窗压缩使用零延迟确定性锚点提取(llm=None, <1ms)，彻底杜绝同步阻塞用户首字 TTFT；
-    # 深度大模型长期记忆提炼由 maybe_compress 入队的 memory_extract 后台 worker 异步完成。
     main_compressor = ContextCompressor(
         llm=None,
-        max_tokens=6000,
-        target_tokens=3500,
-        min_keep_tokens=2000,
+        max_tokens=2200,
+        target_tokens=1200,
+        min_keep_tokens=500,
         keep_recent_messages=10,
+        max_messages=20,
         summary_timeout_s=2.5,
         include_summary_message=False,
     )

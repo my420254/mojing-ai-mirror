@@ -36,7 +36,6 @@ def make_obligation_extract_executor(
         p = task.payload
         execution_facts = p.get("execution_facts")
         if not isinstance(execution_facts, dict):
-            # 滚动发布期间仅排空历史旧版载荷格式入队的存量任务，绝不在新任务中重新引入旧格式。
             execution_facts = {
                 "media": p.get("media"),
                 "tool_calls": p.get("tool_calls"),
@@ -62,6 +61,15 @@ def make_obligation_extract_executor(
         if result.status == "succeeded":
             try:
                 await _dispatch_ready_image_obligations(
+                    runtime_task_repo=runtime_task_repo,
+                    obligation_repo=obligation_repo,
+                    runtime=runtime,
+                    skin_profile_repo=skin_profile_repo,
+                    document_repo=document_repo,
+                    tenant_key=p["tenant_key"],
+                    source_session_key=p["session_key"],
+                )
+                await _dispatch_ready_deep_report_obligations(
                     runtime_task_repo=runtime_task_repo,
                     obligation_repo=obligation_repo,
                     runtime=runtime,
@@ -167,6 +175,66 @@ async def _dispatch_ready_image_obligations(
         ),
         profile_id=profile_id,
         source_task_id=source_task_id,
+        document_repo=document_repo,
+        skin_profile_context=skin_profile_context,
+    )
+
+
+async def _dispatch_ready_deep_report_obligations(
+    *,
+    runtime_task_repo: Any | None,
+    obligation_repo: Any | None,
+    runtime: RuntimeServices | None,
+    skin_profile_repo: Any | None,
+    document_repo: Any | None,
+    tenant_key: str,
+    source_session_key: str,
+) -> list[dict[str, Any]]:
+    """当深度报告在冷路径抽提期间已提前完成时，立即补偿派发挂起的待办。"""
+    tenant_key = str(tenant_key or "").strip()
+    if (
+        not tenant_key
+        or runtime_task_repo is None
+        or obligation_repo is None
+        or runtime is None
+    ):
+        return []
+
+    latest = await runtime_task_repo.find_latest_task_for(
+        tenant_key=tenant_key,
+        task_type=MojingTaskType.DEEP_RESEARCH,
+    )
+    if str((latest or {}).get("status") or "").strip().lower() != "succeeded":
+        return []
+
+    source_task_id = str((latest or {}).get("task_id") or "")
+    report_id = str((latest or {}).get("business_ref_id") or source_task_id or "")
+    skin_profile_context = await resolve_latest_skin_profile_context(
+        tenant_key=tenant_key,
+        runtime_task_repo=runtime_task_repo,
+        skin_profile_repo=skin_profile_repo,
+        source_task_id="",
+    )
+    profile_id = skin_profile_context.get("profile_id")
+    if not profile_id and skin_profile_repo is not None:
+        profile = await skin_profile_repo.get_latest(tenant_key)
+        profile_id = (profile or {}).get("profile_id")
+
+    from Mojing.runtime.obligations import (
+        DEPENDENCY_DEEP_REPORT_SUCCEEDED,
+        dispatch_obligations_for_dependency,
+    )
+
+    return await dispatch_obligations_for_dependency(
+        obligation_repo=obligation_repo,
+        runtime=runtime,
+        tenant_key=tenant_key,
+        dependency_type=DEPENDENCY_DEEP_REPORT_SUCCEEDED,
+        source_session_key=source_session_key,
+        profile_id=profile_id,
+        source_task_id=source_task_id,
+        dependency_business_ref_type="deep_report_result",
+        dependency_business_ref_id=report_id,
         document_repo=document_repo,
         skin_profile_context=skin_profile_context,
     )

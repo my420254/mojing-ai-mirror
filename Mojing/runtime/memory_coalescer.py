@@ -128,7 +128,7 @@ class TenantTaskCoalescer(Generic[T]):
                         if self._on_error is not None:
                             self._on_error(tenant_key, exc)
         except asyncio.CancelledError:
-            pass  # close() 主动停止合并器时的预期取消收敛
+            pass
         finally:
             cur = self._tasks.get(tenant_key)
             if cur is asyncio.current_task():

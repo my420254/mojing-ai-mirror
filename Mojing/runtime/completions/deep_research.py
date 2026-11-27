@@ -28,10 +28,20 @@ class DeepResearchCompletionCoordinator:
         runtime_task_repo: Any,
         activation_service: RuntimeActivationService | None = None,
         deep_research_service: DeepResearchServiceClient | None = None,
+        obligation_repo: Any | None = None,
+        runtime: Any | None = None,
+        document_repo: Any | None = None,
+        skin_profile_repo: Any | None = None,
+        dream_wakeup: Any | None = None,
     ) -> None:
         self.runtime_task_repo = runtime_task_repo
         self.activation_service = activation_service
         self.deep_research_service = deep_research_service
+        self.obligation_repo = obligation_repo
+        self.runtime = runtime
+        self.document_repo = document_repo
+        self.skin_profile_repo = skin_profile_repo
+        self.dream_wakeup = dream_wakeup
 
     async def handle_completed(
         self,
@@ -125,6 +135,65 @@ class DeepResearchCompletionCoordinator:
                 logger.warning(
                     "deep_research completion auto-ingest to PersonalRagStore failed: {}",
                     exc,
+                )
+        tenant_key_resolved = _tenant_key(
+            envelope=envelope, payload=payload, task=updated
+        )
+        rep_id_resolved = result_id or task_id
+        if (
+            self.obligation_repo is not None
+            and self.runtime is not None
+            and tenant_key_resolved
+        ):
+            try:
+                from Mojing.runtime.obligations import (
+                    DEPENDENCY_DEEP_REPORT_SUCCEEDED,
+                    dispatch_obligations_for_dependency,
+                )
+                from Mojing.services.skin_profile_context import (
+                    resolve_latest_skin_profile_context,
+                )
+
+                skin_ctx = await resolve_latest_skin_profile_context(
+                    tenant_key=tenant_key_resolved,
+                    runtime_task_repo=self.runtime_task_repo,
+                    skin_profile_repo=self.skin_profile_repo,
+                    source_task_id="",
+                )
+                await dispatch_obligations_for_dependency(
+                    obligation_repo=self.obligation_repo,
+                    runtime=self.runtime,
+                    tenant_key=tenant_key_resolved,
+                    dependency_type=DEPENDENCY_DEEP_REPORT_SUCCEEDED,
+                    source_session_key=_source_session_key(
+                        envelope=envelope,
+                        payload=payload,
+                        task=updated,
+                        tenant_key=tenant_key_resolved,
+                    ),
+                    profile_id=skin_ctx.get("profile_id"),
+                    source_task_id=task_id,
+                    dependency_business_ref_type=result_ref_type,
+                    dependency_business_ref_id=rep_id_resolved,
+                    document_repo=self.document_repo,
+                    skin_profile_context=skin_ctx,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "deep_research completion obligation dispatch failed: {}", exc
+                )
+        emit_signal = getattr(self.dream_wakeup, "emit_business_signal", None)
+        if callable(emit_signal) and tenant_key_resolved:
+            try:
+                await emit_signal(
+                    tenant_key=tenant_key_resolved,
+                    signal_type="deep_report_completed",
+                    source_id=rep_id_resolved,
+                    reason="deep report completed",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "deep_research completion dream wakeup signal failed: {}", exc
                 )
         await self._enqueue_completion_activation(
             envelope=envelope,

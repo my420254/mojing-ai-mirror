@@ -35,6 +35,7 @@ def skin_diary_document_provider(document_repo) -> DocumentContextProvider:
         document_repo=document_repo,
         specs=[
             DocumentContextSpec("USER.md", _plain_document),
+            DocumentContextSpec("SKIN_NOTES.md", _plain_document),
             DocumentContextSpec("SOUL.md", _format_soul_document),
             DocumentContextSpec(SKIN_DIARY_TODO_DOC, _format_skin_diary_todo_document),
         ],

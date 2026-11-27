@@ -23,6 +23,7 @@ from Mojing.runtime.activations import build_skin_diary_completion_activation
 from Mojing.runtime.executors.deep_report import (
     _ensure_external_skin_analysis,
     _resolve_reachable_image_url,
+    _update_backend_task,
 )
 from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from Mojing.services._pg_helpers import is_uuid, parse_json_list
@@ -123,7 +124,6 @@ async def _execute_external_skin_diary(
                     """,
                     tenant_key,
                 )
-                # 仅认魔镜硬件当日抓拍的自拍，绝不盲抓聊天框上传的化妆品/商品图片或昨日旧图
                 ma_row = await conn.fetchrow(
                     """
                     SELECT id::text AS asset_id, created_at
@@ -429,12 +429,27 @@ async def _execute_external_skin_diary(
             "diary": diary_content,
         }
     }
+    await _update_backend_task(
+        db,
+        task.task_id,
+        status="completed",
+        stage="completed",
+        progress_percent=100,
+        content_id=diary_id,
+        result_summary=summary,
+    )
 
     if activation_service is not None:
         try:
+            origin_session = str(
+                payload.get("origin_session_key")
+                or payload.get("session_id")
+                or session_key
+                or ""
+            ).strip()
             req = build_skin_diary_completion_activation(
                 tenant_key=tenant_key,
-                source_session_key=session_key,
+                source_session_key=origin_session,
                 task_id=task.task_id,
                 result_ref_type="skin_diary_result",
                 result_id=diary_id,

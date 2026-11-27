@@ -12,6 +12,7 @@ from Mojing.runtime.task_types import MojingTaskType
 
 
 DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED = "image_analysis_succeeded"
+DEPENDENCY_DEEP_REPORT_SUCCEEDED = "deep_report_succeeded"
 DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED = "cabinet_product_research_succeeded"
 ACTION_GENERATE_SKIN_DIARY = "generate_skin_diary"
 ACTION_GENERATE_DEEP_REPORT = "generate_deep_report"
@@ -89,13 +90,28 @@ def _build_skin_diary_generation_task(
         return None
 
     payload = dict(obligation.get("payload") or {})
+    dependency_type = str(obligation.get("dependency_type") or "").strip()
+    is_after_deep_report = dependency_type == DEPENDENCY_DEEP_REPORT_SUCCEEDED
     evidence = obligation.get("evidence") or {}
     evidence_text = _evidence_text(evidence)
     session_key = str(payload.get("session_key") or f"skin_diary:{tenant_key}").strip()
     generation_input = dict(payload.get("generation_input") or {})
     generation_input.setdefault("source", "mixed")
-    generation_input.setdefault("evidence", evidence_text or "用户要求在图片分析完成后同步今日护肤计划。")
-    generation_input.setdefault("regeneration_reason", "user_requested_after_image_analysis")
+    generation_input.setdefault(
+        "evidence",
+        evidence_text
+        or (
+            "用户要求在深度分析报告生成完成后同步生成今日肌肤日记。"
+            if is_after_deep_report
+            else "用户要求在图片分析完成后同步今日护肤计划。"
+        ),
+    )
+    generation_input.setdefault(
+        "regeneration_reason",
+        "user_requested_after_deep_report"
+        if is_after_deep_report
+        else "user_requested_after_image_analysis",
+    )
     notes = str(generation_input.get("notes") or "").strip()
     context_note = _compact_json({
         "obligation_id": obligation_id,
@@ -112,6 +128,11 @@ def _build_skin_diary_generation_task(
         or source_session_key
         or f"main:{tenant_key}"
     ).strip()
+    notify_query = (
+        "[系统通知] 用户之前要求深度分析报告生成完成后同步生成今日肌肤日记，当前深度分析报告已完成。"
+        if is_after_deep_report
+        else "[系统通知] 用户之前要求图片分析完成后同步今日护肤计划，当前图片分析已完成。"
+    )
     task = TaskEnvelope(
         task_type=MojingTaskType.SKIN_DIARY_GENERATION,
         payload={
@@ -126,7 +147,7 @@ def _build_skin_diary_generation_task(
             "profile_id": profile_id,
             "source_task_id": source_task_id,
             "obligation_id": obligation_id,
-            "query": "[系统通知] 用户之前要求图片分析完成后同步今日护肤计划，当前图片分析已完成。",
+            "query": notify_query,
             "user_md": str(user_profile or ""),
             "skin_profile": dict(skin_profile_context or {}),
             "generation_input": generation_input,

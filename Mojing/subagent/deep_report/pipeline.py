@@ -63,7 +63,7 @@ class FormulaGroup(BaseModel):
 
 class SignalItem(BaseModel):
     name: str = ""
-    type: str = "mixed"  # 成因类型枚举：exogenous(外源刺激)| endogenous(内源体质)| mixed(混合型)
+    type: str = "mixed"
     areas: list[str] = Field(default_factory=list)
     locationText: str = ""
     count: int = 1
@@ -746,7 +746,6 @@ async def run_deep_research_pipeline(
 
     executed: list[str] = list(state.get("executed_steps") or [])
 
-    # 步骤 1：制定深度研究检索计划(plan)
     if "plan" not in executed:
         if crash_before_step == "plan":
             raise SimulatedWorkerCrashError("simulated crash before step: plan")
@@ -797,7 +796,6 @@ async def run_deep_research_pipeline(
         state["executed_steps"] = executed
         await _save()
 
-    # 步骤 2 与步骤 3：多源并行检索 <-> 成分过敏冲突检查(若命中敏感冲突则回环检索安全替代品)
     while True:
         if "retrieve" not in executed or state.get("needs_re_retrieve"):
             if crash_before_step == "retrieve":
@@ -903,7 +901,6 @@ async def run_deep_research_pipeline(
                 continue
         break
 
-    # 步骤 4：生成对齐的 5 个报告分栏文本并持久化落盘(纯轻量步进函数实现，无 LangGraph 状态机开销)
     if "write_tabs" not in executed:
         if crash_before_step == "write_tabs":
             raise SimulatedWorkerCrashError("simulated crash before step: write_tabs")

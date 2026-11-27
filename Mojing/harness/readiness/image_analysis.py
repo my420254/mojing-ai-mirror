@@ -164,12 +164,17 @@ class ImageAnalysisReadiness:
             facts["daily_used"] = q.used
             facts["daily_limit"] = q.limit
             if not q.allowed:
+                is_quota_full = str(q.reason or "").endswith("_daily_quota_exceeded")
                 return CapabilityDecision(
                     allowed=False,
                     capability="image_analysis",
                     reason=q.reason,
-                    phase="quota_exceeded",
-                    message_focus=f"今天测肤次数已达上限（{q.limit} 次/日），明天再来测吧，不要再调用 analyze_image。",
+                    phase="quota_exceeded" if is_quota_full else "service_unavailable",
+                    message_focus=(
+                        f"今天测肤次数已达上限（{q.limit} 次/日），明天再来测吧，不要再调用 analyze_image。"
+                        if is_quota_full
+                        else f"测肤配额校验服务当前不可用（{q.reason}），本次未提交测肤分析，请如实告知用户稍后重试，不要说今日测肤次数已用完。"
+                    ),
                     facts=facts,
                 )
 
@@ -372,7 +377,6 @@ class ImageAnalysisReadiness:
                     """,
                     tenant_key,
                 )
-                # 仅认魔镜硬件抓拍（source_type = 'device_capture'），严禁把聊天框上传的口红/护肤品图当成自拍
                 ma_row = await conn.fetchrow(
                     """
                     SELECT created_at

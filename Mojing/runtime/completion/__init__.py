@@ -47,28 +47,23 @@ from Mojing.runtime.completion.store import (
 )
 
 __all__ = [
-    # 渲染器与注意力提供者
     "DefaultRuntimeCompletionRenderer",
     "RuntimeCompletionAttentionProvider",
     "RuntimeCompletionRenderer",
-    # 策略与决策
     "DefaultRuntimeCompletionRoutePolicy",
     "RuntimeCompletionRouteDecision",
     "RuntimeCompletionRouteDecisionAction",
     "RuntimeCompletionRoutePolicy",
-    # 事件协议与生命周期状态
     "RuntimeCompletionConsumeStatus",
     "RuntimeCompletionDeliveryPolicy",
     "RuntimeCompletionEvent",
     "RuntimeCompletionStatus",
     "make_completion_event_id",
-    # 路由引擎与终端状态回填器
     "RuntimeCompletionActivationTerminalHandler",
     "RuntimeCompletionRouteResult",
     "RuntimeCompletionRouter",
     "SessionStateReader",
     "SystemActivationSink",
-    # 存储库
     "InMemoryRuntimeCompletionEventStore",
     "RuntimeCompletionEventStore",
 ]

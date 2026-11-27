@@ -65,9 +65,6 @@ class PostTurnEffects:
         return []
 
 
-# ---------------------------------------------------------------------------
-# 企业级意图暂存与延迟提交(Staged Intent & Deferred Commit)
-# ---------------------------------------------------------------------------
 
 
 @dataclass(slots=True)
@@ -138,19 +135,16 @@ class SideEffectBuffer:
         logger.info("[SideEffect] 开始原子提交 {} 个副作用", len(self._staged))
         for item in self._staged:
             try:
-                # 兼容处理同步或异步的 commit_handler
                 res = item.commit_handler(item.payload)
                 if inspect.isawaitable(res):
                     await res
                 logger.info("[SideEffect] 副作用提交成功: action={}", item.action_name)
             except Exception as exc:
-                # 记录提交故障日志，但保证后续其他副作用继续尝试推进
                 logger.error(
                     "[SideEffect] 副作用提交失败: action={} err={}",
                     item.action_name,
                     exc,
                 )
-        # 提交完毕清空暂存区，防止二次提交
         self._staged.clear()
 
     async def abort_all(self) -> None:
@@ -159,7 +153,6 @@ class SideEffectBuffer:
             return
         count = len(self._staged)
         logger.warning("[SideEffect] 捕获用户打断，销毁 {} 个未提交的暂存副作用", count)
-        # 遵循工业级事务补偿规范：逆序(LIFO)执行回滚补偿动作
         for item in reversed(self._staged):
             if item.rollback_handler:
                 try:
@@ -175,7 +168,6 @@ class SideEffectBuffer:
                         item.action_name,
                         exc,
                     )
-        # 彻底清空暂存区
         self._staged.clear()
 
 

@@ -95,6 +95,51 @@ class DreamWakeupService:
         del session_key, source
         return await self.try_schedule_for_tenant(tenant_key=tenant_key, reason=reason)
 
+    async def emit_business_signal(
+        self,
+        *,
+        tenant_key: str,
+        signal_type: str,
+        source_id: str,
+        reason: str,
+    ) -> str:
+        """当测肤/深度报告/个人文档产出后，即使尚无待合并对话账本也触发一次 Dream 文档对账。"""
+        tenant = str(tenant_key or "").strip()
+        clean_source = str(source_id or "").strip()
+        if not tenant or not clean_source:
+            return "noop"
+        signal = DreamSignal(
+            tenant_key=tenant,
+            session_key=None,
+            namespace="global_memory",
+            signal_type=signal_type,
+            reason=reason,
+            subject_type=signal_type,
+            subject_id=clean_source,
+            source_type="business_result",
+            source_id=clean_source,
+            input_cursor=clean_source,
+            payload={"business_source_id": clean_source, "signal_type": signal_type},
+            read_assets=["runtime_tasks", "memory_entries", "USER.md", "SKIN_NOTES.md"],
+            write_assets=["USER.md", "SKIN_NOTES.md", "dream_artifact"],
+        )
+        candidate = DreamCandidate.from_signal(signal, trigger="business_result")
+        context = await self._build_admission_context(candidate)
+        decision = self._policy.admit(candidate, context)
+        if not decision.allowed:
+            return "deferred"
+        try:
+            result = await self._scheduler.schedule(candidate, context=context)
+        except Exception as exc:
+            logger.warning(
+                "dream business signal schedule failed: signal={} source_id={} err={}",
+                signal_type,
+                clean_source,
+                exc,
+            )
+            return "schedule_failed"
+        return "scheduled" if result.admitted else "deferred"
+
     async def _schedule_ledgers(
         self, *, tenant: str, ledgers: list[Any], reason: str
     ) -> str:
@@ -164,7 +209,6 @@ class DreamWakeupService:
                     limit=self._batch_size,
                 )
             )
-        # 兼容单测中使用的旧版内存伪造对象(Fake Repo)回退路径。
         items = await self._memory_ledger_repo.list_dream_pending(
             tenant_key=tenant_key,
             limit=self._batch_size,

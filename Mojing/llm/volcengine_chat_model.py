@@ -144,7 +144,6 @@ class _ThinkTagFilter:
             else:
                 start = self._buf.find("<think>")
                 if start == -1:
-                    # 在分片边界截留可能是半截 '<think>' 开标签的前缀，等待下一块拼接判定。
                     keep = 0
                     for i in range(1, min(len("<think>"), len(self._buf)) + 1):
                         if "<think>".startswith(self._buf[-i:]):
@@ -329,6 +328,9 @@ async def _refresh_responses_input_images(
     items: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """刷新临近过期的私有图片临时签名链接，并在纯文本多轮对话中将更早轮次图片降级为文本占位。"""
+    if not any(isinstance(item.get("content"), list) for item in items):
+        return items
+
     from Mojing.services.image_download import (
         fresh_download_url,
         needs_fresh_download_url,
@@ -357,7 +359,6 @@ async def _refresh_responses_input_images(
             if not isinstance(part, dict) or part.get("type") != "input_image":
                 new_parts.append(part)
                 continue
-            # 纯文本轮次不再携带更早历史轮次的图片，避免每轮重复下载与视觉编码拖慢延迟(>5s)
             if idx < last_user_idx and not current_has_image:
                 new_parts.append({"type": "input_text", "text": "[历史图片]"})
                 continue
@@ -533,6 +534,8 @@ class VolcengineChatModel(LLMProvider):
     _http_client: httpx.AsyncClient | None = None
     _prefix_cache: dict[str, PrefixCacheEntry] = None  # type: ignore[assignment]
     _prefix_lock: asyncio.Lock = None  # type: ignore[assignment]
+    _inflight_prefix_warmups: dict[str, asyncio.Task[PrefixCacheEntry | None]] = None  # type: ignore[assignment]
+    _bg_tasks: set[asyncio.Task[Any]] = None  # type: ignore[assignment]
     _affinity: str = ""
     _last_usage: dict[str, Any] = None  # type: ignore[assignment]
     _circuit_breaker: CircuitBreaker = None  # type: ignore[assignment]
@@ -547,7 +550,7 @@ class VolcengineChatModel(LLMProvider):
         affinity = (
             self.config.prompt_cache_key
             or self.config.session_affinity_id
-            or uuid.uuid4().hex
+            or f"mojing-{self.config.prefix_cache_lane}-{self.config.model}"
         )
         headers.setdefault("x-session-affinity", affinity)
         self._affinity = affinity
@@ -555,7 +558,11 @@ class VolcengineChatModel(LLMProvider):
         self._http_client = httpx.AsyncClient(
             trust_env=trust_env,
             timeout=httpx.Timeout(60.0, connect=10.0),
-            limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
+            limits=httpx.Limits(
+                max_keepalive_connections=20,
+                max_connections=50,
+                keepalive_expiry=300.0,
+            ),
         )
         self._client = AsyncOpenAI(
             api_key=self.config.api_key,
@@ -565,6 +572,8 @@ class VolcengineChatModel(LLMProvider):
         )
         self._prefix_cache = {}
         self._prefix_lock = asyncio.Lock()
+        self._inflight_prefix_warmups = {}
+        self._bg_tasks = set()
         self._last_usage = {}
         self._circuit_breaker = CircuitBreaker(
             name=f"volcengine:{self.config.model}",
@@ -610,6 +619,7 @@ class VolcengineChatModel(LLMProvider):
         clone._http_client = self._http_client
         clone._prefix_cache = self._prefix_cache
         clone._prefix_lock = self._prefix_lock
+        clone._inflight_prefix_warmups = self._inflight_prefix_warmups
         clone._affinity = self._affinity
         clone._last_usage = self._last_usage
         return clone
@@ -654,6 +664,20 @@ class VolcengineChatModel(LLMProvider):
 
         return lane, tenant_key, session_key, "\n\n".join(stable_parts), tail_messages
 
+    def _thinking_mode_label(self) -> str:
+        if self.config.thinking:
+            return "enabled"
+        if str(self.config.model or "").startswith("doubao-seed-2-0-"):
+            return "minimal"
+        return "disabled"
+
+    def _reasoning_kwargs(self) -> dict[str, Any]:
+        if not self.config.thinking and str(self.config.model or "").startswith(
+            "doubao-seed-2-0-"
+        ):
+            return {"reasoning": {"effort": "minimal"}}
+        return {}
+
     def _build_extra_body(
         self, *, cache_prefix: bool, cache_enabled: bool
     ) -> dict[str, Any]:
@@ -667,20 +691,16 @@ class VolcengineChatModel(LLMProvider):
             body["caching"] = caching
         return body
 
-    async def _ensure_prefix_cache(
+    def _prefix_cache_keys(
         self,
         *,
         lane: str,
         tenant_key: str,
         session_key: str,
-        stable_prefix: str,
-        tools: list[dict[str, Any]] | None,
-    ) -> PrefixCacheEntry | None:
-        if not self.config.prefix_cache or not stable_prefix.strip():
-            return None
-
-        tool_hash = self._hash_json(tools or [])
-        prefix_hash = self._hash(stable_prefix)
+        prefix_hash: str,
+        tool_hash: str,
+    ) -> tuple[str, str, str]:
+        mode_label = self._thinking_mode_label()
         cache_key = "::".join(
             [
                 lane,
@@ -689,13 +709,9 @@ class VolcengineChatModel(LLMProvider):
                 self.config.model,
                 prefix_hash,
                 tool_hash,
-                str(self.config.thinking),
+                mode_label,
             ]
         )
-
-        from Mojing.infra.llm_obs import observe_prefix_cache
-
-        now = time.time()
         shared_key = "::".join(
             [
                 lane,
@@ -704,56 +720,110 @@ class VolcengineChatModel(LLMProvider):
                 self.config.model,
                 prefix_hash,
                 tool_hash,
-                str(self.config.thinking),
+                mode_label,
             ]
         )
+        prompt_cache_key = (
+            self.config.prompt_cache_key
+            or f"mojing:{lane}:{self.config.model}:{prefix_hash[:12]}:{tool_hash[:12]}"
+        )
+        return cache_key, shared_key, prompt_cache_key
+
+    async def _lookup_prefix_cache(
+        self,
+        *,
+        lane: str,
+        tenant_key: str,
+        session_key: str,
+        prefix_hash: str,
+        tool_hash: str,
+    ) -> PrefixCacheEntry | None:
+        if not self.config.prefix_cache:
+            return None
+
+        from Mojing.infra.llm_obs import observe_prefix_cache
+
+        cache_key, shared_key, _ = self._prefix_cache_keys(
+            lane=lane,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            prefix_hash=prefix_hash,
+            tool_hash=tool_hash,
+        )
+        now = time.time()
         async with self._prefix_lock:
-            entry = self._prefix_cache.get(cache_key) or self._prefix_cache.get(shared_key)
+            entry = self._prefix_cache.get(cache_key) or self._prefix_cache.get(
+                shared_key
+            )
             if entry and entry.expire_at > now and entry.prefix_hash == prefix_hash:
                 observe_prefix_cache(lane, "hit_l1")
                 return entry
 
         repo = self.cache_repo
         if repo is not None and hasattr(repo, "get_prefix_cache"):
-            try:
-                record = await repo.get_prefix_cache(
-                    provider="volcengine",
-                    lane=lane,
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    model=self.config.model,
-                    thinking_type="enabled" if self.config.thinking else "disabled",
-                    prompt_fingerprint=prefix_hash,
-                    tools_fingerprint=tool_hash,
-                )
-            except Exception as exc:
-                logger.warning("prefix cache DB lookup failed: {}", exc)
-                record = None
-            if record is not None and getattr(record, "response_id", None):
-                rec_expire = (
-                    float(record.expire_at) if record.expire_at is not None else 0.0
-                )
-                if rec_expire > now:
-                    entry = PrefixCacheEntry(
-                        response_id=record.response_id,
-                        created_at=now,
-                        expire_at=rec_expire,
-                        prefix_hash=prefix_hash,
+            thinking_type = self._thinking_mode_label()
+            candidates = [(tenant_key, session_key)]
+            if (tenant_key, session_key) != ("__mojing_stable_prompt__", "__shared__"):
+                candidates.append(("__mojing_stable_prompt__", "__shared__"))
+            for cand_tenant, cand_session in candidates:
+                try:
+                    record = await repo.get_prefix_cache(
+                        provider="volcengine",
+                        lane=lane,
+                        tenant_key=cand_tenant,
+                        session_key=cand_session,
+                        model=self.config.model,
+                        thinking_type=thinking_type,
+                        prompt_fingerprint=prefix_hash,
+                        tools_fingerprint=tool_hash,
                     )
-                    async with self._prefix_lock:
-                        self._prefix_cache[cache_key] = entry
-                    observe_prefix_cache(lane, "hit_l2")
-                    return entry
+                except Exception as exc:
+                    logger.warning("prefix cache DB lookup failed: {}", exc)
+                    record = None
+                if record is not None and getattr(record, "response_id", None):
+                    rec_expire = (
+                        float(record.expire_at)
+                        if record.expire_at is not None
+                        else 0.0
+                    )
+                    if rec_expire > now:
+                        entry = PrefixCacheEntry(
+                            response_id=record.response_id,
+                            created_at=now,
+                            expire_at=rec_expire,
+                            prefix_hash=prefix_hash,
+                        )
+                        async with self._prefix_lock:
+                            self._prefix_cache[cache_key] = entry
+                            if (cand_tenant, cand_session) == (
+                                "__mojing_stable_prompt__",
+                                "__shared__",
+                            ):
+                                self._prefix_cache[shared_key] = entry
+                        observe_prefix_cache(lane, "hit_l2")
+                        return entry
 
-        observe_prefix_cache(lane, "miss")
+        return None
 
-        # 在未持有全局锁的前提下向方舟 Responses API 发起 L3 前缀预热注册，避免阻塞其他会话并发。
-        from Mojing.infra.pii_redactor import (
-            sanitize_outbound_text,
-        )
+    async def _create_and_store_prefix_cache(
+        self,
+        *,
+        lane: str,
+        tenant_key: str,
+        session_key: str,
+        stable_prefix: str,
+        tools: list[dict[str, Any]] | None,
+        prefix_hash: str,
+        tool_hash: str,
+    ) -> PrefixCacheEntry:
+        from Mojing.infra.pii_redactor import sanitize_outbound_text
 
-        prompt_cache_key = (
-            self.config.prompt_cache_key or session_key or tenant_key or self._affinity
+        cache_key, shared_key, prompt_cache_key = self._prefix_cache_keys(
+            lane=lane,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            prefix_hash=prefix_hash,
+            tool_hash=tool_hash,
         )
         create_kwargs: dict[str, Any] = {
             "model": self.config.model,
@@ -766,6 +836,7 @@ class VolcengineChatModel(LLMProvider):
             ],
             "tools": tools,
             "extra_body": self._build_extra_body(cache_prefix=True, cache_enabled=True),
+            **self._reasoning_kwargs(),
         }
         if prompt_cache_key:
             create_kwargs["prompt_cache_key"] = prompt_cache_key
@@ -790,8 +861,12 @@ class VolcengineChatModel(LLMProvider):
         )
         async with self._prefix_lock:
             self._prefix_cache[cache_key] = entry
+            if (tenant_key, session_key) == ("__mojing_stable_prompt__", "__shared__"):
+                self._prefix_cache[shared_key] = entry
 
+        repo = self.cache_repo
         if repo is not None:
+            thinking_type = self._thinking_mode_label()
             try:
                 if hasattr(repo, "upsert_prefix_cache"):
                     await repo.upsert_prefix_cache(
@@ -800,7 +875,7 @@ class VolcengineChatModel(LLMProvider):
                         tenant_key=tenant_key,
                         session_key=session_key,
                         model=self.config.model,
-                        thinking_type="enabled" if self.config.thinking else "disabled",
+                        thinking_type=thinking_type,
                         prompt_fingerprint=prefix_hash,
                         tools_fingerprint=tool_hash,
                         response_id=response_id,
@@ -813,7 +888,7 @@ class VolcengineChatModel(LLMProvider):
                         tenant_key=tenant_key,
                         session_key=session_key,
                         model=self.config.model,
-                        thinking_type="enabled" if self.config.thinking else "disabled",
+                        thinking_type=thinking_type,
                         prompt_fingerprint=prefix_hash,
                         tools_fingerprint=tool_hash,
                         response_id=response_id,
@@ -823,6 +898,147 @@ class VolcengineChatModel(LLMProvider):
                 logger.warning("prefix cache DB save failed: {}", exc)
 
         return entry
+
+    async def _ensure_singleflight_prefix_warmup(
+        self,
+        *,
+        dedupe_key: str,
+        lane: str,
+        tenant_key: str,
+        session_key: str,
+        stable_prefix: str,
+        tools: list[dict[str, Any]] | None,
+        prefix_hash: str,
+        tool_hash: str,
+    ) -> PrefixCacheEntry:
+        async with self._prefix_lock:
+            inflight = self._inflight_prefix_warmups.get(dedupe_key)
+            if inflight is None or inflight.done():
+                inflight = asyncio.create_task(
+                    self._create_and_store_prefix_cache(
+                        lane=lane,
+                        tenant_key=tenant_key,
+                        session_key=session_key,
+                        stable_prefix=stable_prefix,
+                        tools=tools,
+                        prefix_hash=prefix_hash,
+                        tool_hash=tool_hash,
+                    )
+                )
+
+                def _cleanup(_t: asyncio.Task[Any], key: str = dedupe_key) -> None:
+                    self._inflight_prefix_warmups.pop(key, None)
+
+                inflight.add_done_callback(_cleanup)
+                self._inflight_prefix_warmups[dedupe_key] = inflight
+        return await asyncio.shield(inflight)
+
+    def _schedule_background_prefix_warmup(
+        self,
+        *,
+        lane: str,
+        stable_prefix: str,
+        tools: list[dict[str, Any]] | None,
+        prefix_hash: str,
+        tool_hash: str,
+    ) -> None:
+        _, shared_key, _ = self._prefix_cache_keys(
+            lane=lane,
+            tenant_key="__mojing_stable_prompt__",
+            session_key="__shared__",
+            prefix_hash=prefix_hash,
+            tool_hash=tool_hash,
+        )
+        if shared_key in self._inflight_prefix_warmups:
+            return
+
+        async def _bg() -> None:
+            try:
+                await self._ensure_singleflight_prefix_warmup(
+                    dedupe_key=shared_key,
+                    lane=lane,
+                    tenant_key="__mojing_stable_prompt__",
+                    session_key="__shared__",
+                    stable_prefix=stable_prefix,
+                    tools=tools,
+                    prefix_hash=prefix_hash,
+                    tool_hash=tool_hash,
+                )
+            except Exception as exc:
+                logger.warning("Volcengine background prefix warmup failed: {}", exc)
+
+        task = asyncio.create_task(_bg())
+        if isinstance(self._bg_tasks, set):
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
+
+    async def aclose(self) -> None:
+        pending_tasks: list[asyncio.Task[Any]] = []
+        if isinstance(self._bg_tasks, set):
+            for t in list(self._bg_tasks):
+                if not t.done():
+                    t.cancel()
+                    pending_tasks.append(t)
+            self._bg_tasks.clear()
+        if isinstance(self._inflight_prefix_warmups, dict):
+            for t in list(self._inflight_prefix_warmups.values()):
+                if not t.done():
+                    t.cancel()
+                    pending_tasks.append(t)
+            self._inflight_prefix_warmups.clear()
+        if pending_tasks:
+            await asyncio.gather(*pending_tasks, return_exceptions=True)
+        if self._http_client is not None and not getattr(
+            self._http_client, "is_closed", False
+        ):
+            await self._http_client.aclose()
+
+    async def _ensure_prefix_cache(
+        self,
+        *,
+        lane: str,
+        tenant_key: str,
+        session_key: str,
+        stable_prefix: str,
+        tools: list[dict[str, Any]] | None,
+        force_refresh: bool = False,
+    ) -> PrefixCacheEntry | None:
+        if not self.config.prefix_cache or not stable_prefix.strip():
+            return None
+
+        tool_hash = self._hash_json(tools or [])
+        prefix_hash = self._hash(stable_prefix)
+        if not force_refresh:
+            hit = await self._lookup_prefix_cache(
+                lane=lane,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                prefix_hash=prefix_hash,
+                tool_hash=tool_hash,
+            )
+            if hit is not None:
+                return hit
+
+            from Mojing.infra.llm_obs import observe_prefix_cache
+
+            observe_prefix_cache(lane, "miss")
+        cache_key, _, _ = self._prefix_cache_keys(
+            lane=lane,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            prefix_hash=prefix_hash,
+            tool_hash=tool_hash,
+        )
+        return await self._ensure_singleflight_prefix_warmup(
+            dedupe_key=cache_key,
+            lane=lane,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            stable_prefix=stable_prefix,
+            tools=tools,
+            prefix_hash=prefix_hash,
+            tool_hash=tool_hash,
+        )
 
     async def _prepare_request(
         self,
@@ -835,20 +1051,54 @@ class VolcengineChatModel(LLMProvider):
         lane, tenant_key, session_key, stable_prefix, tail_messages = (
             self._extract_prompt_parts(messages, self.config.prefix_cache_lane)
         )
-        prompt_cache_key = (
-            self.config.prompt_cache_key or session_key or tenant_key or self._affinity
-        )
+        tool_hash = self._hash_json(responses_tools or [])
+        prefix_hash = self._hash(stable_prefix) if stable_prefix else ""
+        if stable_prefix:
+            _, _, prompt_cache_key = self._prefix_cache_keys(
+                lane=lane,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                prefix_hash=prefix_hash,
+                tool_hash=tool_hash,
+            )
+        else:
+            prompt_cache_key = (
+                self.config.prompt_cache_key
+                or session_key
+                or tenant_key
+                or self._affinity
+            )
 
         entry: PrefixCacheEntry | None = None
-        if stable_prefix:
+        if stable_prefix and self.config.prefix_cache:
             try:
-                entry = await self._ensure_prefix_cache(
-                    lane=lane,
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    stable_prefix=stable_prefix,
-                    tools=responses_tools,
-                )
+                if stream:
+                    entry = await self._lookup_prefix_cache(
+                        lane=lane,
+                        tenant_key=tenant_key,
+                        session_key=session_key,
+                        prefix_hash=prefix_hash,
+                        tool_hash=tool_hash,
+                    )
+                    if entry is None:
+                        from Mojing.infra.llm_obs import observe_prefix_cache
+
+                        observe_prefix_cache(lane, "miss")
+                        self._schedule_background_prefix_warmup(
+                            lane=lane,
+                            stable_prefix=stable_prefix,
+                            tools=responses_tools,
+                            prefix_hash=prefix_hash,
+                            tool_hash=tool_hash,
+                        )
+                else:
+                    entry = await self._ensure_prefix_cache(
+                        lane=lane,
+                        tenant_key=tenant_key,
+                        session_key=session_key,
+                        stable_prefix=stable_prefix,
+                        tools=responses_tools,
+                    )
             except Exception as exc:
                 logger.warning("Volcengine prefix cache fallback to cold path: {}", exc)
                 entry = None
@@ -866,7 +1116,10 @@ class VolcengineChatModel(LLMProvider):
                 "extra_body": self._build_extra_body(
                     cache_prefix=False, cache_enabled=True
                 ),
+                **self._reasoning_kwargs(),
             }
+            if self.tool_choice:
+                kwargs["tool_choice"] = self.tool_choice
             if prompt_cache_key:
                 kwargs["prompt_cache_key"] = prompt_cache_key
             trace_headers = _llm_trace_headers()
@@ -885,6 +1138,7 @@ class VolcengineChatModel(LLMProvider):
             "extra_body": self._build_extra_body(
                 cache_prefix=False, cache_enabled=False
             ),
+            **self._reasoning_kwargs(),
         }
         if responses_tools:
             kwargs["tools"] = responses_tools
@@ -1050,7 +1304,6 @@ class VolcengineChatModel(LLMProvider):
             ):
                 with attempt:
                     if emitted_any:
-                        # 只要已向客户端吐出过首字流，严禁因网络波动整轮重放导致前端文案重复。
                         break
                     async for chunk in self._stream_once(messages, eff_tools):
                         emitted_any = True

@@ -30,14 +30,6 @@ if TYPE_CHECKING:
     from Mojing.dream.signal import DreamSignal
 
 
-# 梦境启动触发源枚举 (DreamTrigger):
-# - "idle_session": 会话超时闲置(如用户 30 分钟未发言)。
-# - "memory_threshold": 记忆滑窗积压超阈值,需要触发深度归纳。
-# - "runtime_task_completed": 某个耗时长任务(如深度测肤报告)刚执行完毕。
-# - "subagent_completed": 某个专项子智能体汇报完成。
-# - "cron": 夜间定时调度(如凌晨 3 点例行维护)。
-# - "manual": 运营人员或用户显式手动触发。
-# - "system_monitor": 系统巡检监控器发现异常数据。
 DreamTrigger = Literal[
     "idle_session",
     "memory_threshold",
@@ -48,16 +40,6 @@ DreamTrigger = Literal[
     "system_monitor",
 ]
 
-# 梦境任务全生命周期状态枚举 (DreamStatus):
-# - "candidate": 候选阶段,等待准入海关评估。
-# - "admitted": 准入通过,已获准建单。
-# - "queued": 已进入分布式后台队列排队。
-# - "running": Worker 正在执行做梦计算中。
-# - "succeeded": 梦境反思成功完结,产物已暂存。
-# - "failed": 执行异常失败。
-# - "skipped": 策略评估或执行中发现无需做梦,安全跳过。
-# - "cancelled": 被前台紧急用户消息打断取消。
-# - "superseded": 候选人已被正式 Job 取代而废弃。
 DreamStatus = Literal[
     "candidate",
     "admitted",
@@ -70,14 +52,6 @@ DreamStatus = Literal[
     "superseded",
 ]
 
-# 梦境产出物类型枚举 (DreamArtifactType):
-# - "memory_summary": 全局长期记忆综合摘要。
-# - "preference_profile": 提炼的用户长期偏好画像(如品牌喜好、成分禁忌)。
-# - "task_lesson": 复杂任务规划执行经验教训。
-# - "tool_usage_lesson": 针对特定工具调用失败的反思与正确用法修正。
-# - "failure_lesson": 严重故障复盘教训。
-# - "skill_candidate": 发现的高频对话套路,提炼为新技能草稿(Self-Evolving Skills)。
-# - "context_cleanup": 上下文冗余垃圾信息清理指令。
 DreamArtifactType = Literal[
     "memory_summary",
     "preference_profile",
@@ -88,12 +62,6 @@ DreamArtifactType = Literal[
     "context_cleanup",
 ]
 
-# 产物审批生效状态枚举 (DreamArtifactStatus):
-# - "draft": 初始草稿(刚梦出来的原始文本)。
-# - "validated": 经过 Guardrail 护栏检测或次级模型交叉验证通过。
-# - "applied": 已正式合并写入生产环境(例如写入了生产持久化记忆表或生效了新技能)。
-# - "rejected": 存在事实幻觉或逻辑矛盾,被风控驳回。
-# - "expired": 过期失效。
 DreamArtifactStatus = Literal["draft", "validated", "applied", "rejected", "expired"]
 
 

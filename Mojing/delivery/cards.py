@@ -113,7 +113,7 @@ def task_card(
     retryable: bool = True,
     variant: str = "default",
     primary_action_type: str = "view_progress",
-    primary_label: str = "查看进度",
+    primary_label: str = "查看具体过程",
     secondary_action_type: str = "",
     secondary_label: str = "",
 ) -> dict[str, Any]:
@@ -261,7 +261,7 @@ def async_status_card(
             detail_url=detail_url,
         )
     task_status = "active"
-    primary_type, primary_label = "view_progress", "查看进度"
+    primary_type, primary_label = "view_progress", "查看具体过程"
     secondary_type, secondary_label = "", ""
     card_body = body
     if normalized in {"failed", "cancelled"} or (

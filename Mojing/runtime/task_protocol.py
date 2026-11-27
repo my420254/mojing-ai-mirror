@@ -32,23 +32,20 @@ from typing import Any, Literal
 
 from Mojing.runtime.timing import now_ms as _now_ms
 
-# 框架保留的基础消息流(Stream)主题
 BaseTaskStream = Literal["background", "dead-letter"]
-BACKGROUND_STREAM: BaseTaskStream = "background"  # 默认通用后台执行流
-DEAD_LETTER_STREAM: BaseTaskStream = "dead-letter"  # 多次重试依然失败进入的死信流
+BACKGROUND_STREAM: BaseTaskStream = "background"
+DEAD_LETTER_STREAM: BaseTaskStream = "dead-letter"
 TaskStream = str
 
-# 任务执行结果状态
 TaskStatus = Literal["succeeded", "failed", "noop", "wait_external"]
 
-# 任务事实状态机流转枚举
 RuntimeTaskStatus = Literal[
-    "queued",  # 已入队，等待后台 Worker 认领
-    "running",  # Worker 正在执行中
-    "wait_external",  # 已发起外部第三方系统调用，进入异步轮询或等待 Webhook 回调
-    "succeeded",  # 成功完成并产出有效业务结果
-    "failed",  # 执行发生严重异常失败
-    "cancelled",  # 被用户或管理员手动取消
+    "queued",
+    "running",
+    "wait_external",
+    "succeeded",
+    "failed",
+    "cancelled",
 ]
 
 
@@ -137,15 +134,15 @@ class RuntimeEvidence:
     记录了任务由谁生成、产生了哪个业务对象(business_ref_id)、以及结构化凭据载荷。
     """
 
-    evidence_type: str  # 证据类型(如 "image_processed", "invoice_created")
-    task_id: str | None = None  # 归属的任务 ID
-    trace_id: str | None = None  # 链路追踪 ID
-    tenant_key: str | None = None  # 租户隔离键
-    session_key: str | None = None  # 会话隔离键
-    business_ref_type: str | None = None  # 业务关联实体类型(如 "skin_report")
-    business_ref_id: str | None = None  # 业务关联实体唯一 ID
-    summary: str | None = None  # 可读简述
-    payload: dict[str, Any] | None = None  # 附带的结构化指标凭据字典
+    evidence_type: str
+    task_id: str | None = None
+    trace_id: str | None = None
+    tenant_key: str | None = None
+    session_key: str | None = None
+    business_ref_type: str | None = None
+    business_ref_id: str | None = None
+    summary: str | None = None
+    payload: dict[str, Any] | None = None
     evidence_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     created_at_ms: int = field(default_factory=_now_ms)
 
@@ -163,26 +160,26 @@ class RuntimeTaskRecord:
     无论进程怎么挂、网络怎么断，都可以通过此记录对任务进行追踪、重试和健康巡检。
     """
 
-    task_id: str  # 任务唯一 ID(主键)
-    task_type: str  # 任务类型标识
-    status: RuntimeTaskStatus  # 当前状态机阶段
-    tenant_key: str | None = None  # 归属租户
-    session_key: str | None = None  # 归属会话
-    trace_id: str | None = None  # 全链路 trace_id
-    tool_name: str | None = None  # 触发此任务的工具名
+    task_id: str
+    task_type: str
+    status: RuntimeTaskStatus
+    tenant_key: str | None = None
+    session_key: str | None = None
+    trace_id: str | None = None
+    tool_name: str | None = None
     queue_message_id: str | None = (
-        None  # 消息队列分配的消息序号(如 Redis Stream ID "173000-0")
+        None
     )
-    external_job_id: str | None = None  # 第三方外部系统的异步作业 ID
-    business_ref_type: str | None = None  # 业务产物类型
-    business_ref_id: str | None = None  # 业务产物 ID
-    summary: str | None = None  # 进展或结果摘要
-    error: str | None = None  # 失败错误日志
-    attempt: int = 1  # 当前尝试重试次数
-    max_attempts: int = 3  # 允许的最大重试次数
-    claimed_by: str | None = None  # 当前认领并执行该任务的 Pod 节点标识
-    input_json: dict[str, Any] | None = None  # 任务初始入参
-    output_json: dict[str, Any] | None = None  # 任务完成输出
+    external_job_id: str | None = None
+    business_ref_type: str | None = None
+    business_ref_id: str | None = None
+    summary: str | None = None
+    error: str | None = None
+    attempt: int = 1
+    max_attempts: int = 3
+    claimed_by: str | None = None
+    input_json: dict[str, Any] | None = None
+    output_json: dict[str, Any] | None = None
     created_at_ms: int = field(default_factory=_now_ms)
     updated_at_ms: int = field(default_factory=_now_ms)
 
@@ -232,11 +229,11 @@ class TaskExecutionResult:
     - failed: 执行失败，Worker 框架据此判定是否需要进行指数退避重试或进死信队列。
     """
 
-    status: TaskStatus  # 状态枚举
-    summary: str | None = None  # 执行总结
-    error: str | None = None  # 异常信息
-    details: dict[str, Any] | None = None  # 业务输出明细
-    evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None  # 附带产出的凭据
+    status: TaskStatus
+    summary: str | None = None
+    error: str | None = None
+    details: dict[str, Any] | None = None
+    evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None
 
     @classmethod
     def succeeded(

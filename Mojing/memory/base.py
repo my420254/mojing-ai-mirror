@@ -55,9 +55,9 @@ class MemoryItem:
             【作用】附加扩展元数据字典(如置信度 score、来源消息 seq、过期时间 TTL、标签 tags 等)。
     """
 
-    key: str              # 主题 / 唯一标识符
-    content: str          # 完整内容文本
-    description: str = "" # 用于索引区域的单行摘要
+    key: str
+    content: str
+    description: str = ""
     metadata: dict = field(default_factory=dict)
 
 

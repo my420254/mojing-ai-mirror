@@ -19,14 +19,12 @@ from Mojing.agent.skin.skin_trend import (
     render_trend_facts,
 )
 
-# 叙述方向家族 → 在 LLM 文本里命中该家族的关键词。
 _CLAIM_TOKENS: dict[str, list[str]] = {
     "加重": ["越来越严重", "持续加重", "一直加重", "加重", "恶化", "加剧"],
     "改善": ["好转", "改善", "减轻", "缓解", "变好"],
     "无变化": ["无变化", "没变化", "保持稳定", "一直没变", "始终如一"],
 }
 
-# 家族声称 → 与之矛盾的实际方向集合(实际方向若全部落在此集合，说明无任一趋势支持该声称)。
 _CLAIM_CONTRADICTED_BY: dict[str, set[str]] = {
     "加重": {"持续轻度", "改善"},
     "改善": {"持续重度", "加重"},
@@ -64,7 +62,6 @@ def verify_skin_memory(
         if not any(tok in text for tok in tokens):
             continue
         contradicted_by = _CLAIM_CONTRADICTED_BY.get(family, set())
-        # 仅当所有实际方向都否定该声称(没有任何一条趋势支持它)才判矛盾。
         if actual_directions and actual_directions <= contradicted_by:
             violations.append(
                 f"叙述方向「{family}」与实际趋势 {sorted(actual_directions)} 矛盾"

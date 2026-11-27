@@ -17,20 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-# 工具分类枚举:
-# - "sync_read": 同步只读查询
-# - "sync_write": 同步写操作
-# - "async_task": 异步派发长任务
 ToolCategory = Literal["sync_read", "sync_write", "async_task"]
 
-# 工具调用审计流转状态枚举:
-# - "requested": 模型已发出调用请求,已建档
-# - "running": 工具正在本地执行中
-# - "submitted": 异步任务已成功入队落盘(针对 durable 模式)
-# - "succeeded": 工具执行成功
-# - "failed": 执行异常报错
-# - "blocked": 被风控策略或人工审批驳回拦截
-# - "deduped": 命中防重缓存,已自动幂等去重跳过
 ToolInvocationStatus = Literal[
     "requested",
     "running",

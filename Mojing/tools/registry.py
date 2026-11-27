@@ -85,7 +85,6 @@ class ToolRegistry:
         self._exposure_state = exposure_state
         self._availability_state = availability_state or ToolAvailabilityState()
 
-        # 封装工具的具体执行时、生命周期与持久化逻辑
         self._execution_runtime = ToolExecutionRuntime(
             runtime_services=runtime_services,
             tool_lifecycle=tool_lifecycle,
@@ -93,7 +92,6 @@ class ToolRegistry:
             tool_cache=tool_cache,
         )
 
-        # 并发读写门禁:只读工具并发执行,写工具互斥排他
         self._concurrency_gate = _ToolConcurrencyGate()
 
     @property
@@ -172,9 +170,6 @@ class ToolRegistry:
         """
         return self._catalog.tools
 
-    # ------------------------------------------------------------------
-    # 注册方法
-    # ------------------------------------------------------------------
 
     def register(self, tool: Tool) -> None:
         """向注册表中添加一个工具实例。
@@ -184,9 +179,6 @@ class ToolRegistry:
         """
         self._catalog.register(tool)
 
-    # ------------------------------------------------------------------
-    # Schema 导出(供大模型理解)
-    # ------------------------------------------------------------------
 
     def schemas(
         self, exposure: ToolExposureState | Iterable[str] | None = None
@@ -212,25 +204,19 @@ class ToolRegistry:
         """根据当前的暴露策略,精准计算出本轮允许下发给大模型的可见工具名称子集。"""
         effective = exposure if exposure is not None else self._exposure_state
         eligible = set(self.eligible_tool_names())
-        # 若未配置暴露限制,默认所有可用工具均可见
         if effective is None:
             return [name for name in self.tool_names if name in eligible]
-        # 若传入了结构化的 ToolExposureState,按其内部逻辑过滤
         if isinstance(effective, ToolExposureState):
             return [
                 name
                 for name in effective.visible_tool_names(self._catalog)
                 if name in eligible
             ]
-        # 若传入的是白名单名称列表,取交集过滤
         allowed = set(str(name).strip() for name in effective if str(name).strip())
         return [
             name for name in self.tool_names if name in allowed and name in eligible
         ]
 
-    # ------------------------------------------------------------------
-    # 工具分发与安全执行
-    # ------------------------------------------------------------------
 
     async def execute(
         self,
@@ -253,7 +239,6 @@ class ToolRegistry:
            让大模型能看到错误提示,并进行自我修正(Self-Correction)。
         """
         eligible_names = self.eligible_tool_names()
-        # 校验工具是否在允许派发的白名单内，且当前轮次已暴露
         tool = (
             self._catalog.get(call.name) if call.name in set(eligible_names) else None
         )
@@ -272,12 +257,10 @@ class ToolRegistry:
         is_safe = False
         if tool is not None:
             try:
-                # 检查本次参数组合是否为并发安全(默认纯读工具为 True,写工具为 False)
                 is_safe = bool(tool.concurrency_safe_for(dict(call.arguments or {})))
             except Exception:
                 is_safe = False
 
-        # 进入并发门禁控制块
         async with self._concurrency_gate.hold(is_safe):
             return await self._execution_runtime.invoke(
                 call,
@@ -287,9 +270,6 @@ class ToolRegistry:
                 runtime_context=runtime_context,
             )
 
-    # ------------------------------------------------------------------
-    # 循环耦合查询
-    # ------------------------------------------------------------------
 
     def needs_followup(self, call: ToolCall) -> bool:
         """查询某次工具调用执行后,是否需要触发下一轮大模型生成(循环耦合判断)。
@@ -329,10 +309,10 @@ class _ToolConcurrencyGate:
 
     def __init__(self) -> None:
         self._condition = asyncio.Condition()
-        self._active_safe = 0  # 当前正在并发执行的只读工具数量
-        self._unsafe_active = False  # 当前是否有互斥写工具正在执行
+        self._active_safe = 0
+        self._unsafe_active = False
         self._waiting_unsafe = (
-            0  # 正在排队等待写锁的写工具数量(优先照顾写工具,防止写饥饿)
+            0
         )
 
     @asynccontextmanager
@@ -346,7 +326,6 @@ class _ToolConcurrencyGate:
         """
         acquired = False
         if is_safe:
-            # 申请读锁:当前不能有写工具在运行,且不能有写工具在排队(避免写饥饿)
             async with self._condition:
                 await self._condition.wait_for(
                     lambda: not self._unsafe_active and self._waiting_unsafe == 0
@@ -354,7 +333,6 @@ class _ToolConcurrencyGate:
                 self._active_safe += 1
                 acquired = True
         else:
-            # 申请写锁:必须等待当前没有写工具在跑,且所有正在跑的读工具全部归零
             async with self._condition:
                 self._waiting_unsafe += 1
                 try:
@@ -369,10 +347,9 @@ class _ToolConcurrencyGate:
                         self._condition.notify_all()
 
         try:
-            yield  # 成功拿到锁,交出控制权给业务工具执行
+            yield
         finally:
             if acquired:
-                # 释放锁并广播唤醒所有等待协程
                 async with self._condition:
                     if is_safe:
                         self._active_safe = max(0, self._active_safe - 1)

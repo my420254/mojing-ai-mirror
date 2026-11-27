@@ -33,6 +33,7 @@ def deep_report_document_provider(document_repo: Any) -> DocumentContextProvider
         document_repo=document_repo,
         specs=[
             DocumentContextSpec("USER.md", _plain_document),
+            DocumentContextSpec("SKIN_NOTES.md", _plain_document),
             DocumentContextSpec("SOUL.md", _format_soul_document),
         ],
         source="deep_report_documents",

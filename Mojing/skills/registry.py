@@ -54,9 +54,7 @@ class SkillRegistry:
                 实现零配置的自动发现与注册。
         """
         self._roots = [Path(root) for root in (roots or [])]
-        # 内存中缓存的技能文档字典:{skill_name: SkillDocument}
         self._documents: dict[str, SkillDocument] = {}
-        # 如果指定了扫描路径,立即执行全量发现
         if self._roots:
             self.discover()
 
@@ -206,7 +204,6 @@ class SkillRegistry:
                 for desc in filtered_descriptors
             ]
         }
-        # 序列化为规范美观的 YAML 字符串,保留中文原生字符不转义
         yaml_text = yaml.safe_dump(
             payload,
             allow_unicode=True,

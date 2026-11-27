@@ -78,7 +78,6 @@ class ScopeLockRegistry:
         """获取或懒加载专用于任务工人 'python-redis-lock' 的独立同步 Redis 连接"""
         if self._sync_redis_client is not None:
             return self._sync_redis_client
-        # 若传入的 redis_client 本身就是同步 redis.Redis 实例
         if self._redis_client is not None and not inspect.iscoroutinefunction(
             getattr(self._redis_client, "set", None)
         ):
@@ -131,7 +130,6 @@ class ScopeLockRegistry:
             await process_durable_task(task)
         '''
         """
-        # 第一级：进程内锁，快速隔离本 Pod 内的并发任务
         local_lock = await self.get_lock(scope_key)
         await local_lock.acquire()
 

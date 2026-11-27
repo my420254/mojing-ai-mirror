@@ -183,5 +183,5 @@ def _build_attention_content(
         f"【护肤柜调研状态】产品资料已经整理完成：{brand} {product_name}。"
         "这条记录当前还是未落柜状态。"
         "如果当前还在聊这款产品，可以自然询问用户是否要加入护肤柜；"
-        f"如果用户明确同意，请调用 confirm_skincare_cabinet_record(product_id={product_id})。"
+        f"如果用户明确同意，请调用 mutate_skincare_cabinet(action='confirm_record', product_id={product_id})。"
     )

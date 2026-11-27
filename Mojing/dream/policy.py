@@ -132,31 +132,25 @@ class DreamAdmissionPolicy:
         candidate: DreamCandidate,
         ctx: DreamAdmissionContext,
     ) -> DreamAdmissionDecision:
-        # 1. 强制模式特批
         if ctx.force:
             return DreamAdmissionDecision.allow(candidate, reason="forced")
 
-        # 2. 会话忙碌保护
         if ctx.session_busy:
             return DreamAdmissionDecision.deny(candidate, reason="session_busy")
 
-        # 3. 优先响应前台用户消息
         if ctx.user_ingress_pending:
             return DreamAdmissionDecision.deny(candidate, reason="user_ingress_pending")
 
-        # 4. 高优系统任务让道
         if ctx.higher_priority_activation_pending:
             return DreamAdmissionDecision.deny(
                 candidate, reason="higher_priority_activation_pending"
             )
 
-        # 5. 作用域互斥并发防踩踏
         if candidate.scope_key in ctx.running_scope_keys:
             return DreamAdmissionDecision.deny(
                 candidate, reason="scope_already_running"
             )
 
-        # 6. 冷却时间(Cooldown)防抖过滤
         if ctx.last_succeeded_at_ms is not None and ctx.min_interval_ms > 0:
             elapsed = max(0, ctx.now_ms - int(ctx.last_succeeded_at_ms))
             if elapsed < ctx.min_interval_ms:
@@ -169,5 +163,4 @@ class DreamAdmissionPolicy:
                     ],
                 )
 
-        # 7. 全票通过,准予做梦
         return DreamAdmissionDecision.allow(candidate)

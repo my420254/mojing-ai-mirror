@@ -159,7 +159,6 @@ class SkinProfileSyncer:
         self._skin_repo = skin_repo
         self._document_repo = document_repo
         self._tenant_state_repo = tenant_state_repo
-        # image job 状态只表达图片分析本身；USER.md 同步由 skin_profile_sync task 表达。
         del image_repo
 
     async def sync(

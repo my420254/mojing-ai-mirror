@@ -42,6 +42,9 @@ def _get_embedder():
                 allow_dl = os.getenv(
                     "MOJING_EMBED_ALLOW_DOWNLOAD", ""
                 ).strip().lower() in ("1", "true", "yes")
+                if not allow_dl:
+                    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+                    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
                 _MODEL_INSTANCE = SentenceTransformer(
                     DEFAULT_EMBED_MODEL,
                     local_files_only=not allow_dl,
@@ -61,13 +64,38 @@ def _get_reranker():
 
 
 def embed_texts_sync(texts: Sequence[str]) -> list[list[float]]:
-    """使用本地 BAAI/bge-m3 模型(1024 维)同步批量生成文本向量嵌入。"""
+    """使用本地 BAAI/bge-m3 模型(1024 维)同步批量生成文本向量嵌入，并写入进程内 LRU 缓存。"""
     cleaned = [str(t or "").strip() or " " for t in texts]
     if not cleaned:
         return []
-    embedder = _get_embedder()
-    vecs = embedder.encode(cleaned, normalize_embeddings=True, show_progress_bar=False)
-    return [[float(x) for x in row] for row in vecs]
+    results: list[list[float] | None] = [None] * len(cleaned)
+    missing_indices: list[int] = []
+    missing_texts: list[str] = []
+    with _CACHE_LOCK:
+        for idx, text in enumerate(cleaned):
+            key = (DEFAULT_EMBED_MODEL, text)
+            hit = _EMBED_CACHE.get(key)
+            if hit is not None:
+                _EMBED_CACHE.move_to_end(key)
+                results[idx] = hit
+            else:
+                missing_indices.append(idx)
+                missing_texts.append(text)
+    if missing_texts:
+        embedder = _get_embedder()
+        vecs = embedder.encode(
+            missing_texts, normalize_embeddings=True, show_progress_bar=False
+        )
+        computed = [[float(x) for x in row] for row in vecs]
+        with _CACHE_LOCK:
+            for idx, txt, vec in zip(missing_indices, missing_texts, computed):
+                results[idx] = vec
+                key = (DEFAULT_EMBED_MODEL, txt)
+                _EMBED_CACHE[key] = vec
+                _EMBED_CACHE.move_to_end(key)
+                if len(_EMBED_CACHE) > _EMBED_CACHE_MAX:
+                    _EMBED_CACHE.popitem(last=False)
+    return [r for r in results if r is not None]
 
 
 def rerank_texts_sync(query: str, texts: Sequence[str]) -> list[float]:
@@ -112,17 +140,27 @@ def _get_loop_http_client(timeout: float):
             and abs(cached_timeout - timeout) < 1e-6
         ):
             return client
-    # 惰性清理已关闭事件循环对应的陈旧连接池条目，防止句柄泄漏
     for k in list(_HTTP_CLIENTS_BY_LOOP):
         c_loop, c_client, _ = _HTTP_CLIENTS_BY_LOOP[k]
         if c_loop is loop or c_loop.is_closed() or getattr(c_client, "is_closed", False):
             _HTTP_CLIENTS_BY_LOOP.pop(k, None)
+            if c_loop is loop and not loop.is_closed() and not getattr(c_client, "is_closed", False):
+                loop.create_task(c_client.aclose())
     client = httpx.AsyncClient(
+        trust_env=False,
         timeout=timeout,
         limits=httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=60.0),
     )
     _HTTP_CLIENTS_BY_LOOP[lid] = (loop, client, timeout)
     return client
+
+
+async def aclose_embedder_http_clients() -> None:
+    loop = asyncio.get_running_loop()
+    for k in list(_HTTP_CLIENTS_BY_LOOP):
+        c_loop, c_client, _ = _HTTP_CLIENTS_BY_LOOP.pop(k)
+        if c_loop is loop and not getattr(c_client, "is_closed", True):
+            await c_client.aclose()
 
 
 async def _cloud_embed_texts(
@@ -261,21 +299,31 @@ async def arerank_texts(query: str, texts: Sequence[str]) -> list[float]:
 
 
 async def aembed_texts(texts: Sequence[str]) -> list[list[float]]:
-    """异步将文本列表编码为向量(优先 SiliconFlow 云端接口，失败时回退本地 BGE-M3 模型)。"""
+    """异步将文本列表编码为向量(优先 SiliconFlow 云端接口，未显式允许时不静默冷拉 2.2GB 本地模型抢占主循环 GIL)。"""
     global _SILICONFLOW_FAIL_UNTIL
     cleaned = [str(t or "").strip() or " " for t in texts]
     if not cleaned:
         return []
     api_key, base_url = _siliconflow_config()
-    if api_key and time.monotonic() >= _SILICONFLOW_FAIL_UNTIL:
-        try:
-            return await _cloud_embed_texts(cleaned, api_key=api_key, base_url=base_url)
-        except Exception as exc:
-            _SILICONFLOW_FAIL_UNTIL = time.monotonic() + _SILICONFLOW_COOLDOWN_S
-            logger.warning(
-                "SiliconFlow embedding unavailable (cooldown {}s), falling back to local BGE-M3: {}",
-                int(_SILICONFLOW_COOLDOWN_S),
-                exc,
+    if api_key:
+        if time.monotonic() >= _SILICONFLOW_FAIL_UNTIL:
+            try:
+                return await _cloud_embed_texts(
+                    cleaned, api_key=api_key, base_url=base_url
+                )
+            except Exception as exc:
+                _SILICONFLOW_FAIL_UNTIL = time.monotonic() + _SILICONFLOW_COOLDOWN_S
+                logger.warning(
+                    "SiliconFlow embedding unavailable (cooldown {}s): {}",
+                    int(_SILICONFLOW_COOLDOWN_S),
+                    exc,
+                )
+        allow_local_fallback = os.getenv(
+            "MOJING_EMBED_LOCAL_FALLBACK", "0"
+        ).strip().lower() in ("1", "true", "yes")
+        if _MODEL_INSTANCE is None and not allow_local_fallback:
+            raise RuntimeError(
+                "SiliconFlow embedding unavailable and local BGE-M3 fallback disabled"
             )
     return await asyncio.to_thread(embed_texts_sync, cleaned)
 

@@ -24,7 +24,6 @@ async def perform_task_action(
     container, *, tenant_key, task_id, action, idempotency_key
 ):
     repo = container.runtime_task_repo
-    # 对同一原始任务跨 Agent 进程串行化操作，防止并发状态翻转与重复派发。
     async with container.db.acquire() as conn:
         async with conn.transaction():
             await conn.execute(
@@ -435,7 +434,6 @@ async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
                     "DELETE FROM agent.agent_cron_jobs WHERE user_id = $1",
                     tenant_key,
                 )
-                # 兼容安全本体表（若已存在则一并清空，严禁运行时建表）
                 for candidate_table, col_expr in (
                     ("agent.user_safety_ontology", "user_id = $1"),
                 ):

@@ -128,16 +128,22 @@ class DeepResearchTool(Tool):
         if dedupe is not None:
             return dedupe
 
-        # 加载用户画像
         user_profile = (
             await self._document_repo.get(eff_tenant, "USER.md") or ""
             if eff_tenant
             else ""
         )
 
-        user_query = str(query or "").strip()[:_MAX_USER_QUERY_CHARS]
+        raw_query = (
+            params.get("topic")
+            or params.get("user_query")
+            or params.get("query")
+            or query
+            or "请基于今日最新自拍生成面部深度护肤研究报告"
+        )
+        user_query = str(raw_query).strip()[:_MAX_USER_QUERY_CHARS]
 
-        if not eff_tenant or eff_tenant == "__default__" or not user_query:
+        if not eff_tenant or eff_tenant == "__default__":
             return ToolResult(
                 content=json.dumps(
                     {"ok": False, "error": "missing user context"}, ensure_ascii=False
@@ -165,10 +171,30 @@ class DeepResearchTool(Tool):
             lineage.get("source_task_id"),
             skin_profile_context.get("image_analysis_task_id"),
         )
+        latest_image_ref = ""
+        if self._image_repo is not None and hasattr(self._image_repo, "get_latest_job"):
+            try:
+                latest_img_job = await self._image_repo.get_latest_job(eff_tenant)
+                if isinstance(latest_img_job, dict):
+                    latest_image_ref = str(
+                        latest_img_job.get("image_ref")
+                        or latest_img_job.get("source_url")
+                        or ""
+                    ).strip()
+            except Exception as exc:
+                logger.warning("DeepResearchTool latest image lookup failed: {}", exc)
+                latest_image_ref = ""
+        turn_media = [
+            str(m).strip()
+            for m in (getattr(self, "_media", None) or [])
+            if str(m or "").strip()
+        ]
         source_image_url = _first_text(
+            *(turn_media[:1]),
             skin_profile_context.get("source_image_url"),
             skin_profile_context.get("image_url"),
             lineage.get("source_image_ref"),
+            latest_image_ref,
         )
         payload = {
             "user_id": payload_user_id,
@@ -214,7 +240,7 @@ class DeepResearchTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
-        where = "小程序「我的报告」页面"
+        where = "小程序「报告」页面"
         return tool_submitted(
             tool=self.name,
             task_id=task.task_id,

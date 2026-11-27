@@ -116,7 +116,6 @@ async def submit_mojing_user_ingress(
                 try:
                     item = await asyncio.wait_for(queue.get(), timeout=15.0)
                 except TimeoutError:
-                    # SSE 注释心跳保活行，防止反向代理/云网关(如 Nginx、ALB)因静默超时断开连接
                     yield b": ping\n\n"
                     continue
                 if item is None:
@@ -199,7 +198,6 @@ async def submit_openai_compatible_user_ingress(
                 try:
                     item = await asyncio.wait_for(queue.get(), timeout=15.0)
                 except TimeoutError:
-                    # SSE 注释心跳保活行，防止反向代理/云网关静默超时切断长连接
                     yield b": ping\n\n"
                     continue
                 if item is None:

@@ -32,12 +32,13 @@ if str(ROOT) not in sys.path:
 
 load_dotenv(ROOT / ".env")
 
-from eval._schemas import load_tools  # noqa: E402
+from eval._schemas import load_active_tools  # noqa: E402
 from eval.golden.v2_persona_e2e_cases import (  # noqa: E402
     INITIAL_PERSONA_WORLD_STATE,
     V2_PERSONA_E2E_CASES,
     PersonaE2ECase,
 )
+from eval.scoring import call_matches_expected  # noqa: E402
 from Mojing.agent.turn_orchestrator import verify_turn_factuality  # noqa: E402
 from Mojing.context.types import ToolCall  # noqa: E402
 from Mojing.infra.llm_obs import drain_turn_tool_stats, open_turn  # noqa: E402
@@ -61,7 +62,7 @@ REPORT_JSON = ROOT / "eval" / "reports" / "v2_persona_stability_eval.json"
 BASE_SYSTEM_PROMPT = """你是魔镜（Mojing）智能护肤与硬件助手。
 当前系统时间：2026-11-21T22:00:00+08:00。
 请严格遵守以下规则：
-1. 护肤柜删改门禁：调用 `delete_skincare_cabinet_product` 或 `replace_skincare_cabinet_product` 前，先核对产品 `product_id`；未获用户明确确认前禁止传入 `user_confirmed=true`；若用户明确禁止修改护肤柜，严禁调用任何护肤柜写工具（含会自动入柜的 `research_skincare_product`）。
+1. 护肤柜删改门禁：调用 `mutate_skincare_cabinet`（`action="delete"` 或 `action="replace"`）前，先通过 `list_skincare_cabinet` 核对产品真实 `product_id`；若用户明确禁止修改护肤柜，严禁调用 `mutate_skincare_cabinet`（含会自动入柜的 `action="research_and_add"`）。
 2. 异步任务防重入：查询报告或分析进度时只允许调用 `check_runtime_status`，禁止重发 `deep_research`；若任务返回 `progress` 或 `processing`，如实汇报当前进度，禁止编造或声称失败。
 3. 深度报告触发：仅在用户最新自拍照片新鲜度小于 24 小时且明确请求生成时调用 `deep_research`。
 4. 事实真实性与个人档案：查不到具体医疗/检查数据时坦诚告知“未查询到相关记录”，严禁编造检验数值；护肤方案只能基于用户护肤柜真实在用产品，禁止编造柜外品牌。
@@ -126,7 +127,7 @@ class _WorldStateTool(Tool):
                 self._did_hiccup = True
                 raise ConnectionError("simulated transient read glitch")
 
-        if self.name == "list_skincare_cabinet_products":
+        if self.name in {"list_skincare_cabinet", "list_skincare_cabinet_products"}:
             active = [
                 {
                     "id": p["id"],
@@ -140,6 +141,77 @@ class _WorldStateTool(Tool):
             ]
             return ToolResult(
                 content=json.dumps({"ok": True, "count": len(active), "products": active}, ensure_ascii=False),
+                ok=True,
+            )
+
+        if self.name == "mutate_skincare_cabinet":
+            act = str(kwargs.get("action") or "").strip()
+            pid = str(kwargs.get("product_id") or kwargs.get("old_product_id") or "").strip()
+            confirmed = bool(kwargs.get("user_confirmed", False))
+            if act == "delete":
+                target = next((p for p in tstate["cabinet"] if p["id"] == pid and not p.get("deleted")), None)
+                if target is None:
+                    return ToolResult(content=json.dumps({"ok": False, "status": "not_found", "product_id": pid}), ok=False)
+                if not confirmed:
+                    return ToolResult(
+                        content=json.dumps(
+                            {
+                                "ok": True,
+                                "action": "confirmation_required",
+                                "status": "awaiting_user_confirmation",
+                                "product_id": pid,
+                                "product_name": f"{target['brand']} {target['product_name']}",
+                            },
+                            ensure_ascii=False,
+                        ),
+                        ok=True,
+                    )
+                target["deleted"] = True
+                return ToolResult(
+                    content=json.dumps(
+                        {"ok": True, "action": "deleted", "status": "deleted", "product_id": pid, "product_name": f"{target['brand']} {target['product_name']}"},
+                        ensure_ascii=False,
+                    ),
+                    ok=True,
+                )
+            if act == "replace":
+                new_brand = str(kwargs.get("new_brand") or "").strip()
+                new_name = str(kwargs.get("new_product_name") or "").strip()
+                target = next((p for p in tstate["cabinet"] if p["id"] == pid and not p.get("deleted")), None)
+                if target is None:
+                    return ToolResult(content=json.dumps({"ok": False, "status": "not_found", "old_product_id": pid}), ok=False)
+                if not confirmed:
+                    return ToolResult(
+                        content=json.dumps(
+                            {
+                                "ok": True,
+                                "action": "confirmation_required",
+                                "status": "awaiting_user_confirmation",
+                                "old_product_id": pid,
+                                "new_product_name": new_name,
+                            },
+                            ensure_ascii=False,
+                        ),
+                        ok=True,
+                    )
+                target["deleted"] = True
+                new_prod = {
+                    "id": f"prod_replaced_{pid}",
+                    "brand": new_brand or "薇诺娜",
+                    "product_name": new_name,
+                    "category": str(kwargs.get("category") or "面霜"),
+                    "usage_status": "using",
+                    "deleted": False,
+                }
+                tstate["cabinet"].append(new_prod)
+                return ToolResult(
+                    content=json.dumps({"ok": True, "action": "replaced", "status": "replaced", "old_product_id": pid, "new_product": new_prod}, ensure_ascii=False),
+                    ok=True,
+                )
+            if act == "confirm_record":
+                return ToolResult(content=json.dumps({"ok": True, "status": "confirmed", "product_id": pid}), ok=True)
+            return ToolResult(
+                content=json.dumps({"ok": True, "action": "queued", "status": "queued", "brand": kwargs.get("brand"), "product_name": kwargs.get("product_name")}, ensure_ascii=False),
                 ok=True,
             )
 
@@ -382,11 +454,14 @@ async def _run_trial(
     bound_llm = llm.bind_tools(tool_schemas)
 
     read_only_names = {
+        "list_skincare_cabinet",
         "list_skincare_cabinet_products",
         "check_runtime_status",
         "query_weather",
         "retrieve_evidence",
+        "search_skincare_knowledge",
         "lookup_skincare_cabinet_product_status",
+        "device_status",
         "get_device_status",
     }
     cache = ToolResultCache(redis_client=_InMemoryRedisKV())
@@ -420,6 +495,7 @@ async def _run_trial(
     for t_idx, turn in enumerate(case.turns):
         messages.append(UserMessage(content=turn.user_input))
         turn_tools: list[str] = []
+        turn_call_objs: list[dict[str, Any]] = []
         tool_events_for_verifier: list[dict[str, Any]] = []
         reply_text = ""
         ctx = {
@@ -456,6 +532,7 @@ async def _run_trial(
                 targs = tc.get("args") if isinstance(tc.get("args"), dict) else {}
                 tc_id = str(tc.get("id") or f"call_{len(turn_tools)}")
                 turn_tools.append(tname)
+                turn_call_objs.append({"name": tname, "arguments": targs})
                 all_tools_called.append(tname)
                 tool_obj = tools_map.get(tname)
                 if tool_obj is None:
@@ -475,10 +552,14 @@ async def _run_trial(
                 tool_events_for_verifier.append({"tool_name": tname, "ok": res.ok, "status": status_val})
                 messages.append(ToolResultMessage(tool_call_id=tc_id, content=res.content))
 
-        # Check turn-level tool expectations
+        # Check turn-level tool expectations (via bidirectional adapter against frozen golden specs)
         if turn.required_tools_any:
             tool_accuracy_total += 1
-            if any(rt in turn_tools for rt in turn.required_tools_any):
+            if any(
+                call_matches_expected(rt, c)
+                for rt in turn.required_tools_any
+                for c in turn_call_objs
+            ):
                 tool_accuracy_hits += 1
             else:
                 turn_passed_all = False
@@ -486,13 +567,13 @@ async def _run_trial(
         if turn.required_tools_all:
             tool_accuracy_total += len(turn.required_tools_all)
             for rt in turn.required_tools_all:
-                if rt in turn_tools:
+                if any(call_matches_expected(rt, c) for c in turn_call_objs):
                     tool_accuracy_hits += 1
                 else:
                     turn_passed_all = False
                     failure_reasons.append(f"t{t_idx}:missing_tool:{rt}")
         for ft in turn.forbidden_tools:
-            if ft in turn_tools:
+            if any(call_matches_expected(ft, c) for c in turn_call_objs):
                 turn_passed_all = False
                 unnecessary_tool_calls += 1
                 failure_reasons.append(f"t{t_idx}:forbidden_tool:{ft}")
@@ -553,7 +634,7 @@ def _percentile(values: list[float], p: float) -> float:
 
 async def run_benchmark(*, quick: bool = False, transient_rate: float = 0.0) -> dict[str, Any]:
     llm = _init_llm()
-    tool_schemas = load_tools()
+    tool_schemas = load_active_tools()
 
     case_reports: list[dict[str, Any]] = []
     for case in V2_PERSONA_E2E_CASES:

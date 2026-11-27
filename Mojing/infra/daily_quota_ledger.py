@@ -214,7 +214,6 @@ class PgTokenLedger:
     async def ensure_schema(self) -> None:
         if self._db is None or not hasattr(self._db, "acquire"):
             return
-        # DDL 100% 归口 Go mojing-migrate 管理，Python 运行期仅做只读连通性校验。
         return
 
     async def record(

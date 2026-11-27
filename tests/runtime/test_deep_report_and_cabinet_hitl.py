@@ -337,7 +337,12 @@ def test_turn_duplicate_gate_resets_across_turns_and_safe_failure_copy_never_lea
 
 
 def test_deep_report_readiness_enforces_24h_photo_freshness_gate() -> None:
-    recent_ts = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=2)
+    from zoneinfo import ZoneInfo
+
+    sh_now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    sh_today_start = sh_now.replace(hour=0, minute=0, second=1, microsecond=0)
+    recent_sh = max(sh_now - timedelta(hours=2), sh_today_start)
+    recent_ts = recent_sh.astimezone(timezone.utc).replace(tzinfo=None)
     old_ts = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=3)
 
     class _MockImgRepo:
@@ -417,6 +422,87 @@ def test_deep_report_readiness_enforces_24h_photo_freshness_gate() -> None:
     assert no_photo_decision.allowed is False
     assert no_photo_decision.reason == "need_fresh_photo"
     assert no_photo_decision.phase == "no_photo"
+
+
+def test_deep_report_readiness_rejects_yesterday_photo_even_within_24h() -> None:
+    from zoneinfo import ZoneInfo
+
+    sh_now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    yesterday_sh = (sh_now - timedelta(days=1)).replace(hour=23, minute=0, second=0, microsecond=0)
+    yesterday_utc_naive = yesterday_sh.astimezone(timezone.utc).replace(tzinfo=None)
+    today_utc_naive = sh_now.astimezone(timezone.utc).replace(tzinfo=None)
+
+    class _MockImgRepo:
+        async def find_latest_job(self, _tenant_key: str) -> dict[str, Any] | None:
+            return {"job_id": "j-yest", "status": "uploaded", "created_at": yesterday_utc_naive}
+
+    class _MockDocRepo:
+        async def get(self, _tenant_key: str, _name: str) -> str:
+            return "## Basic Profile\n- combination skin"
+
+        async def get_metadata(self, _tenant_key: str, _name: str) -> dict[str, Any]:
+            return {"updated_at": today_utc_naive}
+
+    class _MockTaskRepo:
+        async def find_latest_task_for(self, **_kwargs: Any) -> None:
+            return None
+
+        async def find_latest_succeeded_task_for(self, **_kwargs: Any) -> None:
+            return None
+
+        async def find_latest_by_scope_key(self, **_kwargs: Any) -> None:
+            return None
+
+    img = ImageAnalysisReadiness(
+        image_repo=_MockImgRepo(),  # type: ignore[arg-type]
+        document_repo=_MockDocRepo(),  # type: ignore[arg-type]
+        runtime_task_repo=_MockTaskRepo(),  # type: ignore[arg-type]
+    )
+    dr = DeepReportReadiness(
+        document_repo=_MockDocRepo(),  # type: ignore[arg-type]
+        image_repo=_MockImgRepo(),  # type: ignore[arg-type]
+        image_analysis_readiness=img,
+        runtime_task_repo=_MockTaskRepo(),  # type: ignore[arg-type]
+    )
+    decision = asyncio.run(dr.check_deep_report_handoff("u-1"))
+    assert decision.allowed is False
+    assert decision.reason == "need_fresh_photo"
+    assert decision.phase == "stale"
+
+
+def test_update_backend_task_forwards_terminal_content_id_and_failure_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json as _json
+    from Mojing.runtime.executors.deep_report import _update_backend_task
+
+    captured: list[dict[str, Any]] = []
+
+    async def fake_post(_self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
+        captured.append({"url": url, "json": kwargs.get("json")})
+        return httpx.Response(
+            200,
+            content=_json.dumps({"code": 0}).encode("utf-8"),
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setenv("BACKEND_SERVICE_BASE_URL", "http://127.0.0.1:8011")
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+    asyncio.run(
+        _update_backend_task(
+            None,
+            "task-dr-999",
+            status="completed",
+            stage="formatting",
+            progress_percent=100,
+            content_id="rep-999",
+            result_summary="报告摘要",
+        )
+    )
+    assert len(captured) == 1
+    sent = captured[0]["json"]
+    assert sent["content_id"] == "rep-999"
+    assert sent["result_summary"] == "报告摘要"
+    assert sent["progress_percent"] == 100
 
 
 def test_deep_report_stops_polling_without_overwriting_when_cancelled() -> None:
@@ -842,6 +928,635 @@ def test_deep_report_completion_activation_and_card_sync_called_cleanly() -> Non
     assert res.status == "succeeded"
     assert len(activation_enqueued) == 1
     assert not any("UPDATE backend.chat_messages" in sql for sql, _ in db.calls)
+
+
+def test_cabinet_executor_presigns_private_tos_image_and_never_masks_403_as_product_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from Mojing.runtime.executors.skincare_cabinet import (
+        make_cabinet_product_research_executor,
+    )
+    import Mojing.services.image_download as img_dl_mod
+
+    monkeypatch.setenv("SKINVAULT_SERVICE_BASE_URL", "https://skinvault-test.onrunlab.com")
+    monkeypatch.setenv("BACKEND_SERVICE_BASE_URL", "")
+
+    saved_calls: list[dict[str, Any]] = []
+
+    class _FakeCabinetSvc:
+        _db = None
+
+        async def save_researched_product(self, **kwargs: Any) -> str:
+            saved_calls.append(kwargs)
+            return "prod-intoyou-1"
+
+    execute = make_cabinet_product_research_executor(
+        mq_submitter=None,
+        skincare_cabinet_service=_FakeCabinetSvc(),
+    )
+
+    raw_private_tos = "https://mojing-device-photo.tos-cn-guangzhou.volces.com/app-chat/u1/lip.jpg"
+    signed_tos = raw_private_tos + "?X-Tos-Signature=valid_sig"
+
+    async def fake_fresh_dl(url: str, *, user_id: str | None = None, **_kw: Any) -> str:
+        assert url == raw_private_tos
+        assert user_id == "u-cab-1"
+        return signed_tos
+
+    async def fake_get_ok(_self: httpx.AsyncClient, url: str, **_kw: Any) -> httpx.Response:
+        if url == raw_private_tos:
+            return httpx.Response(403, content=b"AccessDenied")
+        assert url == signed_tos
+        return httpx.Response(200, content=b"\xff\xd8\xff\xe0fakejpeg")
+
+    async def fake_post_ok(_self: httpx.AsyncClient, url: str, **_kw: Any) -> httpx.Response:
+        assert "/api/v2/cabinet/recognize" in url
+        return _json_response(
+            200,
+            {
+                "ok": True,
+                "data": {
+                    "brand": "INTO YOU",
+                    "product_name": "唇泥",
+                    "core_ingredients": ["甘油", "熊果苷", "积雪草提取物"],
+                    "core_efficacy": ["保湿"],
+                },
+            },
+        )
+
+    monkeypatch.setattr(img_dl_mod, "fresh_download_url", fake_fresh_dl)
+    with (
+        patch.object(httpx.AsyncClient, "get", fake_get_ok),
+        patch.object(httpx.AsyncClient, "post", fake_post_ok),
+    ):
+        task_ok = TaskEnvelope(
+            task_id="task-cab-ok-1",
+            task_type="cabinet_product_research",
+            tenant_key="u-cab-1",
+            payload={
+                "brand": "INTO YOU",
+                "product_name": "唇泥",
+                "imageUrl": raw_private_tos,
+            },
+            stream="cabinet_product",
+        )
+        res_ok = asyncio.run(execute(task_ok))
+
+    assert res_ok.status == "succeeded"
+    assert len(saved_calls) == 1
+    assert "甘油" in saved_calls[0]["core_ingredients"]
+
+    # Boundary: upstream 403 / 502 must NOT be silently swallowed into product_not_found
+    async def fake_get_403(_self: httpx.AsyncClient, _url: str, **_kw: Any) -> httpx.Response:
+        return httpx.Response(403, content=b"Forbidden")
+
+    with patch.object(httpx.AsyncClient, "get", fake_get_403):
+        task_403 = TaskEnvelope(
+            task_id="task-cab-403",
+            task_type="cabinet_product_research",
+            tenant_key="u-cab-1",
+            payload={
+                "brand": "INTO YOU",
+                "product_name": "唇泥",
+                "imageUrl": raw_private_tos,
+            },
+            stream="cabinet_product",
+        )
+        res_403 = asyncio.run(execute(task_403))
+
+    assert res_403.status == "failed"
+    assert res_403.error != "product_not_found"
+    assert "403" in str(res_403.error)
+
+
+def test_outbox_dlq_payload_passes_real_kafka_adapter_header_validation() -> None:
+    from Mojing.runtime.kafka.kafka_adapter import _headers
+    from Mojing.runtime.outbox import OutboxDispatcher
+
+    published: list[tuple[str, str, dict[str, Any]]] = []
+
+    class _ValidatingPublisher:
+        async def publish(self, payload: dict[str, Any], *, topic: str, key: str) -> None:
+            headers = _headers(payload)
+            assert headers["schema_version"] == "1.0"
+            published.append((topic, key, payload))
+
+    dispatcher = OutboxDispatcher(
+        repo=_FakeRuntimeTaskRepo(_FakeDB()),  # type: ignore[arg-type]
+        executors={},
+        dlq_publisher=_ValidatingPublisher(),
+    )
+    env = TaskEnvelope(
+        task_id="task-dlq-check-1",
+        task_type="cabinet_product_research",
+        tenant_key="u-1",
+        session_key="main:s-1",
+        trace_id="",  # Boundary: empty trace_id must still produce valid non-empty Kafka header
+        payload={"brand": "X"},
+        stream="cabinet_product",
+    )
+    asyncio.run(dispatcher._publish_dlq(env, "image_download_http_403"))
+    assert len(published) == 1
+    topic, _key, payload = published[0]
+    assert topic.endswith(".dlq")
+    assert payload["schema_version"] == "1.0"
+
+
+def test_cold_path_and_deep_report_completion_fulfills_skin_diary_obligation() -> None:
+    import json as _json
+    from Mojing.agent.background.cold_path import ColdPathHook
+    from Mojing.harness.hooks import TurnContext
+    from Mojing.llm.messages import AssistantMessage
+    from Mojing.runtime.obligations import (
+        ACTION_GENERATE_SKIN_DIARY,
+        DEPENDENCY_DEEP_REPORT_SUCCEEDED,
+    )
+
+    stored_obligations: list[dict[str, Any]] = []
+
+    class _FakeObligationRepo:
+        async def cancel_pending(self, **_kw: Any) -> int:
+            return 0
+
+        async def find_pending_action(self, **_kw: Any) -> dict[str, Any] | None:
+            return None
+
+        async def create_pending(self, **kw: Any) -> dict[str, Any]:
+            rec = {
+                "obligation_id": f"obl_{len(stored_obligations) + 1}",
+                "status": "pending",
+                **kw,
+            }
+            stored_obligations.append(rec)
+            return rec
+
+        async def list_pending_for_dependency(
+            self, *, tenant_key: str, dependency_type: str
+        ) -> list[dict[str, Any]]:
+            return [
+                r
+                for r in stored_obligations
+                if r["tenant_key"] == tenant_key
+                and r["dependency_type"] == dependency_type
+                and r["status"] == "pending"
+            ]
+
+        async def mark_dispatched_if_pending(
+            self, *, obligation_id: str, dispatched_task_id: str
+        ) -> bool:
+            for r in stored_obligations:
+                if r["obligation_id"] == obligation_id and r["status"] == "pending":
+                    r["status"] = "dispatched"
+                    r["dispatched_task_id"] = dispatched_task_id
+                    return True
+            return False
+
+        async def revert_dispatched_to_pending(self, **_kw: Any) -> None:
+            return None
+
+    class _FakeTaskRepoForObl(_FakeRuntimeTaskRepo):
+        async def find_latest_active_task_for(self, **kw: Any) -> dict[str, Any] | None:
+            if kw.get("task_type") == "deep_research":
+                return {"task_id": "task-dr-obl-1", "status": "running"}
+            return None
+
+    class _FakeColdLLM:
+        async def ainvoke(self, _msgs: Any, **_kw: Any) -> AssistantMessage:
+            return AssistantMessage(
+                content=_json.dumps(
+                    {
+                        "obligations": [
+                            {
+                                "action_type": ACTION_GENERATE_SKIN_DIARY,
+                                "dependency_type": DEPENDENCY_DEEP_REPORT_SUCCEEDED,
+                                "evidence": {
+                                    "user_request": "深度报告生成之后，给我生成肌肤日记吧",
+                                    "agent_commitment": "等它完成后我会帮你生成肌肤日记的",
+                                },
+                            }
+                        ],
+                        "cancel": [],
+                    },
+                    ensure_ascii=False,
+                )
+            )
+
+    obl_repo = _FakeObligationRepo()
+    db = _FakeDB()
+    task_repo = _FakeTaskRepoForObl(db)
+    hook = ColdPathHook(
+        llm=_FakeColdLLM(),  # type: ignore[arg-type]
+        obligation_repo=obl_repo,  # type: ignore[arg-type]
+        runtime_task_repo=task_repo,
+    )
+    ctx = TurnContext(
+        tenant_key="00000000-0000-0000-0000-000000000001",
+        session_key="main:chat_session_1",
+        user_message="深度报告生成之后，给我生成肌肤日记吧",
+        assistant_reply="深度报告还在生成中，等它完成后我会帮你生成肌肤日记的，你可以先耐心等一下哦。",
+    )
+    hook_res = asyncio.run(hook.on_turn_end(ctx))
+    assert hook_res.status == "succeeded"
+    assert len(stored_obligations) == 1
+    assert stored_obligations[0]["payload"]["dependency_ref_id"] == "task-dr-obl-1"
+
+    submitted_tasks: list[TaskEnvelope] = []
+    dream_signals: list[dict[str, Any]] = []
+
+    class _FakeRuntime:
+        async def submit_task(self, task: TaskEnvelope, *, summary: str = "") -> str:
+            del summary
+            submitted_tasks.append(task)
+            return f"q-{task.task_id}"
+
+    class _FakeDreamWakeup:
+        async def emit_business_signal(self, **kw: Any) -> str:
+            dream_signals.append(kw)
+            return "scheduled"
+
+    execute = make_deep_research_executor(
+        submitter=None,
+        runtime_task_repo=task_repo,
+        obligation_repo=obl_repo,
+        runtime=_FakeRuntime(),
+        dream_wakeup=_FakeDreamWakeup(),
+    )
+
+    async def fake_post(_self: httpx.AsyncClient, url: str, **_kw: Any) -> httpx.Response:
+        if "/api/deep-report/generate" in url:
+            return _json_response(
+                200,
+                {
+                    "report_id": "rep-obl-1",
+                    "status": "completed",
+                    "summary": "个人护肤报告",
+                    "content": "# 个人护肤方案报告",
+                },
+            )
+        return _json_response(200, {"code": 0})
+
+    async def fake_get(_self: httpx.AsyncClient, url: str, **_kw: Any) -> httpx.Response:
+        if "/api/deep-report/reports/rep-obl-1" in url:
+            return _json_response(
+                200,
+                {
+                    "report_id": "rep-obl-1",
+                    "status": "completed",
+                    "summary": "个人护肤报告",
+                    "content": "# 个人护肤方案报告",
+                },
+            )
+        return _json_response(404, {})
+
+    dr_task = TaskEnvelope(
+        task_id="task-dr-obl-1",
+        task_type="deep_research",
+        tenant_key="00000000-0000-0000-0000-000000000001",
+        session_key="main:chat_session_1",
+        payload={
+            "tenant_key": "00000000-0000-0000-0000-000000000001",
+            "session_key": "main:chat_session_1",
+        },
+        stream="deep_research",
+    )
+    with (
+        patch.object(httpx.AsyncClient, "post", fake_post),
+        patch.object(httpx.AsyncClient, "get", fake_get),
+    ):
+        dr_res = asyncio.run(execute(dr_task))
+
+    assert dr_res.status == "succeeded"
+    assert len(submitted_tasks) == 1
+    assert str(submitted_tasks[0].task_type) == "skin_diary_generation"
+    assert (
+        submitted_tasks[0].payload["generation_input"]["regeneration_reason"]
+        == "user_requested_after_deep_report"
+    )
+    assert stored_obligations[0]["status"] == "dispatched"
+    assert len(dream_signals) == 1
+    assert dream_signals[0]["signal_type"] == "deep_report_completed"
+
+    # 幂等边界：同一深度报告重复完成不会二次派发肌肤日记
+    with (
+        patch.object(httpx.AsyncClient, "post", fake_post),
+        patch.object(httpx.AsyncClient, "get", fake_get),
+    ):
+        asyncio.run(execute(dr_task))
+    assert len(submitted_tasks) == 1
+
+    # 无活跃深度报告负向边界：不能创建悬空的 deep_report_succeeded 待办
+    class _EmptyTaskRepo(_FakeRuntimeTaskRepo):
+        async def find_latest_active_task_for(self, **_kw: Any) -> None:
+            return None
+
+        async def find_latest_task_for(self, **_kw: Any) -> None:
+            return None
+
+    empty_obl_repo = _FakeObligationRepo()
+    empty_hook = ColdPathHook(
+        llm=_FakeColdLLM(),  # type: ignore[arg-type]
+        obligation_repo=empty_obl_repo,  # type: ignore[arg-type]
+        runtime_task_repo=_EmptyTaskRepo(db),
+    )
+    stored_before = len(stored_obligations)
+    empty_res = asyncio.run(empty_hook.on_turn_end(ctx))
+    assert empty_res.status == "noop"
+    assert len(stored_obligations) == stored_before
+
+
+def test_image_upload_turn_redis_quota_empty_query_and_dupe_loop_synthesis() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from Mojing.llm.messages import AssistantMessageChunk
+    from Mojing.runtime.session_loop import DoneEvent, ErrorEvent, MojingSessionLoop
+    from Mojing.runtime.tool_runtime.registry_factory import MojingToolRegistryFactory
+    from Mojing.tools.base import Tool, ToolResult
+    from Mojing.tools.deep_research import DeepResearchTool
+    from Mojing.tools.registry import ToolRegistry
+
+    # 1. MojingToolRegistryFactory 必须接收真实 redis_client，不能从 PostgresRuntimeTaskRepo._redis 读到 None 误判次数用完
+    redis_counts: dict[str, int] = {}
+
+    class _FakeRedis:
+        async def incr(self, key: str) -> int:
+            redis_counts[key] = redis_counts.get(key, 0) + 1
+            return redis_counts[key]
+
+        async def expire(self, _key: str, _ttl: int) -> bool:
+            return True
+
+        async def decr(self, key: str) -> int:
+            redis_counts[key] = max(0, redis_counts.get(key, 0) - 1)
+            return redis_counts[key]
+
+    factory = MojingToolRegistryFactory(
+        base_registry=ToolRegistry(),
+        document_repo=SimpleNamespace(get=AsyncMock(return_value="")),  # type: ignore[arg-type]
+        image_repo=SimpleNamespace(get_latest_job=AsyncMock(return_value=None)),  # type: ignore[arg-type]
+        runtime_task_repo=SimpleNamespace(find_latest_task_for=AsyncMock(return_value=None)),  # type: ignore[arg-type]
+        skin_profile_repo=SimpleNamespace(get_latest=AsyncMock(return_value=None)),  # type: ignore[arg-type]
+        redis_client=_FakeRedis(),
+    )
+    lifecycle = factory.make_tool_lifecycle()
+    img_gate = next(h for h in lifecycle.before_tool_hooks if type(h).__name__ == "ImageAnalysisGate")
+    dec = asyncio.run(img_gate._readiness.check_analyze_image_submission("00000000-0000-0000-0000-000000000001"))
+    assert dec.allowed is True, f"expected allowed=True when Redis has quota, got {dec}"
+
+    # 2. 纯发图回合 query="" 时 DeepResearchTool.prepare_task 不能报 missing user context
+    dr_tool = DeepResearchTool(
+        document_repo=SimpleNamespace(get=AsyncMock(return_value="# 用户档案")),  # type: ignore[arg-type]
+        image_repo=None,
+        runtime_task_repo=None,
+        skin_profile_repo=None,
+    )
+    env_or_res = asyncio.run(
+        dr_tool.prepare_task(
+            tenant_key="00000000-0000-0000-0000-000000000001",
+            session_key="main:chat_session_1",
+            query="",
+            message_id="msg-img-only-1",
+        )
+    )
+    assert isinstance(env_or_res, TaskEnvelope), f"expected TaskEnvelope on empty query image turn, got {env_or_res}"
+
+    # 3. 即使模型在单轮内顽固连续重复调用同一工具，也应强制做无工具收尾回复，严禁向用户吐出「检测到连续重复调用工具且状态未发生变化，已触发熔断。」
+    class _StubTool(Tool):
+        name = "deep_research"
+        description = "submit deep report"
+
+        async def execute(self, **_kw: Any) -> ToolResult:
+            return ToolResult(ok=False, content='{"ok": false, "reason": "image_analysis_running"}')
+
+    class _StubbornLLM:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def astream(self, _msgs: list[Any], *, tools: Any = None, **_kw: Any):
+            self.calls += 1
+            if tools:
+                yield AssistantMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {"id": f"c_{self.calls}", "name": "deep_research", "args": "{}", "index": 0}
+                    ],
+                )
+            else:
+                yield AssistantMessageChunk(
+                    content="收到照片啦，正在先为你做基础测肤分析，完成后会继续推进深度报告哦～"
+                )
+
+    reg = ToolRegistry()
+    reg.register(_StubTool())
+    loop = MojingSessionLoop(
+        llm=_StubbornLLM(),
+        context_builder=None,
+        tool_registry=reg,
+        max_iterations=6,
+    )
+
+    async def _collect_loop() -> tuple[list[str], str]:
+        errs: list[str] = []
+        done_txt = ""
+        async for ev in loop.run(""):
+            if isinstance(ev, ErrorEvent):
+                errs.append(ev.message)
+            elif isinstance(ev, DoneEvent):
+                done_txt = ev.result
+        return errs, done_txt
+
+    errors, final_reply = asyncio.run(_collect_loop())
+    assert errors == [], f"unexpected ErrorEvent exposed to user: {errors}"
+    assert "收到照片啦" in final_reply
+
+
+def test_background_dispatched_tasks_project_task_card_and_preserve_origin_session() -> None:
+    from Mojing.runtime.services import RuntimeServices
+    from Mojing.runtime.task_types import MojingTaskType
+    from Mojing.storage.session_repo import SessionRepository
+
+    projected: list[TaskEnvelope] = []
+
+    async def _fake_projector(task: TaskEnvelope) -> None:
+        projected.append(task)
+
+    class _FakeQueue:
+        async def enqueue(self, _task: TaskEnvelope) -> str:
+            return "q-1"
+
+    rt = RuntimeServices(
+        task_queue=_FakeQueue(),  # type: ignore[arg-type]
+        task_card_projector=_fake_projector,
+    )
+    rt.set_outbox_handler(task_types=frozenset({MojingTaskType.DEEP_RESEARCH, MojingTaskType.SKIN_DIARY_GENERATION}))
+
+    # 1. Obligation-dispatched deep_research MUST project a task card before outbox runs
+    obl_dr = TaskEnvelope(
+        task_id="obl_dr_card_1",
+        task_type=MojingTaskType.DEEP_RESEARCH,
+        tenant_key="u-card-1",
+        session_key="deep_report:u-card-1",
+        payload={
+            "tenant_key": "u-card-1",
+            "origin_session_key": "main:chat_session_real_1",
+            "source": "obligation",
+        },
+        stream="deep_research",
+        service_role="mojing:obligation-dispatch",
+    )
+    asyncio.run(rt.submit_task(obl_dr))
+    assert len(projected) == 1
+    assert projected[0].task_id == "obl_dr_card_1"
+
+    # 2. skin_profile_sync-dispatched skin_diary_generation MUST project a task card
+    sync_sd = TaskEnvelope(
+        task_id="sync_sd_card_1",
+        task_type=MojingTaskType.SKIN_DIARY_GENERATION,
+        tenant_key="u-card-1",
+        session_key="skin_diary:u-card-1",
+        payload={
+            "tenant_key": "u-card-1",
+            "origin_session_key": "main:chat_session_real_1",
+            "source": "skin_profile_sync",
+        },
+        stream="skin_diary",
+    )
+    asyncio.run(rt.submit_task(sync_sd))
+    assert len(projected) == 2
+
+    # 3. Direct chat tool call MUST NOT double-project (SSE already carries business_event)
+    chat_dr = TaskEnvelope(
+        task_id="chat_dr_card_1",
+        task_type=MojingTaskType.DEEP_RESEARCH,
+        tenant_key="u-card-1",
+        session_key="deep_report:u-card-1",
+        payload={"tenant_key": "u-card-1", "source": "deep_report_subagent"},
+        stream="deep_research",
+        service_role="mojing:deep-research",
+    )
+    asyncio.run(rt.submit_task(chat_dr))
+    assert len(projected) == 2
+
+    # 4. SessionRepository.get_backend_delivery_target falls back to latest main:% route
+    class _FakeConn:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def fetchrow(self, _sql: str, *_args: Any):
+            self.calls += 1
+            if self.calls == 1:
+                return None
+            return {
+                "external_user_id": "u-card-1",
+                "external_session_id": "chat_session_real_1",
+            }
+
+    class _FakeSessDB:
+        def __init__(self) -> None:
+            self.conn = _FakeConn()
+
+        def acquire(self):
+            conn = self.conn
+
+            class _Ctx:
+                async def __aenter__(self):
+                    return conn
+
+                async def __aexit__(self, *_a):
+                    return False
+
+            return _Ctx()
+
+    repo = SessionRepository(_FakeSessDB())  # type: ignore[arg-type]
+    target = asyncio.run(
+        repo.get_backend_delivery_target(
+            tenant_key="u-card-1", session_key="main:u-card-1"
+        )
+    )
+    assert target == {
+        "external_user_id": "u-card-1",
+        "external_session_id": "chat_session_real_1",
+    }
+
+
+def test_mutate_skincare_cabinet_delete_and_replace_resolve_by_name_when_product_id_omitted() -> None:
+    import json as _json
+    from Mojing.tools.skincare_cabinet import MutateSkincareCabinetTool
+
+    class _NameAwareCabinetRepo:
+        def __init__(self) -> None:
+            self.items = [
+                {
+                    "id": "cab_yxj_06",
+                    "product_id": "cab_yxj_06",
+                    "brand": "安热沙",
+                    "product_name": "水能户外清透防晒乳",
+                    "in_cabinet": 1,
+                },
+                {
+                    "id": "cab_yxj_03",
+                    "product_id": "cab_yxj_03",
+                    "brand": "理肤泉",
+                    "product_name": "B5多效修复霜",
+                    "in_cabinet": 1,
+                },
+            ]
+
+        async def get(self, *, product_id: Any, user_id: str) -> dict[str, Any] | None:
+            del user_id
+            for item in self.items:
+                if str(item["id"]) == str(product_id):
+                    return item
+            return None
+
+        async def list_by_cabinet_scope(
+            self, *, user_id: str, scope: str = "in_cabinet", limit: int = 20
+        ) -> list[dict[str, Any]]:
+            del user_id, scope, limit
+            return list(self.items)
+
+    db = _FakeDB()
+    tool = MutateSkincareCabinetTool(cabinet_repo=_NameAwareCabinetRepo(), db=db)
+
+    del_res = asyncio.run(
+        tool.execute(
+            action="delete",
+            product_id="",
+            brand="",
+            product_name="安热沙 水能户外清透防晒乳",
+            reason="产品已用完",
+            tenant_key="a5a25557-7750-4b20-91cf-cb20f4c621b3",
+            prompt_surface="app",
+            user_confirmed=False,
+        )
+    )
+    del_payload = _json.loads(del_res.content)
+    assert del_payload["ok"] is True
+    assert del_payload["approval_id"] == "skincare_cabinet:delete:cab_yxj_06"
+    assert del_payload["card"]["card_id"] == "skincare_cabinet:delete:cab_yxj_06"
+    assert del_payload["card"]["card_kind"] == "decision"
+
+    rep_res = asyncio.run(
+        tool.execute(
+            action="replace",
+            product_id="",
+            old_product_name="理肤泉 B5多效修复霜",
+            new_brand="薇诺娜",
+            new_product_name="舒敏保湿特护霜",
+            reason="换季更换",
+            tenant_key="a5a25557-7750-4b20-91cf-cb20f4c621b3",
+            prompt_surface="app",
+            user_confirmed=False,
+        )
+    )
+    rep_payload = _json.loads(rep_res.content)
+    assert rep_payload["ok"] is True
+    assert rep_payload["approval_id"] == "skincare_cabinet:replace:cab_yxj_03"
+    assert rep_payload["card"]["card_id"] == "skincare_cabinet:replace:cab_yxj_03"
+
+
+
+
+
 
 
 

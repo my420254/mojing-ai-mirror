@@ -26,7 +26,6 @@ from Mojing.context.types import AttentionPacket, AttentionPlacement, ContextBui
 from Mojing.runtime.completion.event import RuntimeCompletionDeliveryPolicy, RuntimeCompletionEvent
 from Mojing.runtime.completion.store import RuntimeCompletionEventStore
 
-# 允许作为上下文注意力注入的递送策略集合
 _ATTENTION_DELIVERY_POLICIES: set[RuntimeCompletionDeliveryPolicy] = {
     "next_turn_context",
     "notify_or_next_turn",
@@ -99,7 +98,6 @@ class RuntimeCompletionAttentionProvider:
         Returns:
             list[AttentionPacket]: 注意力数据包列表(若无待消费事件或已过期则返回空列表)。
         """
-        # 1. 查询当前会话中允许通过 attention 注入的最早一条 pending 完工事件
         event = await self._store.find_oldest_pending(
             tenant_key=ctx.tenant_key,
             session_key=str(ctx.metadata.get("session_key") or ctx.cache_session_key or ""),
@@ -108,18 +106,14 @@ class RuntimeCompletionAttentionProvider:
         if event is None:
             return []
             
-        # 2. 检查事件是否已超时过期
         if event.is_expired():
             await self._store.mark_expired(event.event_id)
             return []
             
-        # 3. 渲染结构化提示词文本
         content = self._renderer.render(event)
         
-        # 4. 核心状态翻转：标记该完工事件已通过 provider 消费入账，防止下一轮重复弹出！
         await self._store.mark_provider_consumed(event.event_id)
         
-        # 5. 组装并返回单轮生命周期 (lifetime="one_turn") 的注意力数据包
         return [
             AttentionPacket(
                 content=content,

@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from loguru import logger
 
 from Mojing.context.types import AttentionPacket, ContextBuildContext
-from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
+from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status, parse_time
 from Mojing.runtime.task_types import MojingTaskType
+
+
+def _is_task_from_previous_shanghai_day(task: dict[str, Any]) -> bool:
+    raw_ts = task.get("completed_at") or task.get("updated_at") or task.get("created_at")
+    dt = parse_time(raw_ts)
+    if dt is None:
+        return False
+    sh_tz = timezone(timedelta(hours=8))
+    return dt.astimezone(sh_tz).date() < datetime.now(sh_tz).date()
 
 
 @dataclass(slots=True)
@@ -39,7 +48,7 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
             return []
 
         status = normalize_status(latest.get("status"))
-        if status != "succeeded":
+        if status != "succeeded" or _is_task_from_previous_shanghai_day(latest):
             self._clear_state(tenant_key)
             return []
 

@@ -24,7 +24,6 @@ from typing import Any
 
 from Mojing.utils.skin_diary_time import to_beijing_time
 
-# concern → 固定主题组。LLM 不许新造 topic；本表用于趋势事实块的分组标签。
 _CONCERN_THEME: dict[str, str] = {
     "黑头": "毛孔与黑头",
     "粉刺": "毛孔与黑头",
@@ -42,7 +41,6 @@ _CONCERN_THEME: dict[str, str] = {
     "色沉": "色斑暗沉",
 }
 
-# 两档映射：中度在真实数据中不出现；若偶现，折叠入重度(与 skin_profile_sync 一致)。
 _SEVERITY_TEXT_TO_LEVEL: dict[str, int] = {"轻度": 1, "中度": 2, "重度": 2}
 
 _LEVEL_TEXT = {1: "轻度", 2: "重度"}
@@ -67,7 +65,7 @@ def severity_to_level(signal: dict[str, Any]) -> int | None:
         return 2
     if lvl == 1:
         return 1
-    return None  # 0 或未知 → 视为无严重度(不是健康基线，单独跳过)
+    return None
 
 
 def concern_theme(concern: str) -> str:
@@ -87,7 +85,7 @@ def business_date_of(moment: datetime) -> date:
 @dataclass(frozen=True)
 class SeverityPoint:
     business_date: date
-    level: int  # 1=轻度, 2=重度(两档)
+    level: int
 
 
 @dataclass(frozen=True)
@@ -139,15 +137,14 @@ def _classify_direction(levels: list[int]) -> str:
         return "持续轻度"
     if distinct == {2}:
         return "持续重度"
-    # 同时出现轻与重
     first, last = levels[0], levels[-1]
     if first == 1 and last == 1:
-        return "先加重后改善"  # 轻→(中途重)→轻
+        return "先加重后改善"
     if first == 1 and last == 2:
-        return "加重"  # 轻→重
+        return "加重"
     if first == 2 and last == 1:
-        return "改善"  # 重→轻
-    return "先改善后反复"  # 重→(中途轻)→重
+        return "改善"
+    return "先改善后反复"
 
 
 def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
@@ -156,7 +153,6 @@ def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
     profiles 顺序不限(内部按 business_date 排序)。同一业务日多行取该日最高严重度。
     无可识别严重度(severity 为 null)的信号整条跳过。
     """
-    # 按 (维度 concern, 部位 region) 聚合为 {业务日期: 最高严重度等级}
     buckets: dict[tuple[str, str], dict[date, int]] = {}
     for profile in profiles:
         created = profile.get("created_at")
@@ -179,7 +175,7 @@ def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
             if not concern:
                 continue
             level = severity_to_level(signal)
-            if level is None:  # null 严重度单独跳过，不进趋势
+            if level is None:
                 continue
             for region in _signal_regions(signal):
                 key = (concern, region)
@@ -208,7 +204,6 @@ def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
                 coverage=coverage,
             )
         )
-    # 稳定排序：主题 → concern → region
     trends.sort(key=lambda t: (t.theme, t.concern, t.region))
     return trends
 

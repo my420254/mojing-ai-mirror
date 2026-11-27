@@ -18,7 +18,7 @@ from tenacity import AsyncRetrying, stop_after_attempt, wait_exponential
 from Mojing.rag.doc_ingestion import aparse_document, chunk_document_parent_child
 from Mojing.rag.personal_rag_store import PersonalRagStore
 
-MAX_FILE_BYTES = 20 * 1024 * 1024  # 单文件最大体积上限：20 MB
+MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 50
 INGEST_TIMEOUT_S = 120.0
 
@@ -30,7 +30,7 @@ class IngestJobStatus:
     doc_id: str
     tenant_key: str
     doc_name: str
-    status: str  # 任务状态枚举："pending" | "processing" | "ready" | "failed" | "deleted"
+    status: str
     chunk_count: int = 0
     error: str | None = None
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -58,10 +58,12 @@ class PersonalDocIngestWorker:
         max_file_bytes: int = MAX_FILE_BYTES,
         max_pages: int = MAX_PAGES,
         timeout_s: float = INGEST_TIMEOUT_S,
-        safety_ontology_repo: Any | None = None,
+        document_repo: Any | None = None,
+        dream_wakeup: Any | None = None,
     ) -> None:
         self._store = store
-        self._safety_ontology_repo = safety_ontology_repo
+        self._document_repo = document_repo
+        self._dream_wakeup = dream_wakeup
         self._concurrency = max(1, int(concurrency))
         self._queue: asyncio.Queue[_IngestJob] = asyncio.Queue(
             maxsize=max(1, int(queue_maxsize))
@@ -110,7 +112,6 @@ class PersonalDocIngestWorker:
             except ValueError:
                 raise
             except Exception as exc:
-                # 即使 pypdf 文件头预检失败，也放行给 parse_and_chunk_file 尝试兜底解析(如 OCR 或文本回退)。
                 logger.warning("pdf page preflight skipped for {}: {}", file_path.name, exc)
 
     async def enqueue(
@@ -179,12 +180,16 @@ class PersonalDocIngestWorker:
                         ),
                         timeout=self._timeout_s,
                     )
-                    if self._safety_ontology_repo is not None:
-                        from Mojing.storage.safety_ontology_repo import (
-                            extract_positive_safety_records,
+                    if self._document_repo is not None and job.source_type == "personal_doc":
+                        from Mojing.storage.document_repo import (
+                            sync_personal_doc_to_user_md,
                         )
 
-                        full_text = str(getattr(parsed, "markdown", "") or getattr(parsed, "text", "") or "") or "\n".join(
+                        full_text = str(
+                            getattr(parsed, "markdown", "")
+                            or getattr(parsed, "text", "")
+                            or ""
+                        ) or "\n".join(
                             str(
                                 getattr(c, "parent_content", "")
                                 or getattr(c, "child_content", "")
@@ -193,13 +198,39 @@ class PersonalDocIngestWorker:
                             )
                             for c in chunks
                         )
-                        ont_records = extract_positive_safety_records(full_text)
-                        if ont_records:
-                            await self._safety_ontology_repo.upsert_records(
+                        existing_user_md = (
+                            await self._document_repo.get(job.tenant_key, "USER.md")
+                            or ""
+                        )
+                        updated_user_md = sync_personal_doc_to_user_md(
+                            existing_user_md,
+                            doc_id=job.doc_id,
+                            doc_text=full_text,
+                        )
+                        if updated_user_md != existing_user_md:
+                            await self._document_repo.set(
                                 job.tenant_key,
-                                ont_records,
-                                source_type=job.source_type,
+                                "USER.md",
+                                updated_user_md,
+                                change_source="personal_doc_ingest",
+                                source_task_id=job.doc_id,
+                                change_summary=f"sync contraindications from {job.doc_name}",
+                            )
+                    if self._dream_wakeup is not None and hasattr(
+                        self._dream_wakeup, "emit_business_signal"
+                    ):
+                        try:
+                            await self._dream_wakeup.emit_business_signal(
+                                tenant_key=job.tenant_key,
+                                signal_type="personal_doc_ingested",
                                 source_id=job.doc_id,
+                                reason=f"personal doc ingested: {job.doc_name}",
+                            )
+                        except Exception as exc:
+                            logger.warning(
+                                "dream wakeup after personal_doc ingest failed doc_id={}: {}",
+                                job.doc_id,
+                                exc,
                             )
                     ready = IngestJobStatus(
                         doc_id=job.doc_id,
@@ -255,12 +286,24 @@ class PersonalDocIngestWorker:
         deleted = await self._store.delete_tenant_data(
             tenant_key=tenant_key, doc_id=doc_id
         )
-        if self._safety_ontology_repo is not None:
-            await self._safety_ontology_repo.delete_by_source(
-                tenant_key,
-                source_type="personal_doc",
-                source_id=doc_id,
+        if self._document_repo is not None:
+            from Mojing.storage.document_repo import remove_personal_doc_from_user_md
+
+            existing_user_md = (
+                await self._document_repo.get(tenant_key, "USER.md") or ""
             )
+            cleaned_user_md = remove_personal_doc_from_user_md(
+                existing_user_md, doc_id=doc_id
+            )
+            if cleaned_user_md != existing_user_md:
+                await self._document_repo.set(
+                    tenant_key,
+                    "USER.md",
+                    cleaned_user_md,
+                    change_source="personal_doc_delete",
+                    source_task_id=doc_id,
+                    change_summary=f"cascade remove personal_doc {doc_id}",
+                )
         if file_path is not None and file_path.exists():
             try:
                 file_path.unlink()

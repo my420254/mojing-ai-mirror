@@ -13,12 +13,19 @@ from loguru import logger
 from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 
 
+class _SkinVaultImageRecognizeError(RuntimeError):
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+
+
 async def _recognize_skinvault_image(
     *,
     image_url: str,
     user_id: str,
 ) -> dict[str, Any] | None:
-    """有产品图片时，调用远端 SkinVault 真实识图接口 POST /api/v2/cabinet/recognize。"""
+    """有产品图片时，预签名私有桶链接后调用远端 SkinVault 真实识图接口 POST /api/v2/cabinet/recognize。"""
     base_url = (
         str(
             os.getenv("SKINVAULT_SERVICE_BASE_URL")
@@ -32,25 +39,76 @@ async def _recognize_skinvault_image(
     clean_img = str(image_url or "").strip()
     if not base_url or not clean_img.startswith(("http://", "https://")):
         return None
+
+    from Mojing.services.image_download import (
+        ImageDownloadError,
+        fresh_download_url,
+        needs_fresh_download_url,
+    )
+
+    download_url = clean_img
+    if needs_fresh_download_url(clean_img):
+        try:
+            download_url = await fresh_download_url(clean_img, user_id=user_id or None)
+        except ImageDownloadError as exc:
+            logger.warning(
+                "executor.skincare_cabinet image presign failed: err={}",
+                exc,
+            )
+            raise _SkinVaultImageRecognizeError("image_presign_failed", str(exc)) from exc
+
     try:
-        async with httpx.AsyncClient(timeout=20.0, trust_env=False) as client:
-            img_resp = await client.get(clean_img)
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(60.0, connect=10.0),
+            trust_env=False,
+            follow_redirects=True,
+        ) as client:
+            img_resp = None
+            for attempt in range(2):
+                try:
+                    img_resp = await client.get(download_url)
+                    break
+                except httpx.TransportError:
+                    if attempt == 1:
+                        raise
+            assert img_resp is not None
             if img_resp.status_code >= 400 or not img_resp.content:
-                return None
+                logger.warning(
+                    "executor.skincare_cabinet image download failed: status={} bytes={}",
+                    img_resp.status_code,
+                    len(img_resp.content or b""),
+                )
+                raise _SkinVaultImageRecognizeError(
+                    f"image_download_http_{img_resp.status_code}",
+                    f"image download returned HTTP {img_resp.status_code}",
+                )
             resp = await client.post(
                 f"{base_url}/api/v2/cabinet/recognize",
                 data={"recognitionMode": "agent", "user_id": user_id},
                 files={"image": ("product.jpg", img_resp.content, "image/jpeg")},
             )
         if resp.status_code >= 400:
-            return None
+            logger.warning(
+                "executor.skincare_cabinet recognize upstream failed: status={} body={}",
+                resp.status_code,
+                (resp.text or "")[:200],
+            )
+            raise _SkinVaultImageRecognizeError(
+                f"skinvault_recognize_http_{resp.status_code}",
+                f"SkinVault recognize returned HTTP {resp.status_code}",
+            )
         data = resp.json() if resp.content else {}
         if isinstance(data, dict):
             inner = data.get("data") or data.get("product") or data
             if isinstance(inner, dict):
                 return inner
+    except _SkinVaultImageRecognizeError:
+        raise
     except Exception as exc:
         logger.warning("executor.skincare_cabinet skinvault recognize failed: {}", exc)
+        raise _SkinVaultImageRecognizeError(
+            "skinvault_recognize_network_error", str(exc)
+        ) from exc
     return None
 
 
@@ -175,14 +233,23 @@ def make_cabinet_product_research_executor(
         image_url = str(
             payload.get("image_url") or payload.get("imageUrl") or ""
         )
+        image_recognize_err: _SkinVaultImageRecognizeError | None = None
         if not core_ingredients:
-            looked_up = await _lookup_skinvault_product(
-                brand,
-                product_name,
-                image_url=image_url,
-                user_id=tenant_key,
-                db=getattr(skincare_cabinet_service, "_db", None),
-            )
+            try:
+                looked_up = await _lookup_skinvault_product(
+                    brand,
+                    product_name,
+                    image_url=image_url,
+                    user_id=tenant_key,
+                    db=getattr(skincare_cabinet_service, "_db", None),
+                )
+            except _SkinVaultImageRecognizeError as exc:
+                image_recognize_err = exc
+                looked_up = await _lookup_local_skinvault_rag(
+                    getattr(skincare_cabinet_service, "_db", None),
+                    brand=brand,
+                    product_name=product_name,
+                )
             if isinstance(looked_up, dict):
                 core_ingredients = [
                     str(x).strip()
@@ -209,6 +276,16 @@ def make_cabinet_product_research_executor(
                         or []
                     )
         if not core_ingredients:
+            if image_recognize_err is not None:
+                return TaskExecutionResult.failed(
+                    image_recognize_err.code,
+                    summary=f"护肤品图片识别调用失败（{image_recognize_err.code}），请稍后重试。",
+                    details={
+                        "error_code": image_recognize_err.code,
+                        "detail": image_recognize_err.detail,
+                        "retryable": True,
+                    },
+                )
             return TaskExecutionResult.failed(
                 "product_not_found",
                 summary=f"未在成分库中检索到【{brand} {product_name}】，请核对品牌与产品全称或拍照识别后再试，暂不写入空壳记录。",

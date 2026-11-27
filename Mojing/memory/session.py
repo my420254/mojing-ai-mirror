@@ -29,8 +29,6 @@ class SessionMemory(Memory):
     """
 
     def __init__(self) -> None:
-        # 内存存储字典: {key: MemoryItem}
-        # Python 3.7+ 字典天然保持插入顺序(Insertion Order),这一特性用于支持尾部切片(最新优先)
         self._store: dict[str, MemoryItem] = {}
 
     async def store(
@@ -71,7 +69,6 @@ class SessionMemory(Memory):
 
         if query:
             q = query.lower()
-            # 宽容的多字段大小写不敏感匹配
             items = [
                 i
                 for i in items
@@ -80,5 +77,4 @@ class SessionMemory(Memory):
                 or q in i.content.lower()
             ]
 
-        # 取尾部最多 top_k 条(如果总数不足 top_k,Python 负索引切片会自动安全返回全部项)
         return items[-top_k:]

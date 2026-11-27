@@ -45,7 +45,7 @@ def _is_location_memory_entry(key: str, content: str) -> bool:
 class MemoryWriteOutcome:
     """MemoryKeeper 单次写操作的结构化结果。"""
 
-    status: str  # created | updated | appended | merged | deleted | unchanged | rejected
+    status: str
     key: str
     superseded_keys: tuple[str, ...] = ()
     reason: str = ""

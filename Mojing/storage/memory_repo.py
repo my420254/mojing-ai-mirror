@@ -672,8 +672,10 @@ class AgentMemory(Memory):
         ]
 
     async def as_section(self, query: str = "", top_k: int = 20) -> str:
-        records = await self.list_exact_records()
-        items = await self.retrieve(query=query, top_k=top_k, include_records=False)
+        records, items = await asyncio.gather(
+            self.list_exact_records(),
+            self.retrieve(query=query, top_k=top_k, include_records=False),
+        )
         parts: list[str] = []
         pinned = format_pinned_records(records)
         if pinned:

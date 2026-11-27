@@ -28,9 +28,6 @@ class SessionRepository:
     def __init__(self, db: Database | PostgresDatabase) -> None:
         self._db = db
 
-    # ------------------------------------------------------------------
-    # 加载
-    # ------------------------------------------------------------------
 
     async def load_messages(
         self,
@@ -220,6 +217,26 @@ class SessionRepository:
                 tenant_key,
                 session_key,
             )
+            if (
+                row is None
+                or not str(row["external_user_id"] or "").strip()
+                or not str(row["external_session_id"] or "").strip()
+            ):
+                row = await conn.fetchrow(
+                    """
+                    SELECT
+                        metadata_json #>> '{delivery,backend,user_id}' AS external_user_id,
+                        metadata_json #>> '{delivery,backend,session_id}' AS external_session_id
+                    FROM agent.agent_sessions
+                    WHERE user_id = $1
+                      AND session_id LIKE 'main:%'
+                      AND deleted = false
+                      AND COALESCE(metadata_json #>> '{delivery,backend,session_id}', '') <> ''
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    tenant_key,
+                )
         if row is None:
             return None
         external_user_id = str(row["external_user_id"] or "").strip()
@@ -531,9 +548,6 @@ class SessionRepository:
                     )
                 return actual_start_seq, len(new_messages)
 
-    # ------------------------------------------------------------------
-    # 更新 consolidated 指针(冷路径压缩后调用)
-    # ------------------------------------------------------------------
 
     async def load_compression_state(
         self,
@@ -682,8 +696,6 @@ def _text_content(msg: dict[str, Any]) -> str | None:
         if str(msg.get("role") or "").strip() == "assistant" and text.startswith(
             _FIRST_TOKEN_CONTEXT_PREFIX
         ):
-            # 首字开场白前缀仅是仅供大模型感知的隐藏上下文控制标记；落盘时仅保留
-            # 对用户真正可见的开场白正文，绝不将内部控制前缀写入持久化历史。
             text = text.removeprefix(_FIRST_TOKEN_CONTEXT_PREFIX).lstrip()
         return text or None
     return None

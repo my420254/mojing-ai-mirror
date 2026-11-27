@@ -32,12 +32,8 @@ from Mojing.tools.base import ToolResult
 if TYPE_CHECKING:
     from Mojing.tools.base import Tool
 
-# 打断策略枚举:
-# - "cancel": 丢弃放弃等待(只读查询)
-# - "detach": 脱钩放行后台运行(持久化写操作/长任务)
 InterruptPolicy = Literal["cancel", "detach"]
 
-# 需要触发 detach 脱钩保护的工具大类集合
 _DETACH_CATEGORIES = {"async_task", "sync_write"}
 
 

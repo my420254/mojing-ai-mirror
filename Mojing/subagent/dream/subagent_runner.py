@@ -25,6 +25,7 @@ from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.subagent.dream.protocol import DreamWorkset
 from Mojing.subagent.dream.tools import (
+    ApplyDocumentUpdateTool,
     ApplyMemoryChangeSetTool,
     ReadBusinessResultTool,
     ReadDocumentTool,
@@ -322,7 +323,7 @@ class MojingDreamSubagentRunner:
         applied_count = 0
         for tool in registry.tools:
             if (
-                isinstance(tool, ApplyMemoryChangeSetTool)
+                isinstance(tool, (ApplyMemoryChangeSetTool, ApplyDocumentUpdateTool))
                 and tool.last_result is not None
             ):
                 applied_count += int(tool.last_result.get("applied_count") or 0)
@@ -375,6 +376,12 @@ class MojingDreamSubagentRunner:
                 full_mutation_allowed=allow_mutation,
             )
         )
+        registry.register(
+            ApplyDocumentUpdateTool(
+                document_repo=self._document_repo,
+                tenant_key=job.tenant_key,
+            )
+        )
         return registry
 
 
@@ -393,7 +400,10 @@ def _job_packet(
         if "memory_entries" not in write_assets:
             write_assets.append("memory_entries")
     elif "memory_entries" not in write_assets:
-        write_assets.append("memory_entries")  # 仅供 memory_type=skin 的 upsert
+        write_assets.append("memory_entries")
+    for doc_asset in ("USER.md", "SKIN_NOTES.md"):
+        if doc_asset not in write_assets:
+            write_assets.append(doc_asset)
     return {
         "dream_job": {
             "job_id": job.job_id,
@@ -416,11 +426,12 @@ def _job_packet(
         "mutation_policy": {
             "enabled": allow_mutation,
             "mode": "test_or_explicit_env" if allow_mutation else "skin_only",
-            "allowed_tools": ["apply_memory_changeset"],
+            "allowed_tools": ["apply_memory_changeset", "apply_document_update"],
             "rules": [
                 "Use write tools only after reading concrete evidence.",
-                "When mutation is not fully enabled, changeset actions may ONLY mutate memory_type='skin' on source='main'.",
-                "USER.md and SOUL.md are read-only evidence in this version.",
+                "When mutation is not fully enabled, memory changeset actions may ONLY mutate memory_type='skin' on source='main'.",
+                "Use apply_document_update to reconcile USER.md editable sections (preserving active [来源: ...] safety redlines) and SKIN_NOTES.md (concise <= 800 chars, write-new-replace-old).",
+                "SOUL.md and USER.md##Learned Skin Profile are read-only.",
                 "When uncertain, produce draft suggestions instead of applying changes.",
             ],
         },

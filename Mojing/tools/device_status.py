@@ -27,7 +27,6 @@ from pydantic import BaseModel, Field
 from Mojing.config import make_backend_agent_projection_token
 from Mojing.tools.base import Tool, ToolResult
 
-# 字段别名 → 标准字段(与后端 AgentDeviceStatusServiceImpl 对齐)
 _FIELD_ALIASES: dict[str, str] = {
     "battery": "battery_level",
     "电量": "battery_level",
@@ -242,7 +241,6 @@ class DeviceStatusTool(Tool):
         all_fields = data.get("allFields") or {}
         field_value = data.get("fieldValue")
 
-        # 构建 user_visible_summary
         if normalized_field:
             summary = _single_field_summary(normalized_field, field_value, extra=data)
         else:
@@ -347,7 +345,6 @@ def _all_fields_summary(all_fields: dict[str, Any]) -> str:
 def _coerce_device_id(value: int | str | None) -> str | None:
     if value is None or str(value).strip() == "":
         return None
-    # 后端设备 ID 为 UUID 字符串(Backend)，保留原样，不做 int 强转
     return str(value).strip()
 
 

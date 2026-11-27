@@ -15,9 +15,10 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import json
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from Mojing.infra.json_utils import parse_json_dict as _parse_json
@@ -29,9 +30,12 @@ from Mojing.storage.database import Database
 
 _DOC_TYPE_MAP = {
     "USER.md": "user",
+    "SKIN_NOTES.md": "skin_notes",
     "SOUL.md": "soul",
     "SKIN_DIARY_TODO.md": "skin_diary_todo",
 }
+
+MAX_SKIN_NOTES_CHARS = 800
 
 
 def _doc_type(doc_name: str) -> str:
@@ -313,7 +317,6 @@ class DocumentRepository:
                     _trim(meta.source_task_id, 64),
                     json.dumps(metadata, ensure_ascii=False, default=str),
                 )
-                # 文档版本快照黑洞表已在 Ticket 10 下线，不再写黑洞表。
 
 
 def _trim(value: str | None, limit: int) -> str | None:
@@ -345,3 +348,89 @@ def _format_datetime_fields(
         if isinstance(value, datetime):
             item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
     return item
+
+
+USER_EDITABLE_SECTIONS: tuple[str, ...] = (
+    "identity",
+    "style",
+    "skin",
+    "lifestyle",
+    "goals",
+)
+_MANAGED_USER_SECTIONS: tuple[str, ...] = ("## Learned Skin Profile",)
+_PATCH_POSITIVE_RE = re.compile(
+    r"([^\s，。,；;：:()（）]+)\s*(?:[：:]\s*)?(?:强阳性|阳性|\(\+\+?\+?|\+\+)"
+)
+_PATCH_NEGATIVE_RE = re.compile(r"(?:阴性|\(-\)|未见异常|不过敏)")
+
+
+def get_markdown_section_body(content: str, section: str) -> str:
+    heading = re.escape(f"## {section}")
+    m = re.search(rf"(?m)^{heading}[^\n]*\n((?:(?!##\s+).*(?:\n|$))*)", str(content or ""))
+    if not m:
+        return ""
+    body = m.group(1).strip()
+    return "" if body == "（无内容）" else body
+
+
+def patch_user_markdown_section(existing: str, section: str, body: str) -> str:
+    base = str(existing or "").strip()
+    if not base:
+        parts = [f"## {sec}\n\n（无内容）" for sec in USER_EDITABLE_SECTIONS]
+        parts.extend(_MANAGED_USER_SECTIONS)
+        base = "\n\n".join(parts)
+    norm_body = str(body or "").strip() or "（无内容）"
+    replacement = f"## {section}\n\n{norm_body}"
+    heading_esc = re.escape(f"## {section}")
+    pattern = rf"(?m)^{heading_esc}[^\n]*(?:\n(?!##\s+).*)*"
+    if re.search(pattern, base):
+        return re.sub(pattern, replacement, base, count=1).strip()
+    managed_starts = [
+        m.start()
+        for h in _MANAGED_USER_SECTIONS
+        if (m := re.search(rf"(?m)^{re.escape(h)}[^\n]*", base)) is not None
+    ]
+    if not managed_starts:
+        return f"{base}\n\n{replacement}".strip()
+    idx = min(managed_starts)
+    return f"{base[:idx].rstrip()}\n\n{replacement}\n\n{base[idx:].lstrip()}".strip()
+
+
+def sync_personal_doc_to_user_md(user_md: str, *, doc_id: str, doc_text: str) -> str:
+    """将个人上传报告中的明确阳性过敏原/特殊生理期增量写入 USER.md##skin，附带 doc_id 来源标签以便删文级联清理。"""
+    tag = f"personal_doc:{doc_id}"
+    new_bullets: list[str] = []
+    seen: set[str] = set()
+    for raw_line in str(doc_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if _PATCH_NEGATIVE_RE.search(line) and not re.search(r"强阳性|阳性|\(\+", line):
+            continue
+        for m in _PATCH_POSITIVE_RE.finditer(line):
+            item = m.group(1).strip(" -*•·：:")
+            if item and not _PATCH_NEGATIVE_RE.search(item) and item not in seen:
+                seen.add(item)
+                new_bullets.append(f"- {item}过敏/阳性 [来源: {tag}]")
+        if any(k in line for k in ("妊娠", "怀孕", "孕期", "哺乳期")) and "非孕" not in line and "孕哺期" not in seen:
+            seen.add("孕哺期")
+            exp = (datetime.now(UTC) + timedelta(days=180)).strftime("%Y-%m-%d")
+            new_bullets.append(f"- 孕哺期 [来源: {tag} | expires_at={exp}]")
+    if not new_bullets:
+        return user_md
+    cur_skin = get_markdown_section_body(user_md, "skin")
+    kept = [ln for ln in cur_skin.splitlines() if ln.strip() and tag not in ln]
+    kept.extend(new_bullets)
+    return patch_user_markdown_section(user_md, "skin", "\n".join(kept))
+
+
+def remove_personal_doc_from_user_md(user_md: str, *, doc_id: str) -> str:
+    """删除个人上传文档时，级联移除 USER.md##skin 中来源于该 doc_id 的条目，保留口述画像与测肤区块。"""
+    if not user_md or not doc_id:
+        return user_md
+    tag = f"personal_doc:{doc_id}"
+    if tag not in user_md:
+        return user_md
+    cur_skin = get_markdown_section_body(user_md, "skin")
+    kept = [ln for ln in cur_skin.splitlines() if ln.strip() and tag not in ln]
+    return patch_user_markdown_section(user_md, "skin", "\n".join(kept))

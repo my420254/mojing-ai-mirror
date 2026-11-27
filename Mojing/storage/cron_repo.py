@@ -25,16 +25,13 @@ class CronRepository:
     def __init__(self, db: Database) -> None:
         self._db = db
 
-    # ------------------------------------------------------------------
-    # 写入
-    # ------------------------------------------------------------------
 
     async def add(
         self,
         *,
         tenant_key: str,
         session_key: str,
-        cron_type: str,  # 调度类型："once"(单次)| "interval"(定频间隔)| "cron"(Cron 表达式)
+        cron_type: str,
         task: str,
         run_at: datetime,
         cron_expr: str | None = None,

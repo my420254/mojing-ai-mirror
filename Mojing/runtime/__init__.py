@@ -79,7 +79,7 @@ from Mojing.runtime.task_protocol import (
     TaskEnvelope,
     TaskExecutionResult,
 )
-from Mojing.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue, TaskMessage
+from Mojing.runtime.task_queue import InMemoryTaskQueue, TaskMessage
 from Mojing.runtime.task_state import (
     InMemoryRuntimeTaskStore,
     RuntimeTaskStore,
@@ -88,10 +88,8 @@ from Mojing.runtime.task_state import (
 from Mojing.runtime.task_updater import RuntimeTaskUpdater
 
 __all__ = [
-    # 消息流与死信队列主题常数
     "BACKGROUND_STREAM",
     "DEAD_LETTER_STREAM",
-    # 任务完工事件渲染与路由
     "DefaultRuntimeCompletionRenderer",
     "DefaultRuntimeCompletionRoutePolicy",
     "InMemorySessionIngressStore",
@@ -99,11 +97,8 @@ __all__ = [
     "InMemoryRuntimeTaskStore",
     "InMemoryRuntimeCompletionEventStore",
     "InMemoryTaskQueue",
-    "RedisTaskQueue",
-    # 任务凭据与运行时全局服务
     "RuntimeEvidence",
     "RuntimeServices",
-    # 任务完工通知与路由组件
     "RuntimeCompletionAttentionProvider",
     "RuntimeCompletionActivationTerminalHandler",
     "RuntimeCompletionConsumeStatus",
@@ -117,13 +112,11 @@ __all__ = [
     "RuntimeCompletionRouteResult",
     "RuntimeCompletionRouter",
     "RuntimeCompletionStatus",
-    # 后台异步任务管理与状态存储
     "RuntimeTaskAttentionProvider",
     "RuntimeTaskRecord",
     "RuntimeTaskStatus",
     "RuntimeTaskStore",
     "RuntimeTaskUpdater",
-    # 会话入口队列与防抖调度
     "SessionIngressDispatchResult",
     "SessionIngressDeliveryPolicy",
     "SessionIngressItem",
@@ -137,11 +130,9 @@ __all__ = [
     "SessionTurnExecutor",
     "SessionTurnScheduler",
     "SessionStateReader",
-    # 系统主动触发与事件接收池
     "SystemActivationRequest",
     "SystemActivationSink",
     "SystemActivationSourceType",
-    # 任务信封与结果协议
     "TaskEnvelope",
     "TaskExecutionResult",
     "TaskMessage",

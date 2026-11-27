@@ -41,9 +41,6 @@ def _get_main_session_ingress(c) -> MainSessionIngressCoordinator:
     return coordinator
 
 
-# ---------------------------------------------------------------------------
-# 副作用：用户上传图片时只记录资产，不自动派发分析任务
-# ---------------------------------------------------------------------------
 
 
 async def _record_uploaded_images(
@@ -97,7 +94,6 @@ async def _register_backend_delivery_route(c, ctx: dict) -> None:
             external_session_id=external_session_id,
         )
     except Exception as exc:
-        # 路由刷新属于后台非关键动作，绝不能阻塞用户的正常 SSE 对话响应流。
         logger.warning(
             "Backend delivery route registration failed: tenant={} session={} err={}",
             ctx.get("tenant_key"),
@@ -106,9 +102,6 @@ async def _register_backend_delivery_route(c, ctx: dict) -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# 对话与会话管理路由定义
-# ---------------------------------------------------------------------------
 
 
 @router.post("/agent/ingress", response_model=None)
@@ -280,8 +273,6 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
                 ),
                 status_code=409,
             )
-        # 服务端绑定的身份归属具有唯一权威性，绝不允许调用方在请求体中透传的用户字段
-        # 决定谁拥有硬件对话历史归属权，防止越权串号。
         ctx["tenant_key"] = ownership.owner_user_id
         ctx["owner_user_id"] = ownership.owner_user_id
         ctx["binding_id"] = ownership.binding_id
@@ -603,8 +594,6 @@ async def record_session_boundary(
                     k2,
                 )
                 boundary_seq = int(row["next_seq"] or 0)
-                # 同时对原 key (手机会话 clean_id) 与规范化 key (main:clean_id) 记录边界指针
-                # 确保无论下游以何种前缀重新加载会话，last_consolidated_seq 均能生效！
                 for target_key in {clean_id, k1}:
                     await conn.execute(
                         """
@@ -633,7 +622,6 @@ async def record_session_boundary(
                 status_code=500,
             )
 
-    # 清空内存中当前会话的临时工作区 loop.messages
     sessions_store = getattr(c, "sessions", None)
     if sessions_store is not None:
         for key in {clean_id, k1, k2}:
@@ -690,12 +678,10 @@ async def abort_session(session_id: str, request: Request) -> JSONResponse:
             status_code=403,
         )
 
-    # 1. 跨 Pod 广播：写入 Redis abort 标志，主会话与子会话(skin_diary/deep_report)在当前 Pod 或任意 Pod 立刻检测并中断
     if session_guard is not None:
         for sk in candidate_keys:
             await session_guard.trigger_abort(sk)
 
-    # 2. 本地内存中断：若当前进程正承载该主会话或子会话，直接中断其 ReactLoop 与 interrupt_event
     sessions_store = getattr(c, "sessions", None)
     if sessions_store is not None:
         for sk in candidate_keys:

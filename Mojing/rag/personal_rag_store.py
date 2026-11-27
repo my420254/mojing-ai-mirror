@@ -46,7 +46,7 @@ class PersonalRagHit:
     doc_name: str
     section_path: str
     chunk_type: str
-    content: str  # 完整的父章节原文或完整 Markdown 表格内容
+    content: str
     matched_child: str
     rrf_score: float
     vec_score: float
@@ -59,7 +59,7 @@ class PersonalRagResult:
     """携带 Agentic 自检置信度分级的混合检索结果(用于纠错与拒识降级决策)。"""
 
     hits: list[PersonalRagHit]
-    confidence: str  # 检索置信度等级："high" | "medium" | "low"
+    confidence: str
     top_vec_score: float
     top_rrf_score: float
 
@@ -97,7 +97,6 @@ def _assess_confidence(hits: Sequence[PersonalRagHit], *, query: str = "") -> st
         if str(query or "").strip()
         else 1.0
     )
-    # 校准后的 CRAG 准入门控：拦截“中等余弦相似度但临床/领域词面几乎无重合”的伪命中结果
     if str(query or "").strip() and q_cov < 0.15 and top.vec_score < 0.65 and rerank_s < 0.55:
         return "low"
     if rerank_s >= 0.0:
@@ -419,7 +418,6 @@ class PersonalRagStore:
                 params.append(clean_types)
                 source_filter_sql = f"AND source_type = ANY(${len(params)}::text[])"
 
-        # PostgreSQL 引擎级混合召回：pgvector HNSW 稠密向量 + GIN tsvector 全文检索 + pg_trgm 三元组模糊匹配
         tsq = build_or_tsquery(lex_q)
         raw_lex = re.sub(r"\s+", " ", lex_q).strip()[:120] or q[:120]
         lim = max(top_k * 5, candidate_limit)
@@ -509,7 +507,6 @@ class PersonalRagStore:
         async with self._db.acquire() as conn:
             rows = list(await conn.fetch(sql, *params))
 
-        # 当首轮候选结果未满足 Self-Query 解析出的日期或分面约束时，触发 Agentic 第二轮分解重试召回
         if sq.has_constraints and rows:
             prelim_top = sorted(
                 rows,
@@ -552,7 +549,6 @@ class PersonalRagStore:
             for fts, trgm, sbm in zip(db_fts_scores, db_trgm_scores, seg_bm25_scores)
         ]
 
-        # 汇总各路召回的有序排名列表，准备执行 RRF 融合
         by_vec = sorted(
             range(len(rows)),
             key=lambda i: float(rows[i]["vec_score"] or 0.0),
@@ -568,7 +564,6 @@ class PersonalRagStore:
             reverse=True,
         )
 
-        # 三路混合 RRF 融合：综合 pgvector HNSW 排名、PG 全文/领域分词稀疏排名与时间衰减先验
         rrf_scores = rrf_fuse(
             [
                 [str(rows[i]["chunk_id"]) for i in by_vec],
@@ -579,7 +574,6 @@ class PersonalRagStore:
             k=30,
         )
 
-        # 按 parent_id 对命中分块去重，确保 Agent 仅收到每个完整父章节或表格一次
         best_by_parent: dict[str, PersonalRagHit] = {}
         sq_adjs_by_parent: dict[str, float] = {}
         for idx, r in enumerate(rows):
@@ -617,7 +611,6 @@ class PersonalRagStore:
         ranked_hits = sorted(
             best_by_parent.values(), key=lambda h: h.rrf_score, reverse=True
         )[: min(max(top_k * 2, 6), 8)]
-        # 自适应 Cross-Encoder 重排门控：候选池过小或首位胜出分数已高度明确时跳过精排以节省延迟
         if ranked_hits:
             if len(rows) < rerank_min_rows:
                 observe_rag_rerank("skipped_small_pool")

@@ -148,7 +148,6 @@ class SessionGuard:
                 )
                 return False, "redis_lock_unavailable"
 
-        # 进程内本地锁仅在未配置 Redis 客户端时启用(例如单机单元测试模式)
         local_lock = await self._get_local_lock(session_key)
         if local_lock.locked():
             return False, "session_turn_already_in_progress"

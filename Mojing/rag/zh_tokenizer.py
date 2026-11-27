@@ -118,7 +118,6 @@ _MIXED_DOMAIN_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"aopt", re.IGNORECASE), "aopt"),
 )
 
-# 高价值领域专有词典：皮肤科临床症状、化妆品化学成分、医学检验指标与魔镜硬件术语
 _DOMAIN_DICT: frozenset[str] = frozenset(
     {
         "谷丙转氨酶",
@@ -325,7 +324,6 @@ def tokenize_rag_terms(
         return []
 
     tokens: list[str] = []
-    # Extract mixed CJK+ASCII domain compounds (e.g. 维A醇, 维A酸, 异维A酸, B5) intact first
     for pat, canonical in _MIXED_DOMAIN_PATTERNS:
         if pat.search(raw):
             tokens.append(canonical)
@@ -367,7 +365,6 @@ def tokenize_for_tsvector(text: str) -> str:
 def build_or_tsquery(query: str, *, max_terms: int = 24) -> str:
     """构造按语义区分度排序的 PostgreSQL 安全 OR 检索表达式(''tok1 | tok2 | ...'')。"""
     raw_terms = tokenize_rag_terms(query, include_ngrams=True, dedupe=True)
-    # 优先保留领域专有名词、型号编码与数值指标，排在泛化 2-gram 词元之前
     prioritized = sorted(
         raw_terms,
         key=lambda t: (

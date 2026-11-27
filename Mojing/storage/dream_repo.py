@@ -163,7 +163,6 @@ class DreamRepository(DreamStore):
                     "source_refs": metadata.get("source_refs") or {},
                     "metadata": metadata,
                 }
-                # 子智能体产物黑洞表已在 Ticket 10 下线，不再写黑洞表。
                 del content_json
 
     async def list_jobs(

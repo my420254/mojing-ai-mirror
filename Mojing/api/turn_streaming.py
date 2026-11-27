@@ -64,7 +64,6 @@ async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:
             trace_id=eff_trace_id,
         )
     except Exception as exc:
-        # 硬件设备本回合回复已完成持久化落盘；后续通知推送失败绝不允许回滚对话历史或掩盖成功回复。
         logger.warning(
             "hardware dialogue Kafka notification failed: user={} session={} err={}",
             fields.get("user_id", ""),

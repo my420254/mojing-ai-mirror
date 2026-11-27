@@ -16,7 +16,7 @@ flowchart TD
     PyExec --> KafkaReq["Kafka (*.requested) / 真实外部服务 HTTP 直调"]
     KafkaReq --> ExtWorker["真实外部领域服务 (onrunlab.com) & mojing-worker (:8012)<br/>SkinProcessor / DeepResearch / SkinDiary / SkinVault"]
     ExtWorker --> KafkaDone["完成事件 -> CompletionCoordinator + RuntimeActivationService<br/>同步最新摘要至 USER.md + 完整报告自动按模板入库 PersonalRagStore"]
-    MainConv -.-> InternalQ["内部后台任务 (Redis Stream)<br/>postprocess / obligation_extract / memory_extract / dream"]
+    MainConv -.-> InternalQ["内部后台轻任务 (PG agent_runtime_tasks + InMemoryTaskQueue + 启动/巡检自愈)<br/>postprocess / obligation_extract / memory_extract / cabinet_product_record / dream"]
     MainConv -.-> ObsSink["观测: /metrics (Prometheus) / Langfuse / agent.token_ledger"]
 ```
 
@@ -25,7 +25,7 @@ flowchart TD
 | 决策记录 | 锁定结论 | 核对测试 |
 |---|---|---|
 | [ADR-0001](./adr/ADR-0001-langgraph-postgres-checkpoint.md) | **已演进替代**：原规划主图用 LangGraph，现主对话已全量收口至自研 `turn_orchestrator + MojingSessionLoop`；深度报告、测肤、肌肤日记、护肤柜识别统一调用真实外部服务（**取消本地自建子 Agent 兜底**） | `tests/agent/test_langgraph_orchestration.py` |
-| [ADR-0002](./adr/ADR-0002-pg-outbox-kafka-dlq.md) | 外部 4 类重任务统一走 PG Outbox + Kafka + `.dlq`，不引入 RocketMQ；内部异步后台暂留 Redis Stream | `tests/runtime/test_outbox_dlq.py`、`tests/infra/test_outbox_dispatcher.py` |
+| [ADR-0002](./adr/ADR-0002-pg-outbox-kafka-dlq.md) | **已演进收敛**：跨服务四大领域引擎重任务（测肤/深度报告/肌肤日记/产品调研）统一走 PG Transactional Outbox + Kafka + `.dlq`；Agent 内部闭环轻任务（`postprocess` / `memory_extract` / `obligation_extract` / `cabinet_product_record` / `dream`）走 PG `agent_runtime_tasks` DB-First 状态表 + 进程内异步 Worker 池（含 `ScopeLock` 与启动恢复），下线 `RedisTaskQueue`（Redis Streams）与死通道 `subagent_dispatch`；Redis 专职承担 Cache-Aside 热缓存、分布式锁与日配额原子限流 | `tests/runtime/test_outbox_dlq.py`、`tests/infra/test_outbox_dispatcher.py`、`tests/runtime/test_redis_stream_retirement_and_remember.py` |
 | [ADR-0003](./adr/ADR-0003-hard-rules-in-code-constants.md) | 资格门禁、日配额阈值（8 / 20）与失败引导文案固化代码常量，模型只写分析正文 | `tests/tools/test_mojing_tool_gates.py`、`tests/infra/test_daily_quota_and_token_ledger.py` |
 | [ADR-0004](./adr/ADR-0004-loop-breaker-returns-failure.md) | 重复调用熔断（`repeated_tool_call_loop_breaker`）及拦截回执必须返回 `"ok": False` | `tests/agent/test_parallel_tools.py` |
 | [ADR-0005](./adr/ADR-0005-mcp-external-sources-and-tool-consolidation.md) | 外部检索 FastMCP 边界、`cron_schedule` 合并、`InjectedToolArg` 防伪造注入与 4 段锚点压缩 | `tests/mcp/test_external_sources_mcp.py`、`tests/agent/test_cron_schedule_and_injected_args.py`、`tests/agent/test_anchored_compression_and_probes.py` |
@@ -42,7 +42,7 @@ flowchart TD
 > - `deep_report` / `skincare_cabinet` / `skin_diary` 三类重任务 Executor 已全部收口为 Single-Writer（只返回 `TaskExecutionResult` 由 `OutboxDispatcher` 单点写库，MQ 失败严格 fail-closed 重试或入 `.dlq`）。
 
 1. **待清理历史库表（不改已合并迁移，待显式确认后补清理迁移）**
-   - 经全库 62 张表代码引用审计，`agent.skin_diary_outbox` 与 `backend.device_mqtt_inbound_events` 为 0 行且双端代码 0 引用的历史遗留表。
+   - 经全库表代码引用审计，`agent.skin_diary_outbox`、`agent.user_safety_ontology` 与 `backend.device_mqtt_inbound_events` 为已停用的历史遗留表（个人安全禁忌与肤况演变已统一收口至 `agent.agent_documents` 下的 `USER.md` + `SKIN_NOTES.md` 双 `.md` 热状态 + `Dream` 睡梦系统离线对账 + `agent.personal_rag_chunks` 原始长报告按需检索三层架构）。
 2. **个人面部轻量 RAG 双通道闭环与多用户配套体系**
    - 不引入独立外部知识库平台（WeKnora）；公共护肤问答以 `SOUL.md + compliance.md` 与三端结构化数据为主；
    - 取消本地自建 `DeepResearch` / `SkinDiary` 子 Agent 与本地 VLM 测肤假兜底，统一使用真实外部服务（`skinprocessor-test.onrunlab.com`、`deepresearch-test.onrunlab.com`、`skindiary-test.onrunlab.com`、`skinvault-test.onrunlab.com`）；

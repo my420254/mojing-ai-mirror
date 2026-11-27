@@ -48,11 +48,9 @@ from Mojing.dream.signal import DreamSignal, DreamSignalPriority
 from Mojing.dream.store import DreamStore
 
 __all__ = [
-    # 准入上下文、准入决策与准入策略
     "DreamAdmissionContext",
     "DreamAdmissionDecision",
     "DreamAdmissionPolicy",
-    # 梦境产物、候选人与实体定义
     "DreamArtifact",
     "DreamArtifactStatus",
     "DreamArtifactType",
@@ -61,16 +59,12 @@ __all__ = [
     "DreamResult",
     "DreamStatus",
     "DreamTrigger",
-    # 调度器与执行器
     "DreamExecutor",
     "DreamRunner",
     "DreamScheduleResult",
     "DreamScheduler",
-    # 触发信号与优先级
     "DreamSignal",
     "DreamSignalPriority",
-    # 存储接口
     "DreamStore",
-    # 作用域键生成工具
     "dream_scope_key",
 ]

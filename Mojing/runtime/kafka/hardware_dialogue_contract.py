@@ -38,8 +38,6 @@ def build_hardware_dialogue_changed_envelope(
     envelope = {
         "schema_version": "1.0",
         "msg_id": event_id,
-        # 通用 Kafka 信封适配器要求消息头携带 task_id;对于硬件资源变更类事件，
-        # 统一以 session_id 作为稳定分区键以保证单设备对话保序到达。
         "task_id": session_id,
         "idempotency_key": idempotency_key,
         "trace_id": trace_id,

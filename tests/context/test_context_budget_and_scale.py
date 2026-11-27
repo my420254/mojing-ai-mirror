@@ -202,5 +202,126 @@ class Module3ContextBudgetAndScaleTests(unittest.IsolatedAsyncioTestCase):
             await db.close()
 
 
+    def test_skin_diary_completion_attention_skips_yesterday_pending_event(self) -> None:
+        import asyncio
+        from datetime import datetime, timedelta, timezone
+        from zoneinfo import ZoneInfo
+        from Mojing.context.providers import SkinDiaryCompletionAttentionProvider
+        from Mojing.context.types import ContextBuildContext
+
+        sh_now = datetime.now(ZoneInfo("Asia/Shanghai"))
+        yesterday_utc = (sh_now - timedelta(days=1)).astimezone(timezone.utc)
+        today_utc = sh_now.astimezone(timezone.utc)
+
+        class _CompletionRepo:
+            def __init__(self, event: dict[str, Any] | None) -> None:
+                self._event = event
+
+            async def find_oldest_pending(self, **_kwargs: Any) -> dict[str, Any] | None:
+                return self._event
+
+        class _TaskRepo:
+            def __init__(self, completed_at: datetime) -> None:
+                self._completed_at = completed_at
+
+            async def get(self, task_id: str) -> dict[str, Any] | None:
+                return {
+                    "task_id": task_id,
+                    "status": "succeeded",
+                    "completed_at": self._completed_at,
+                }
+
+        ctx = ContextBuildContext(tenant_key="u-1", metadata={"session_key": "s-1"})
+
+        # Yesterday's stale pending event must be ignored (and must not raise NameError for ZoneInfo)
+        yest_provider = SkinDiaryCompletionAttentionProvider(
+            runtime_task_repo=_TaskRepo(yesterday_utc),  # type: ignore[arg-type]
+            emission_state={},
+            completion_event_repo=_CompletionRepo({"event_id": "e-yest", "task_id": "t-yest", "created_at": yesterday_utc}),  # type: ignore[arg-type]
+        )
+        yest_packets = asyncio.run(yest_provider.collect_attention(ctx))
+        self.assertEqual(yest_packets, [])
+
+        # Today's pending event should be emitted
+        today_provider = SkinDiaryCompletionAttentionProvider(
+            runtime_task_repo=_TaskRepo(today_utc),  # type: ignore[arg-type]
+            emission_state={},
+            completion_event_repo=_CompletionRepo({"event_id": "e-today", "task_id": "t-today", "created_at": today_utc}),  # type: ignore[arg-type]
+        )
+        today_packets = asyncio.run(today_provider.collect_attention(ctx))
+        self.assertEqual(len(today_packets), 1)
+        self.assertEqual(today_packets[0].metadata.get("event_id"), "e-today")
+
+    def test_attention_hook_observes_packets_and_retires_head_of_line_stale_event(self) -> None:
+        import asyncio
+        from datetime import datetime, timedelta, timezone
+        from types import SimpleNamespace
+        from Mojing.api.turn_runner import _maybe_wrap_attention_debug
+        from Mojing.context.assembler import ContextBuilder
+        from Mojing.context.providers import SkinDiaryCompletionAttentionProvider
+        from Mojing.context.types import ContextBuildContext
+
+        now_utc = datetime.now(timezone.utc)
+        yesterday_utc = (now_utc - timedelta(days=1)).isoformat()
+        today_utc = now_utc.isoformat()
+
+        queue = [
+            {"event_id": "e-stale-1", "task_id": "t-stale-1", "created_at": yesterday_utc},
+            {"event_id": "e-fresh-2", "task_id": "t-fresh-2", "created_at": today_utc},
+        ]
+        consumed: list[str] = []
+
+        class _QueueCompletionRepo:
+            async def find_oldest_pending(self, **_kw):
+                return queue[0] if queue else None
+
+            async def mark_consumed_by_provider(self, *, event_id: str) -> bool:
+                consumed.append(event_id)
+                queue[:] = [e for e in queue if e["event_id"] != event_id]
+                return True
+
+        class _TaskMapRepo:
+            async def get(self, task_id: str):
+                return {
+                    "task_id": task_id,
+                    "status": "succeeded",
+                    "completed_at": yesterday_utc if "stale" in task_id else today_utc,
+                }
+
+        provider = SkinDiaryCompletionAttentionProvider(
+            runtime_task_repo=_TaskMapRepo(),  # type: ignore[arg-type]
+            emission_state={},
+            completion_event_repo=_QueueCompletionRepo(),  # type: ignore[arg-type]
+        )
+        builder = ContextBuilder(
+            stable_sections=["系统稳定前缀"],
+            attention_providers=[provider],
+        )
+        loop_stub = SimpleNamespace(context_builder=builder)
+        observed_event_ids: list[str] = []
+
+        def _observer(packets):
+            for p in packets:
+                eid = str((p.metadata or {}).get("event_id") or "")
+                if eid:
+                    observed_event_ids.append(eid)
+
+        restore = _maybe_wrap_attention_debug(loop_stub, _observer)
+        try:
+            asyncio.run(
+                builder.build_runtime_items(
+                    tenant_key="u-hol",
+                    history=[],
+                    current_query="你好",
+                    metadata={"session_key": "s-hol"},
+                )
+            )
+        finally:
+            restore()
+
+        self.assertEqual(consumed, ["e-stale-1"])
+        self.assertEqual(observed_event_ids, ["e-fresh-2"])
+
+
 if __name__ == "__main__":
     unittest.main()

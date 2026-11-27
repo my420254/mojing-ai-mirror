@@ -1,9 +1,9 @@
-"""Mojing 三档一次性轻量意图路由器（L0 协议级硬信号 + L1 本地 ONNX 语义分类器）。
+"""Mojing 三档一次性轻量意图路由器（L0 协议级硬信号 + L1 本地语义分类器）。
 
-彻底取消「规则 -> 小模型失败 -> Pro」的串行瀑布重试，单次判别直达三档执行通道之一：
+单次判别直达三档执行通道之一：
 - chat（Mini 档）：纯寒暄、致谢、礼貌短应答（0 工具，极速响应）；
-- standard（Lite 主力档）：日常 80%+ 高频问答与常规单跳工具调用（完整工具池 + Prefix Cache）；
-- hard（Pro 档）：媒体图片附件、系统事件、交互卡片回传、多步重推理与复杂工作流（Pro + Prefix Cache）。
+- standard（Lite 主力档）：日常高频问答、常规单跳工具调用、媒体附件、交互卡片回传与系统事件（完整工具池 + Prefix Cache）；
+- hard（Pro 档）：复杂多步推理与长链路工作流（Pro + Prefix Cache）。
 """
 
 from __future__ import annotations
@@ -42,10 +42,8 @@ class RouteDecision:
     error: str | None = None
 
 
-# 判空保护：文本至少包含 1 个中文字、英文字母或数字才具备语义
 _HAS_SEMANTIC_CHAR_RE = re.compile(r"[0-9a-zA-Z\u4e00-\u9fff]")
 
-# L0 协议级硬信号：系统事件 / 设备照片回传协议标记
 _HARD_SYSTEM_EVENTS = (
     "[设备/系统事件]",
     "[设备事件]",
@@ -147,7 +145,6 @@ def classify_turn_intent_detailed(
     sem_res = get_semantic_router().predict(cleaned)
     decision = _from_semantic_result(sem_res)
 
-    # 若上一轮助手在追问问题且当前是极短非纯问候回复（如“好的/可以”），避免被误分到 0 工具的 Mini 档
     if _should_promote_followup_to_standard(cleaned, last_assistant_reply, decision):
         return RouteDecision(
             lane=RouteLane.STANDARD,
@@ -181,7 +178,6 @@ async def aclassify_turn_intent_detailed(
     sem_res = await aroute_semantic(cleaned)
     decision = _from_semantic_result(sem_res)
 
-    # 若上一轮助手在向用户提问，短追答统一由带全工具和历史的 STANDARD 档承接（纯问候除外）
     if _should_promote_followup_to_standard(cleaned, last_assistant_reply, decision):
         return RouteDecision(
             lane=RouteLane.STANDARD,

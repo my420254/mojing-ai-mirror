@@ -40,6 +40,7 @@ class DreamBusinessTaskRef:
 class DreamAssetSnapshot:
     memory_entries: list[dict[str, Any]] = field(default_factory=list)
     user_md: str = ""
+    skin_notes_md: str = ""
     soul_md: str = ""
     document_metadata: dict[str, dict[str, Any]] = field(default_factory=dict)
 

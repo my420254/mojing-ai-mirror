@@ -62,6 +62,7 @@ class MojingToolRegistryFactory:
         runtime_task_repo: RuntimeTaskRepository | None = None,
         skin_profile_repo: SkinProcessorProfileService | None = None,
         tool_invocation_store: ToolInvocationStore | None = None,
+        redis_client: object | None = None,
     ) -> None:
         self._base_registry = base_registry
         self._tool_factories = tool_factories or []
@@ -72,6 +73,7 @@ class MojingToolRegistryFactory:
         self._runtime_task_repo = runtime_task_repo
         self._skin_profile_repo = skin_profile_repo
         self._tool_invocation_store = tool_invocation_store
+        self._redis_client = redis_client
 
     def make_tool_registry(
         self,
@@ -144,10 +146,11 @@ class MojingToolRegistryFactory:
             runtime_task_repo=self._runtime_task_repo,
             skin_profile_repo=self._skin_profile_repo,
         )
+        eff_redis = self._redis_client
+        if eff_redis is None and self._runtime_task_repo is not None:
+            eff_redis = getattr(self._runtime_task_repo, "_redis", None)
         image_analysis_readiness._quota_service = DailyQuotaService(
-            redis_client=getattr(self._runtime_task_repo, "_redis", None)
-            if self._runtime_task_repo is not None
-            else None
+            redis_client=eff_redis
         )
         deep_report_readiness = DeepReportReadiness(
             document_repo=self._document_repo,
@@ -158,6 +161,7 @@ class MojingToolRegistryFactory:
         )
         skin_diary_generation_readiness = SkinDiaryGenerationReadiness(
             runtime_task_repo=self._runtime_task_repo,
+            image_analysis_readiness=image_analysis_readiness,
         )
         return ToolLifecycle(
             before_tool_hooks=[

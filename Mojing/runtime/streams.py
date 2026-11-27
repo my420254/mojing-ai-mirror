@@ -16,6 +16,5 @@ class MojingTaskStream(StrEnum):
     CABINET_PRODUCT = "cabinet_product"
     SKIN_DIARY = "skin_diary"
     DEEP_RESEARCH = "deep_research"
-    SUBAGENT_DISPATCH = "subagent_dispatch"
     MEMORY_EXTRACT = "memory_extract"
     BACKGROUND = "background"

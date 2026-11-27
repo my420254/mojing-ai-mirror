@@ -60,8 +60,6 @@ class SkinProcessorProfileService:
         return bool(self._base_url)
 
     async def find_pending(self, tenant_key: str) -> dict[str, Any] | None:
-        # SkinProcessor 精确查询强制依赖 task/session/message ID 关联，
-        # Agent 侧不再按 tenant 跨库全表扫描外部服务专属 Schema。
         del tenant_key
         return None
 

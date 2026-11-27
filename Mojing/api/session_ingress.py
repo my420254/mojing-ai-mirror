@@ -699,8 +699,6 @@ def _payload_arrival_seq(item: SessionIngressItem) -> int | None:
 
 
 def _signal_stream_end(queue: asyncio.Queue[str | None]) -> None:
-    # 一旦当前回合被新请求抢占打断(superseded)，已缓冲的旧文本绝不能继续泄漏；
-    # 立即清空旧缓冲并强制将 EOF 哨兵作为队列中的下一个元素。
     while True:
         try:
             queue.get_nowait()
@@ -709,7 +707,6 @@ def _signal_stream_end(queue: asyncio.Queue[str | None]) -> None:
     try:
         queue.put_nowait(None)
     except asyncio.QueueFull:
-        # 上方刚刚确认队列已空，此处再次 Drain 仅用于兜底防范并发生产者竞态写入的残留分片。
         try:
             queue.get_nowait()
             queue.put_nowait(None)

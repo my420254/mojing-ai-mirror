@@ -12,9 +12,13 @@ from Mojing.subagent.dream.tools.read import (
     ReadRuntimeTasksTool,
     ReadSessionMessagesTool,
 )
-from Mojing.subagent.dream.tools.write import ApplyMemoryChangeSetTool
+from Mojing.subagent.dream.tools.write import (
+    ApplyDocumentUpdateTool,
+    ApplyMemoryChangeSetTool,
+)
 
 __all__ = [
+    "ApplyDocumentUpdateTool",
     "ApplyMemoryChangeSetTool",
     "ReadBusinessResultTool",
     "ReadDocumentTool",
