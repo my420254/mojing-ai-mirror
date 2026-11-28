@@ -11,7 +11,6 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from Mojing.llm.messages import AssistantMessage, AssistantMessageChunk, UserMessage, ToolResultMessage
-from langgraph.checkpoint.memory import InMemorySaver
 
 from Mojing.agent.turn_orchestrator import (
     run_self_hosted_main_turn,
@@ -271,7 +270,6 @@ class ContextAndGraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
         ctx["mark_simple_done"].assert_called_once()
 
     async def test_concurrent_sessions_do_not_cross_contaminate_factuality_or_sse_stream(self) -> None:
-        checkpointer = InMemorySaver()
         sessions = MagicMock()
         sessions.get_lock.side_effect = lambda _sid: asyncio.Lock()
 
@@ -337,7 +335,6 @@ class ContextAndGraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
             runtime=None,
             db=None,
             redis_client=fake_redis,
-            langgraph_checkpointer=checkpointer,
             chat_model=cm,
         )
 
