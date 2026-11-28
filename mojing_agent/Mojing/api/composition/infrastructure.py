@@ -42,11 +42,8 @@ from Mojing.services.weather import VolcengineWeatherSearchService
 from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.document_repo import DocumentRepository
-from Mojing.storage.dream_repo import DreamRepository
 from Mojing.storage.hardware_ownership_repo import HardwareOwnershipRepository
 from Mojing.storage.image_repo import ImageRepository
-from Mojing.storage.llm_cache_repo import LLMCacheRepository
-from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
 from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.postgres_completion_event_repo import (
     PostgresCompletionEventRepository,
@@ -57,7 +54,6 @@ from Mojing.storage.postgres_tool_invocation_repo import (
     PostgresToolInvocationRepository,
 )
 from Mojing.storage.session_repo import SessionRepository
-from Mojing.storage.subagent_runtime_repo import SubagentRuntimeRepository
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 from Mojing.tools.registry import ToolRegistry
 
@@ -70,7 +66,6 @@ class InfrastructureBundle:
     lite_llm: VolcengineChatModel
     hook_llm: VolcengineChatModel
     session_repo: SessionRepository
-    llm_cache_repo: LLMCacheRepository
     document_repo: DocumentRepository
     obligation_repo: ObligationRepository
     image_repo: ImageRepository
@@ -80,12 +75,9 @@ class InfrastructureBundle:
     tenant_state_repo: TenantStateRepository
     tool_invocation_repo: PostgresToolInvocationRepository
     action_usage_repo: ActionUsageRepository
-    subagent_runtime_repo: SubagentRuntimeRepository
     cron_repo: CronRepository
     runtime_task_repo: PostgresRuntimeTaskRepository
-    memory_ledger_repo: MemoryLedgerRepository
     completion_event_repo: PostgresCompletionEventRepository
-    dream_repo: DreamRepository
     weather_service: VolcengineWeatherSearchService
     skin_diary_service: SkinDiaryServiceClient
     deep_research_service: DeepResearchServiceClient
@@ -99,8 +91,6 @@ class InfrastructureBundle:
     tool_cache: Any | None = None
     redis_client: Any | None = None
     token_ledger: Any | None = None
-    mcp_hub: Any | None = None
-    device_mcp_hub: Any | None = None
     mini_llm: VolcengineChatModel | None = None
 
 
@@ -128,29 +118,23 @@ async def build_infrastructure() -> InfrastructureBundle:
     logger.info("PostgreSQL Agent schema 已连接并确认完毕")
 
     registry = ToolRegistry()
-    llm_cache_repo = LLMCacheRepository(db)
     fallback_llm = VolcengineChatModel(
         config=replace(make_llm_fallback_config(), prefix_cache_lane="agent_fallback"),
-        cache_repo=llm_cache_repo,
     )
     llm = VolcengineChatModel(
         config=replace(make_llm_config(), prefix_cache_lane="agent"),
-        cache_repo=llm_cache_repo,
         fallback_model=fallback_llm,
     )
     lite_llm = VolcengineChatModel(
         config=replace(make_lite_llm_config(), prefix_cache_lane="agent_lite"),
-        cache_repo=llm_cache_repo,
         fallback_model=fallback_llm,
     )
     mini_llm = VolcengineChatModel(
         config=replace(make_mini_agent_llm_config(), prefix_cache_lane="agent_mini"),
-        cache_repo=llm_cache_repo,
         fallback_model=lite_llm,
     )
     hook_llm = VolcengineChatModel(
         config=replace(make_hook_llm_config(), prefix_cache_lane="hook"),
-        cache_repo=llm_cache_repo,
     )
 
     session_repo = SessionRepository(db)
@@ -171,12 +155,9 @@ async def build_infrastructure() -> InfrastructureBundle:
     tenant_state_repo = TenantStateRepository(db)
     tool_invocation_repo = PostgresToolInvocationRepository(db)
     action_usage_repo = ActionUsageRepository(db)
-    subagent_runtime_repo = SubagentRuntimeRepository(db)
     cron_repo = CronRepository(db)
     runtime_task_repo = PostgresRuntimeTaskRepository(db)
-    memory_ledger_repo = MemoryLedgerRepository(db)
     completion_event_repo = PostgresCompletionEventRepository(db)
-    dream_repo = DreamRepository(db)
 
     weather_service = VolcengineWeatherSearchService(
         api_url=make_volcengine_search_url(),
@@ -219,7 +200,6 @@ async def build_infrastructure() -> InfrastructureBundle:
             weather_service.set_redis_client(redis_client)
             document_repo.set_redis_client(redis_client)
             skincare_cabinet_service.set_redis_client(redis_client)
-            llm_cache_repo._redis = redis_client
             tenant_state_repo._redis = redis_client
             action_usage_repo._redis = redis_client
             session_guard = SessionGuard(redis_client, scope_locks=task_scope_locks)
@@ -293,22 +273,6 @@ async def build_infrastructure() -> InfrastructureBundle:
 
     runtime.set_task_card_projector(_project_background_task_card)
 
-    from Mojing.mcp import ExternalMCPHub
-
-    mcp_timeout_s = max(8.0, make_weather_timeout_s() * 2.5)
-    mcp_url = os.getenv("MOJING_EXTERNAL_MCP_URL", "").strip()
-    mcp_hub = ExternalMCPHub(url=mcp_url, timeout_s=mcp_timeout_s) if mcp_url else None
-
-    from Mojing.config import make_device_command_timeout_s
-
-    device_mcp_timeout_s = max(12.0, make_device_command_timeout_s() + 3.0)
-    device_mcp_url = os.getenv("MOJING_DEVICE_MCP_URL", "").strip()
-    device_mcp_hub = (
-        ExternalMCPHub(url=device_mcp_url, timeout_s=device_mcp_timeout_s)
-        if device_mcp_url
-        else None
-    )
-
     logger.info(
         "TaskQueue configured: type={} stream_prefix={} consumer_group={}",
         task_queue.__class__.__name__,
@@ -322,7 +286,6 @@ async def build_infrastructure() -> InfrastructureBundle:
         lite_llm=lite_llm,
         hook_llm=hook_llm,
         session_repo=session_repo,
-        llm_cache_repo=llm_cache_repo,
         document_repo=document_repo,
         obligation_repo=obligation_repo,
         image_repo=image_repo,
@@ -332,12 +295,9 @@ async def build_infrastructure() -> InfrastructureBundle:
         tenant_state_repo=tenant_state_repo,
         tool_invocation_repo=tool_invocation_repo,
         action_usage_repo=action_usage_repo,
-        subagent_runtime_repo=subagent_runtime_repo,
         cron_repo=cron_repo,
         runtime_task_repo=runtime_task_repo,
-        memory_ledger_repo=memory_ledger_repo,
         completion_event_repo=completion_event_repo,
-        dream_repo=dream_repo,
         weather_service=weather_service,
         skin_diary_service=skin_diary_service,
         deep_research_service=deep_research_service,
@@ -351,8 +311,6 @@ async def build_infrastructure() -> InfrastructureBundle:
         tool_cache=tool_cache,
         redis_client=redis_client,
         token_ledger=token_ledger,
-        mcp_hub=mcp_hub,
-        device_mcp_hub=device_mcp_hub,
         mini_llm=mini_llm,
     )
 

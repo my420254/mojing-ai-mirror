@@ -16,7 +16,6 @@ if str(ROOT) not in sys.path:
 
 from Mojing.api.routes.chat import router as chat_router  # noqa: E402
 from Mojing.config import make_backend_agent_projection_token  # noqa: E402
-from Mojing.dream import protocol as dream_proto  # noqa: E402
 from Mojing.harness.readiness.base import normalize_status as base_normalize_status  # noqa: E402
 from Mojing.infra.json_utils import json_or_none as canonical_json_or_none, parse_json_dict  # noqa: E402
 from Mojing.memory import ledger as mem_ledger  # noqa: E402
@@ -29,7 +28,6 @@ from Mojing.runtime.kafka import (  # noqa: E402
 )
 from Mojing.safety.untrusted import truncate_tool_output_for_llm as canonical_trunc  # noqa: E402
 from Mojing.storage import memory_repo, runtime_task_helpers  # noqa: E402
-from Mojing.subagent import runtime as subagent_rt  # noqa: E402
 from Mojing.tools.device_command import DeviceCommandTool  # noqa: E402
 from Mojing.tools.device_status import DeviceStatusTool  # noqa: E402
 
@@ -54,9 +52,7 @@ class _FakeResponse:
 class TestBatch1DedupAndAuthFixes(unittest.IsolatedAsyncioTestCase):
     def test_canonical_single_source_of_truth_helpers(self) -> None:
         self.assertIs(session_loop.truncate_tool_output_for_llm, canonical_trunc)
-        self.assertIs(dream_proto.now_ms, timing.now_ms)
         self.assertIs(mem_ledger.now_ms, timing.now_ms)
-        self.assertIs(subagent_rt.now_ms, timing.now_ms)
 
         for mod in (
             deep_research_contract,

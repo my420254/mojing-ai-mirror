@@ -27,7 +27,6 @@ from Mojing.memory.exact_records import (
     retain_exact_records,
 )
 from Mojing.memory.ledger import MemorySnapshot
-from Mojing.memory.ledger_store import MemoryLedgerStore
 from Mojing.runtime.services import RuntimeServices
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
@@ -164,7 +163,6 @@ def make_memory_extract_submitter(
     *,
     runtime: RuntimeServices,
     source: str = "main",
-    memory_ledger_store: MemoryLedgerStore | None = None,
 ) -> ExtractCallback:
 
     async def submit(
@@ -172,7 +170,6 @@ def make_memory_extract_submitter(
         dropped_messages: list,
         *,
         session_key: str = "",
-        ledger_id: str | None = None,
         last_consolidated_from: int | None = None,
         last_consolidated_to: int | None = None,
         message_seq_start: int | None = None,
@@ -191,7 +188,6 @@ def make_memory_extract_submitter(
                 "session_key": session_key,
                 "source": source,
                 "dropped_messages": serialized,
-                "ledger_id": ledger_id or "",
                 "last_consolidated_from": last_consolidated_from,
                 "last_consolidated_to": last_consolidated_to,
                 "message_seq_start": message_seq_start,
@@ -207,26 +203,7 @@ def make_memory_extract_submitter(
             scope_key=f"memory_extract:{tenant_key}:{source}",
             service_role="mojing:memory-extract",
         )
-        try:
-            await runtime.submit_task(task)
-        except Exception as exc:
-            if memory_ledger_store is not None and ledger_id:
-                await memory_ledger_store.update_ledger(
-                    ledger_id,
-                    status="failed",
-                    runtime_task_id=task.task_id,
-                    trace_id=task.trace_id,
-                    last_error=f"memory_extract enqueue failed: {exc}",
-                    completed=True,
-                )
-            raise
-        if memory_ledger_store is not None and ledger_id:
-            await memory_ledger_store.update_ledger(
-                ledger_id,
-                runtime_task_id=task.task_id,
-                trace_id=task.trace_id,
-                metadata={"queue_submitted": True},
-            )
+        await runtime.submit_task(task)
 
     return submit
 
@@ -235,11 +212,9 @@ def make_memory_extract_executor(
     *,
     llm: LLMProvider,
     db: Database,
-    memory_ledger_store: MemoryLedgerStore | None = None,
     runtime_task_repo: RuntimeTaskRepository | None = None,
     document_repo: DocumentRepository | None = None,
     skin_profile_repo: Any = None,
-    dream_wakeup: Any = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
 
     template = load_compression_template()
@@ -250,32 +225,13 @@ def make_memory_extract_executor(
         session_key = str(payload.get("session_key") or task.session_key or "")
         source = str(payload.get("source") or "main")
         serialized = payload.get("dropped_messages") or []
-        ledger_id = str(payload.get("ledger_id") or "").strip()
-        if ledger_id and memory_ledger_store is not None:
-            await memory_ledger_store.update_ledger(
-                ledger_id,
-                status="extracting",
-                runtime_task_id=task.task_id,
-                trace_id=task.trace_id,
-            )
         if not template:
-            await _mark_ledger_failed(
-                memory_ledger_store, ledger_id, "memory_extract template missing"
-            )
             raise FileNotFoundError("memory_extract template missing")
         if not tenant_key or not isinstance(serialized, list) or not serialized:
-            await _mark_ledger_skipped(
-                memory_ledger_store, ledger_id, "memory_extract payload empty"
-            )
             return TaskExecutionResult.noop(summary="memory_extract payload empty")
         try:
             dropped_messages = _deserialize_messages(serialized)
             if not dropped_messages:
-                await _mark_ledger_skipped(
-                    memory_ledger_store,
-                    ledger_id,
-                    "memory_extract dropped messages empty",
-                )
                 return TaskExecutionResult.noop(
                     summary="memory_extract dropped messages empty"
                 )
@@ -295,13 +251,6 @@ def make_memory_extract_executor(
                 skin_profile_repo=skin_profile_repo,
             )
         except Exception as exc:
-            if ledger_id and memory_ledger_store is not None:
-                await memory_ledger_store.update_ledger(
-                    ledger_id,
-                    status="failed",
-                    last_error=str(exc),
-                    completed=True,
-                )
             return TaskExecutionResult.failed(
                 str(exc),
                 summary=f"memory_extract failed: {exc}",
@@ -309,18 +258,6 @@ def make_memory_extract_executor(
         parse_failed = bool((outcome.business_snapshot or {}).get("parse_failed"))
         if parse_failed:
             error = "memory_extract parse failed: LLM output is not valid JSON"
-            if ledger_id and memory_ledger_store is not None:
-                await memory_ledger_store.update_ledger(
-                    ledger_id,
-                    status="failed",
-                    memory_before=outcome.memory_before,
-                    memory_actions=outcome.memory_actions,
-                    memory_after=outcome.memory_after,
-                    business_snapshot=outcome.business_snapshot,
-                    metadata={"guardrail": outcome.guardrail},
-                    last_error=error,
-                    completed=True,
-                )
             return TaskExecutionResult.failed(
                 error,
                 summary="memory_extract failed: parse failed",
@@ -328,36 +265,14 @@ def make_memory_extract_executor(
                     "source": source,
                     "dropped_count": len(serialized),
                     "memory_actions": 0,
-                    "ledger_id": ledger_id,
                 },
             )
-        if ledger_id and memory_ledger_store is not None:
-            await memory_ledger_store.update_ledger(
-                ledger_id,
-                status="applied",
-                memory_before=outcome.memory_before,
-                memory_actions=outcome.memory_actions,
-                memory_after=outcome.memory_after,
-                business_snapshot=outcome.business_snapshot,
-                metadata={"guardrail": outcome.guardrail},
-                completed=True,
-            )
-            if dream_wakeup is not None:
-                try:
-                    await dream_wakeup.emit_memory_ledger_applied(ledger_id)
-                except Exception as exc:
-                    logger.warning(
-                        "memory_extract dream wakeup failed ledger={} err={}",
-                        ledger_id,
-                        exc,
-                    )
         return TaskExecutionResult.succeeded(
             summary=f"memory_extract completed for source={source}",
             details={
                 "source": source,
                 "dropped_count": len(serialized),
                 "memory_actions": len(outcome.memory_actions),
-                "ledger_id": ledger_id,
             },
         )
 
@@ -720,36 +635,6 @@ async def _execute_memory_action(
 
 
 
-async def _mark_ledger_skipped(
-    memory_ledger_store: MemoryLedgerStore | None,
-    ledger_id: str,
-    reason: str,
-) -> None:
-    if memory_ledger_store is None or not ledger_id:
-        return
-    await memory_ledger_store.update_ledger(
-        ledger_id,
-        status="skipped",
-        last_error=reason,
-        completed=True,
-    )
-
-
-async def _mark_ledger_failed(
-    memory_ledger_store: MemoryLedgerStore | None,
-    ledger_id: str,
-    reason: str,
-) -> None:
-    if memory_ledger_store is None or not ledger_id:
-        return
-    await memory_ledger_store.update_ledger(
-        ledger_id,
-        status="failed",
-        last_error=reason,
-        completed=True,
-    )
-
-
 def _memory_snapshot(items: list, *, source: str) -> MemorySnapshot:
     return MemorySnapshot(
         items=[
@@ -760,7 +645,7 @@ def _memory_snapshot(items: list, *, source: str) -> MemorySnapshot:
             }
             for item in items
         ],
-        metadata={"source": source, "count": len(items)},
+        source=str(source or "main"),
     )
 
 

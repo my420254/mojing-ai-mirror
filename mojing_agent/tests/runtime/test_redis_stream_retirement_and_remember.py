@@ -76,8 +76,8 @@ async def test_in_memory_queue_refcounted_pending_and_pg_recovery_service() -> N
     queue = InMemoryTaskQueue()
     env1 = TaskEnvelope(
         task_id="t_post_1",
-        task_type=MojingTaskType.POSTPROCESS,
-        stream=MojingTaskStream.POSTPROCESS,
+        task_type=MojingTaskType.SKIN_PROFILE_SYNC,
+        stream=MojingTaskStream.SKIN_PROFILE_SYNC,
         payload={"tenant_key": "u1"},
         tenant_key="u1",
         session_key="main:s1",
@@ -87,7 +87,7 @@ async def test_in_memory_queue_refcounted_pending_and_pg_recovery_service() -> N
 
     # Simulate TaskWorker retry order: enqueue(retry) BEFORE ack(original_msg)
     msgs = await queue.consume(
-        MojingTaskStream.POSTPROCESS, consumer_group="mojing", consumer_name="c1"
+        MojingTaskStream.SKIN_PROFILE_SYNC, consumer_group="mojing", consumer_name="c1"
     )
     assert len(msgs) == 1
     assert queue.has_pending("t_post_1") is True
@@ -97,7 +97,7 @@ async def test_in_memory_queue_refcounted_pending_and_pg_recovery_service() -> N
     assert queue.has_pending("t_post_1") is True
 
     msgs2 = await queue.consume(
-        MojingTaskStream.POSTPROCESS, consumer_group="mojing", consumer_name="c1"
+        MojingTaskStream.SKIN_PROFILE_SYNC, consumer_group="mojing", consumer_name="c1"
     )
     await queue.ack(msgs2[0], consumer_group="mojing")
     assert queue.has_pending("t_post_1") is False
@@ -108,23 +108,23 @@ async def test_in_memory_queue_refcounted_pending_and_pg_recovery_service() -> N
     # - outbox task is excluded by repo call contract
     env_in_mem = TaskEnvelope(
         task_id="t_in_mem",
-        task_type=MojingTaskType.OBLIGATION_EXTRACT,
-        stream=MojingTaskStream.OBLIGATION_EXTRACT,
+        task_type=MojingTaskType.SKIN_PROFILE_SYNC,
+        stream=MojingTaskStream.SKIN_PROFILE_SYNC,
         payload={"tenant_key": "u1"},
         tenant_key="u1",
     )
     await queue.enqueue(env_in_mem)
 
-    orphan_dream = TaskEnvelope(
-        task_id="dream_orphan_99",
-        task_type=MojingTaskType.DREAM,
-        stream=MojingTaskStream.BACKGROUND,
-        payload={"tenant_key": "u1", "signal_type": "skin_analysis_completed"},
+    orphan_mem = TaskEnvelope(
+        task_id="mem_orphan_99",
+        task_type=MojingTaskType.MEMORY_EXTRACT,
+        stream=MojingTaskStream.MEMORY_EXTRACT,
+        payload={"tenant_key": "u1", "source": "main"},
         tenant_key="u1",
-        scope_key="dream:u1",
+        scope_key="memory_extract:u1:main",
     )
     fake_repo = SimpleNamespace(
-        claim_recoverable_internal_tasks=AsyncMock(return_value=[env_in_mem, orphan_dream])
+        claim_recoverable_internal_tasks=AsyncMock(return_value=[env_in_mem, orphan_mem])
     )
     recovery = InternalTaskRecoveryService(
         repo=fake_repo,
@@ -134,7 +134,7 @@ async def test_in_memory_queue_refcounted_pending_and_pg_recovery_service() -> N
     recovered_count = await recovery.sweep_once(is_startup=True)
     assert recovered_count == 1
 
-    # Verify excluded_task_types passed to repo includes all 4 Outbox task types + subagent_dispatch
+    # Verify excluded_task_types passed to repo includes all 4 Outbox task types + subagent_dispatch + dream
     call_kwargs = fake_repo.claim_recoverable_internal_tasks.call_args.kwargs
     excluded = set(call_kwargs["excluded_task_types"])
     assert {
@@ -143,13 +143,14 @@ async def test_in_memory_queue_refcounted_pending_and_pg_recovery_service() -> N
         "skin_diary_generation",
         "cabinet_product_research",
         "subagent_dispatch",
+        "dream",
     }.issubset(excluded)
 
-    dream_msgs = await queue.consume(
-        MojingTaskStream.BACKGROUND, consumer_group="mojing", consumer_name="c1"
+    mem_msgs = await queue.consume(
+        MojingTaskStream.MEMORY_EXTRACT, consumer_group="mojing", consumer_name="c1"
     )
-    assert len(dream_msgs) == 1
-    assert dream_msgs[0].task.task_id == "dream_orphan_99"
+    assert len(mem_msgs) == 1
+    assert mem_msgs[0].task.task_id == "mem_orphan_99"
 
 
 def test_remember_tool_unlocked_and_no_orphan_skill_unlock_keys() -> None:

@@ -936,7 +936,6 @@ RATCHET_BASELINE: dict[tuple[str, str], RatchetEntry] = _build_ratchet_baseline(
         ("mojing_agent/Mojing/runtime/obligations/actions.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
         ("mojing_agent/Mojing/skills/base.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
         ("mojing_agent/Mojing/storage/cron_repo.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/storage/llm_cache_repo.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-10"),
         ("mojing_agent/Mojing/storage/memory_ledger_repo.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
         ("mojing_agent/Mojing/storage/obligation_repo.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
         ("mojing_agent/Mojing/storage/session_store.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-07"),

@@ -1,4 +1,4 @@
-import { ChatApi } from '../../../api/chat'
+import { ChatApi, maybeWarmWeatherLocationForInput } from '../../../api/chat'
 import { DeepReportChatApi } from '../../../api/deep-report'
 import { USE_LOCAL_PRIVATE_MODE } from '../../../config/api'
 import {
@@ -116,6 +116,9 @@ export function computeComposerCanSend(
 
 export function handleComposerInput(host: ChatControllerHost, e: WechatMiniprogram.TextareaInput): void {
   const next = e.detail.value || ''
+  if (host.data.type === 'genie') {
+    maybeWarmWeatherLocationForInput(next)
+  }
   host.setData(
     {
       inputValue: next,

@@ -13,6 +13,7 @@ from Mojing.api.ingress_delivery import (
 from Mojing.api.request_link import attach_http_request_link
 from Mojing.api.request_utils import resolve_agent_ingress_context
 from Mojing.api.schemas import (
+    AgentFeedbackPayload,
     AgentIngressPayload,
     SessionBoundaryPayload,
     make_error_payload,
@@ -670,11 +671,6 @@ async def abort_session(session_id: str, request: Request) -> JSONResponse:
             if loop is not None and hasattr(loop, "interrupt"):
                 loop.interrupt()
 
-    subagent_store = getattr(c, "subagent_store", None)
-    if subagent_store is not None and hasattr(subagent_store, "interrupt"):
-        for sk in candidate_keys:
-            subagent_store.interrupt(sk)
-
     logger.info(
         "Session abort triggered across cluster for session_id={} keys={}",
         session_id,
@@ -686,5 +682,52 @@ async def abort_session(session_id: str, request: Request) -> JSONResponse:
             "ok": True,
             "session_id": session_id,
             "message": "已成功向集群下发流式打断信号",
+        }
+    )
+
+
+@router.post("/agent/feedback")
+async def agent_feedback(
+    payload: AgentFeedbackPayload,
+    request: Request,
+) -> JSONResponse:
+    from Mojing.infra.ab_experiment import evaluate_experiments_async
+    from Mojing.infra.langfuse_client import get_telemetry
+    from Mojing.infra.llm_obs import record_user_feedback
+
+    c = getattr(request.app.state, "container", None)
+    tenant_key = str(
+        request.headers.get("X-Tenant-Key") or payload.user_id or "anonymous"
+    ).strip()
+    variants = payload.ab_variants
+    if variants is None:
+        variants = await evaluate_experiments_async(
+            tenant_key=tenant_key,
+            redis_client=getattr(c, "redis", None) if c is not None else None,
+        )
+
+    ok = record_user_feedback(
+        get_telemetry(),
+        trace_id=payload.trace_id,
+        session_id=payload.session_id,
+        rating=payload.rating,
+        comment=payload.comment,
+        ab_variants=variants,
+    )
+    if not ok:
+        return JSONResponse(
+            make_error_payload(
+                "Invalid feedback trace_id or rating",
+                code="INVALID_FEEDBACK",
+                trace_id=str(request.headers.get("X-Trace-Id") or payload.trace_id),
+            ),
+            status_code=400,
+        )
+    return JSONResponse(
+        {
+            "code": 0,
+            "ok": True,
+            "trace_id": payload.trace_id,
+            "rating": payload.rating,
         }
     )

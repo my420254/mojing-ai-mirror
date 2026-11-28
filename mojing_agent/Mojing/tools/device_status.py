@@ -108,14 +108,12 @@ class DeviceStatusTool(Tool):
         api_url: str,
         timeout_s: float = 10.0,
         token: str | None = None,
-        mcp_hub: Any | None = None,
     ) -> None:
         self._api_url = api_url.strip()
         self._timeout_s = max(1.0, float(timeout_s))
         self._token = (
             token.strip() if token is not None else make_backend_agent_projection_token()
         )
-        self._mcp_hub = mcp_hub
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         field = str(params.get("field") or "").strip()
@@ -154,75 +152,51 @@ class DeviceStatusTool(Tool):
 
         logger.info(
             "device_status {} {} field={} deviceId={} deviceCode={!r}",
-            "MCP" if self._mcp_hub is not None else "POST",
+            "POST",
             self._api_url,
             normalized_field or "(all)",
             body.get("deviceId"),
             body.get("deviceCode"),
         )
 
-        if self._mcp_hub is not None:
-            mcp_res = await self._mcp_hub.call_tool(
-                "mojing_device_status",
-                {
-                    "device_id": str(eff_device_id) if eff_device_id is not None else "",
-                    "device_code": eff_device_code or "",
-                    "field": normalized_field or "",
-                },
+        try:
+            import httpx
+        except ImportError:
+            return _failure_result(
+                "http_client_missing",
+                "缺少 httpx 依赖，无法查询魔镜设备状态。",
+                message_focus="当前无法连接设备状态服务，请稍后再试。",
             )
-            try:
-                result = json.loads(mcp_res.content)
-            except (TypeError, json.JSONDecodeError):
-                return _failure_result(
-                    "device_unreachable",
-                    "查询魔镜设备状态失败：MCP 响应格式异常。",
-                    message_focus="这次没有连上魔镜设备状态服务，请确认设备在线后再试，不要编造设备电量或在线状态。",
-                )
-            if isinstance(result, dict) and result.get("error_kind"):
-                return _failure_result(
-                    str(result.get("error_kind") or "device_unreachable"),
-                    str(result.get("message") or "查询魔镜设备状态失败。"),
-                    message_focus="这次没有连上魔镜设备状态服务，请确认设备在线后再试，不要编造设备电量或在线状态。",
-                )
-        else:
-            try:
-                import httpx
-            except ImportError:
-                return _failure_result(
-                    "http_client_missing",
-                    "缺少 httpx 依赖，无法查询魔镜设备状态。",
-                    message_focus="当前无法连接设备状态服务，请稍后再试。",
-                )
 
-            try:
-                headers: dict[str, str] = {}
-                if self._token:
-                    headers["Authorization"] = f"Bearer {self._token}"
-                from Mojing.api.request_link import current as current_request_link
+        try:
+            headers: dict[str, str] = {}
+            if self._token:
+                headers["Authorization"] = f"Bearer {self._token}"
+            from Mojing.api.request_link import current as current_request_link
 
-                link = current_request_link()
-                if link is not None and str(link.trace_id or "").strip():
-                    headers["X-Trace-Id"] = str(link.trace_id).strip()
-                async with httpx.AsyncClient(
-                    timeout=self._timeout_s, trust_env=False
-                ) as client:
-                    response = await client.post(
-                        self._api_url, json=body, headers=headers or None
-                    )
-                    response.raise_for_status()
-                    result = response.json()
-            except (
-                httpx.TimeoutException,
-                httpx.RequestError,
-                httpx.HTTPStatusError,
-                json.JSONDecodeError,
-            ) as exc:
-                logger.warning("device_status HTTP failed: {}", exc)
-                return _failure_result(
-                    "device_unreachable",
-                    f"查询魔镜设备状态失败：{exc}",
-                    message_focus="这次没有连上魔镜设备状态服务，请确认设备在线后再试，不要编造设备电量或在线状态。",
+            link = current_request_link()
+            if link is not None and str(link.trace_id or "").strip():
+                headers["X-Trace-Id"] = str(link.trace_id).strip()
+            async with httpx.AsyncClient(
+                timeout=self._timeout_s, trust_env=False
+            ) as client:
+                response = await client.post(
+                    self._api_url, json=body, headers=headers or None
                 )
+                response.raise_for_status()
+                result = response.json()
+        except (
+            httpx.TimeoutException,
+            httpx.RequestError,
+            httpx.HTTPStatusError,
+            json.JSONDecodeError,
+        ) as exc:
+            logger.warning("device_status HTTP failed: {}", exc)
+            return _failure_result(
+                "device_unreachable",
+                f"查询魔镜设备状态失败：{exc}",
+                message_focus="这次没有连上魔镜设备状态服务，请确认设备在线后再试，不要编造设备电量或在线状态。",
+            )
 
         code = int(result.get("code", -1))
         if code != 0:

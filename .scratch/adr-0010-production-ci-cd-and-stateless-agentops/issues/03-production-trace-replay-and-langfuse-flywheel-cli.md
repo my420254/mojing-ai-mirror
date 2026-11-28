@@ -1,6 +1,6 @@
 # Ticket 03: 生产级多轮 Trace 重放、真实 Token 计量与离线飞轮 Langfuse 直连/晋升 CLI
 
-Status: open
+Status: resolved
 Depends-On: issues/02-end-to-end-message-feedback-api-bridge.md
 Spec: `/home/yang/mojing/.scratch/adr-0010-production-ci-cd-and-stateless-agentops/spec.md`
 

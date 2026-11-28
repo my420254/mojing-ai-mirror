@@ -300,9 +300,7 @@ class Module2MemoryAndAnchorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(post_msgs), pre_total + 2)
         self.assertEqual(post_msgs[-2]["content"], "继续刚才说的修护面霜顺序")
 
-    async def test_memory_extract_missing_template_fails_explicitly_and_marks_ledger_failed(self) -> None:
-        ledger_store = MagicMock()
-        ledger_store.update_ledger = AsyncMock()
+    async def test_memory_extract_missing_template_fails_explicitly(self) -> None:
         llm = MagicMock()
         task = TaskEnvelope(
             task_type="memory_extract",
@@ -310,7 +308,6 @@ class Module2MemoryAndAnchorTests(unittest.IsolatedAsyncioTestCase):
                 "tenant_key": "u1",
                 "session_key": "s1",
                 "source": "main",
-                "ledger_id": "ldg_missing_tpl",
                 "dropped_messages": [{"role": "user", "content": "我酒精过敏"}],
             },
             stream=MojingTaskStream.MEMORY_EXTRACT,
@@ -321,15 +318,9 @@ class Module2MemoryAndAnchorTests(unittest.IsolatedAsyncioTestCase):
             executor = make_memory_extract_executor(
                 llm=llm,
                 db=MagicMock(),
-                memory_ledger_store=ledger_store,
             )
             with self.assertRaises(FileNotFoundError):
                 await executor(task)
-
-        ledger_store.update_ledger.assert_awaited()
-        statuses = [c.kwargs.get("status") for c in ledger_store.update_ledger.await_args_list]
-        self.assertIn("failed", statuses)
-        self.assertNotIn("succeeded", statuses)
 
 
 if __name__ == "__main__":

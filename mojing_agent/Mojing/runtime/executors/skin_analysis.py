@@ -238,10 +238,10 @@ async def _execute_external_skin_processor_http(
                         "message_id": message_id,
                     },
                 },
-                stream=MojingTaskStream.POSTPROCESS,
+                stream=MojingTaskStream.SKIN_PROFILE_SYNC,
                 tenant_key=tenant_key,
                 session_key=session_key,
-                scope_key=f"postprocess:{tenant_key}:USER.md",
+                scope_key=f"skin_profile_sync:{tenant_key}:USER.md",
                 service_role="mojing:skin-profile-sync:auto",
             )
             await runtime.submit_task(

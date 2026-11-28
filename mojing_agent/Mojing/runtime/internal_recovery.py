@@ -11,6 +11,7 @@ _EXCLUDED_TASK_TYPES: tuple[str, ...] = (
     *OUTBOX_TASK_TYPES,
     "subagent_dispatch",
     "dead_letter",
+    "dream",
 )
 
 

@@ -14,19 +14,15 @@ def test_g_eng_01_internal_deep_report_regenerate_retired(monkeypatch) -> None:
     monkeypatch.setenv("MOJING_AGENT_PROJECTION_TOKEN", "test-internal-token")
     from Mojing.api.server import app
 
-    with patch(
-        "Mojing.subagent.deep_report.pipeline.run_deep_research_pipeline",
-        side_effect=AssertionError("must never invoke local deep_report pipeline"),
-    ):
-        client = TestClient(app)
-        resp = client.post(
-            "/internal/deep-report/regenerate",
-            headers={"X-Mojing-Internal-Token": "test-internal-token"},
-            json={
-                "user_id": "00000000-0000-0000-0000-000000000001",
-                "topic": "屏障修护",
-            },
-        )
+    client = TestClient(app)
+    resp = client.post(
+        "/internal/deep-report/regenerate",
+        headers={"X-Mojing-Internal-Token": "test-internal-token"},
+        json={
+            "user_id": "00000000-0000-0000-0000-000000000001",
+            "topic": "屏障修护",
+        },
+    )
     assert resp.status_code == 410
 
 

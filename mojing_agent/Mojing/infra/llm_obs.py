@@ -152,6 +152,12 @@ _AB_TOOL_EVENTS = Counter(
     labelnames=("experiment", "variant", "event"),
     registry=_REGISTRY,
 )
+_AB_PROXY_EVENTS = Counter(
+    "mojing_ab_proxy_events_total",
+    "A/B experiment business proxy events (user_correction, query_reformulation, turn_abandoned, thumbs_down, thumbs_up).",
+    labelnames=("experiment", "variant", "event"),
+    registry=_REGISTRY,
+)
 
 
 def open_turn() -> tuple[Token, Token, Token]:
@@ -372,13 +378,47 @@ def observe_turn(outcome: str) -> None:
     _TURNS.labels(outcome=outcome or "unknown").inc()
 
 
+from threading import Lock
+
+_AB_PROXY_LOCK = Lock()
+_AB_PROXY_COUNTS: dict[tuple[str, str], dict[str, int]] = {}
+
+
+def _inc_ab_proxy(experiment: str, variant: str, field: str, amount: int = 1) -> None:
+    if amount <= 0:
+        return
+    exp_k = experiment or "unknown"
+    var_k = variant or "control"
+    key = (exp_k, var_k)
+    with _AB_PROXY_LOCK:
+        bucket = _AB_PROXY_COUNTS.setdefault(key, {})
+        bucket[field] = bucket.get(field, 0) + amount
+    if field != "exposure":
+        _AB_PROXY_EVENTS.labels(
+            experiment=exp_k, variant=var_k, event=field or "unknown"
+        ).inc(amount)
+
+
+def snapshot_ab_proxy_metrics() -> dict[tuple[str, str], dict[str, int]]:
+    with _AB_PROXY_LOCK:
+        return {k: dict(v) for k, v in _AB_PROXY_COUNTS.items()}
+
+
+def reset_ab_proxy_metrics_for_tests() -> None:
+    with _AB_PROXY_LOCK:
+        _AB_PROXY_COUNTS.clear()
+
+
 def observe_ab_exposure(experiment: str, variant: str) -> None:
+    _inc_ab_proxy(experiment, variant, "exposure", 1)
     _AB_EXPOSURES.labels(
         experiment=experiment or "unknown", variant=variant or "control"
     ).inc()
 
 
 def observe_ab_outcome(experiment: str, variant: str, outcome: str) -> None:
+    if outcome == "cancelled":
+        _inc_ab_proxy(experiment, variant, "turn_abandoned", 1)
     _AB_OUTCOMES.labels(
         experiment=experiment or "unknown",
         variant=variant or "control",
@@ -398,11 +438,50 @@ def observe_ab_tool_event(
     experiment: str, variant: str, event: str, amount: int = 1
 ) -> None:
     if amount > 0:
+        _inc_ab_proxy(experiment, variant, event or "unknown", amount)
         _AB_TOOL_EVENTS.labels(
             experiment=experiment or "unknown",
             variant=variant or "control",
             event=event or "unknown",
         ).inc(amount)
+
+
+def record_user_feedback(
+    telemetry: Any,
+    *,
+    trace_id: str,
+    session_id: str = "",
+    rating: str,
+    comment: str = "",
+    ab_variants: Mapping[str, str] | None = None,
+) -> bool:
+    tid = str(trace_id or "").strip()
+    if not tid:
+        return False
+    norm = str(rating or "").strip().lower()
+    is_down = norm in {"down", "thumbs_down", "0", "dislike", "false"}
+    is_up = norm in {"up", "thumbs_up", "1", "like", "true"}
+    if not (is_down or is_up):
+        return False
+    for exp_name, var_name in (ab_variants or {}).items():
+        observe_ab_tool_event(exp_name, var_name, "thumbs_down" if is_down else "thumbs_up")
+    scorer = getattr(telemetry, "score_trace_by_id", None)
+    if callable(scorer):
+        scores: dict[str, Any] = {
+            "user_thumbs_up_down": (
+                0 if is_down else 1,
+                "BOOLEAN",
+                comment or ("user thumbs down" if is_down else "user thumbs up"),
+            )
+        }
+        if is_down:
+            scores["failure_taxonomy"] = (
+                "incomplete_or_evasive",
+                "CATEGORICAL",
+                comment or "user thumbs down",
+            )
+        scorer(tid, session_id=session_id, scores=scores)
+    return True
 
 
 def observe_prefix_cache(lane: str, result: str) -> None:

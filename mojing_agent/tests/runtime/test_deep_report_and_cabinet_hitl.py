@@ -1062,15 +1062,15 @@ def test_outbox_dlq_payload_passes_real_kafka_adapter_header_validation() -> Non
     assert payload["schema_version"] == "1.0"
 
 
-def test_cold_path_and_deep_report_completion_fulfills_skin_diary_obligation() -> None:
-    import json as _json
-    from Mojing.agent.background.cold_path import ColdPathHook
-    from Mojing.harness.hooks import TurnContext
-    from Mojing.llm.messages import AssistantMessage
+def test_explicit_after_complete_and_deep_report_completion_fulfills_skin_diary_obligation() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
     from Mojing.runtime.obligations import (
         ACTION_GENERATE_SKIN_DIARY,
         DEPENDENCY_DEEP_REPORT_SUCCEEDED,
     )
+    from Mojing.tools.deep_research import DeepResearchTool
+    from Mojing.tools.image_tools import AnalyzeImageTool
 
     stored_obligations: list[dict[str, Any]] = []
 
@@ -1114,54 +1114,62 @@ def test_cold_path_and_deep_report_completion_fulfills_skin_diary_obligation() -
         async def revert_dispatched_to_pending(self, **_kw: Any) -> None:
             return None
 
-    class _FakeTaskRepoForObl(_FakeRuntimeTaskRepo):
-        async def find_latest_active_task_for(self, **kw: Any) -> dict[str, Any] | None:
-            if kw.get("task_type") == "deep_research":
-                return {"task_id": "task-dr-obl-1", "status": "running"}
-            return None
-
-    class _FakeColdLLM:
-        async def ainvoke(self, _msgs: Any, **_kw: Any) -> AssistantMessage:
-            return AssistantMessage(
-                content=_json.dumps(
-                    {
-                        "obligations": [
-                            {
-                                "action_type": ACTION_GENERATE_SKIN_DIARY,
-                                "dependency_type": DEPENDENCY_DEEP_REPORT_SUCCEEDED,
-                                "evidence": {
-                                    "user_request": "深度报告生成之后，给我生成肌肤日记吧",
-                                    "agent_commitment": "等它完成后我会帮你生成肌肤日记的",
-                                },
-                            }
-                        ],
-                        "cancel": [],
-                    },
-                    ensure_ascii=False,
-                )
-            )
-
     obl_repo = _FakeObligationRepo()
     db = _FakeDB()
-    task_repo = _FakeTaskRepoForObl(db)
-    hook = ColdPathHook(
-        llm=_FakeColdLLM(),  # type: ignore[arg-type]
-        obligation_repo=obl_repo,  # type: ignore[arg-type]
-        runtime_task_repo=task_repo,
+    task_repo = _FakeRuntimeTaskRepo(db)
+
+    # 1. AnalyzeImageTool: default after_complete='none' creates ZERO obligations
+    fake_img_repo = SimpleNamespace(
+        mark_queued=AsyncMock(),
+        create_job=AsyncMock(return_value={"job_id": "j1", "image_id": "img1"}),
+        find_latest_job=AsyncMock(return_value=None),
     )
-    ctx = TurnContext(
+    img_tool = AnalyzeImageTool(
+        image_repo=fake_img_repo,  # type: ignore[arg-type]
+        runtime_task_repo=task_repo,
+        obligation_repo=obl_repo,
+    )
+    env_none = asyncio.run(
+        img_tool.prepare_task(
+            tenant_key="00000000-0000-0000-0000-000000000001",
+            session_key="main:chat_session_1",
+            media=["https://example.com/face.jpg"],
+        )
+    )
+    assert isinstance(env_none, TaskEnvelope)
+    asyncio.run(img_tool.on_task_submitted(env_none, "outbox-none"))
+    assert len(stored_obligations) == 0
+    res_none = img_tool.durable_result(env_none, "outbox-none")
+    assert "肌肤日记" not in res_none.content
+
+    # 2. DeepResearchTool: explicit after_complete='skin_diary' creates deterministic obligation
+    dr_tool = DeepResearchTool(
+        document_repo=SimpleNamespace(get=AsyncMock(return_value="")),  # type: ignore[arg-type]
+        runtime_task_repo=task_repo,
+        obligation_repo=obl_repo,
+        dedupe_window_s=0,
+    )
+    dr_task = TaskEnvelope(
+        task_id="task-dr-obl-1",
+        task_type="deep_research",
         tenant_key="00000000-0000-0000-0000-000000000001",
         session_key="main:chat_session_1",
-        user_message="深度报告生成之后，给我生成肌肤日记吧",
-        assistant_reply="深度报告还在生成中，等它完成后我会帮你生成肌肤日记的，你可以先耐心等一下哦。",
+        payload={
+            "tenant_key": "00000000-0000-0000-0000-000000000001",
+            "session_key": "main:chat_session_1",
+            "origin_session_key": "main:chat_session_1",
+            "user_query": "深度报告生成之后，给我生成肌肤日记吧",
+            "after_complete": "skin_diary",
+        },
+        stream="deep_research",
     )
-    hook_res = asyncio.run(hook.on_turn_end(ctx))
-    assert hook_res.status == "succeeded"
+    asyncio.run(dr_tool.on_task_submitted(dr_task, "outbox-task-dr-obl-1"))
     assert len(stored_obligations) == 1
+    assert stored_obligations[0]["action_type"] == ACTION_GENERATE_SKIN_DIARY
+    assert stored_obligations[0]["dependency_type"] == DEPENDENCY_DEEP_REPORT_SUCCEEDED
     assert stored_obligations[0]["payload"]["dependency_ref_id"] == "task-dr-obl-1"
 
     submitted_tasks: list[TaskEnvelope] = []
-    dream_signals: list[dict[str, Any]] = []
 
     class _FakeRuntime:
         async def submit_task(self, task: TaskEnvelope, *, summary: str = "") -> str:
@@ -1169,17 +1177,11 @@ def test_cold_path_and_deep_report_completion_fulfills_skin_diary_obligation() -
             submitted_tasks.append(task)
             return f"q-{task.task_id}"
 
-    class _FakeDreamWakeup:
-        async def emit_business_signal(self, **kw: Any) -> str:
-            dream_signals.append(kw)
-            return "scheduled"
-
     execute = make_deep_research_executor(
         submitter=None,
         runtime_task_repo=task_repo,
         obligation_repo=obl_repo,
         runtime=_FakeRuntime(),
-        dream_wakeup=_FakeDreamWakeup(),
     )
 
     async def fake_post(_self: httpx.AsyncClient, url: str, **_kw: Any) -> httpx.Response:
@@ -1208,17 +1210,6 @@ def test_cold_path_and_deep_report_completion_fulfills_skin_diary_obligation() -
             )
         return _json_response(404, {})
 
-    dr_task = TaskEnvelope(
-        task_id="task-dr-obl-1",
-        task_type="deep_research",
-        tenant_key="00000000-0000-0000-0000-000000000001",
-        session_key="main:chat_session_1",
-        payload={
-            "tenant_key": "00000000-0000-0000-0000-000000000001",
-            "session_key": "main:chat_session_1",
-        },
-        stream="deep_research",
-    )
     with (
         patch.object(httpx.AsyncClient, "post", fake_post),
         patch.object(httpx.AsyncClient, "get", fake_get),
@@ -1233,8 +1224,6 @@ def test_cold_path_and_deep_report_completion_fulfills_skin_diary_obligation() -
         == "user_requested_after_deep_report"
     )
     assert stored_obligations[0]["status"] == "dispatched"
-    assert len(dream_signals) == 1
-    assert dream_signals[0]["signal_type"] == "deep_report_completed"
 
     # 幂等边界：同一深度报告重复完成不会二次派发肌肤日记
     with (
@@ -1243,25 +1232,6 @@ def test_cold_path_and_deep_report_completion_fulfills_skin_diary_obligation() -
     ):
         asyncio.run(execute(dr_task))
     assert len(submitted_tasks) == 1
-
-    # 无活跃深度报告负向边界：不能创建悬空的 deep_report_succeeded 待办
-    class _EmptyTaskRepo(_FakeRuntimeTaskRepo):
-        async def find_latest_active_task_for(self, **_kw: Any) -> None:
-            return None
-
-        async def find_latest_task_for(self, **_kw: Any) -> None:
-            return None
-
-    empty_obl_repo = _FakeObligationRepo()
-    empty_hook = ColdPathHook(
-        llm=_FakeColdLLM(),  # type: ignore[arg-type]
-        obligation_repo=empty_obl_repo,  # type: ignore[arg-type]
-        runtime_task_repo=_EmptyTaskRepo(db),
-    )
-    stored_before = len(stored_obligations)
-    empty_res = asyncio.run(empty_hook.on_turn_end(ctx))
-    assert empty_res.status == "noop"
-    assert len(stored_obligations) == stored_before
 
 
 def test_image_upload_turn_redis_quota_empty_query_and_dupe_loop_synthesis() -> None:

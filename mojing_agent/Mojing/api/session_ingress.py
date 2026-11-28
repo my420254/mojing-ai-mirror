@@ -21,7 +21,9 @@ from Mojing.runtime import (
 )
 
 if TYPE_CHECKING:
-    from Mojing.storage.completion_event_repo import CompletionEventRepository
+    from Mojing.storage.postgres_completion_event_repo import (
+        PostgresCompletionEventRepository as CompletionEventRepository,
+    )
     from Mojing.storage.session_store import SessionStore
 
 
@@ -91,7 +93,6 @@ class MainSessionIngressCoordinator:
         *,
         sessions: SessionStore | None = None,
         completion_event_repo: CompletionEventRepository | None = None,
-        dream_wakeup: Any | None = None,
         activation_delivery: Any | None = None,
     ) -> None:
         self._store = InMemorySessionIngressStore()
@@ -108,7 +109,6 @@ class MainSessionIngressCoordinator:
         self._run_turn = run_turn
         self._sessions = sessions
         self._completion_event_repo = completion_event_repo
-        self._dream_wakeup = dream_wakeup
         self._activation_delivery = activation_delivery
 
     @property
@@ -633,21 +633,6 @@ class MainSessionIngressCoordinator:
     async def _drain(self, ingress_id: str, session_key: str, tenant_key: str) -> None:
         try:
             await self._scheduler.drain(session_key)
-            if self._dream_wakeup is not None:
-                try:
-                    await self._dream_wakeup.try_schedule_for_session(
-                        tenant_key=tenant_key,
-                        session_key=session_key,
-                        source="main",
-                        reason="session ingress drain completed",
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "session ingress dream wakeup failed: tenant={} session={} err={}",
-                        tenant_key,
-                        session_key,
-                        exc,
-                    )
         except Exception as exc:
             logger.exception(
                 "session ingress drain failed: session={} err={}", session_key, exc

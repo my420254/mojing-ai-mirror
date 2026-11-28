@@ -294,10 +294,10 @@ class ImageAnalysisCompletionCoordinator:
                     ),
                 },
             },
-            "stream": MojingTaskStream.POSTPROCESS,
+            "stream": MojingTaskStream.SKIN_PROFILE_SYNC,
             "tenant_key": tenant_key,
             "session_key": session_key,
-            "scope_key": f"postprocess:{tenant_key}:USER.md",
+            "scope_key": f"skin_profile_sync:{tenant_key}:USER.md",
             "service_role": "mojing:skin-profile-sync:auto",
         }
         if trace_id:

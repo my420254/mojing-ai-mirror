@@ -62,9 +62,6 @@ def _get_store_and_worker(
         worker = PersonalDocIngestWorker(
             store,
             document_repo=doc_repo,
-            dream_wakeup=getattr(container, "dream_wakeup", None)
-            if container is not None
-            else None,
         )
         request.app.state.ingest_worker = worker
     return store, worker

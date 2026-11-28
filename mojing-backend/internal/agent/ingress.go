@@ -391,3 +391,61 @@ func isHex(value string) bool {
 	}
 	return value != ""
 }
+
+// UpstreamStatusError 表示上游 Agent 返回了非 2xx HTTP 状态码。
+type UpstreamStatusError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *UpstreamStatusError) Error() string {
+	return fmt.Sprintf("agent upstream status %d: %s", e.StatusCode, e.Body)
+}
+
+// FeedbackRequest 描述向 mojing_agent `/agent/feedback` 转发的消息赞/踩反馈载荷。
+type FeedbackRequest struct {
+	TenantKey string
+	SessionID string
+	MessageID string
+	TraceID   string
+	Rating    string
+	Comment   string
+}
+
+// SubmitFeedback 将用户对单条消息的赞/踩反馈同步投递到 mojing_agent `/agent/feedback`（独立 5s 超时）。
+func (c *IngressClient) SubmitFeedback(ctx context.Context, req FeedbackRequest) error {
+	if !c.Configured() || c.rest == nil {
+		return fmt.Errorf("MOJING_AGENT_BASE_URL_REQUIRED")
+	}
+	fbCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	r := c.rest.R().
+		SetContext(fbCtx).
+		SetHeader("Content-Type", "application/json")
+	if tk := strings.TrimSpace(req.TenantKey); tk != "" {
+		r.SetHeader("X-Tenant-Key", tk)
+	}
+	if tid := strings.TrimSpace(req.TraceID); tid != "" {
+		r.SetHeader("X-Trace-Id", tid)
+	}
+	payload := map[string]any{
+		"trace_id":   strings.TrimSpace(req.TraceID),
+		"session_id": strings.TrimSpace(req.SessionID),
+		"message_id": strings.TrimSpace(req.MessageID),
+		"rating":     strings.TrimSpace(req.Rating),
+		"comment":    strings.TrimSpace(req.Comment),
+		"user_id":    strings.TrimSpace(req.TenantKey),
+	}
+	resp, err := r.SetBody(payload).Post("/agent/feedback")
+	if err != nil {
+		return fmt.Errorf("submit agent feedback: %w", err)
+	}
+	if resp.IsError() {
+		return &UpstreamStatusError{
+			StatusCode: resp.StatusCode(),
+			Body:       strings.TrimSpace(resp.String()),
+		}
+	}
+	return nil
+}

@@ -246,7 +246,7 @@ export function mapProgressCardToHubFunctionCard(
     body: body || defaultBody(card.kind, cardKind),
     progress: Math.min(progress, 99),
     showProgress: cardKind === 'task',
-    primaryLabel: String(card.primaryLabel || '').trim() || (cardKind === 'info' ? '知道了' : '查看进度'),
+    primaryLabel: String(card.primaryLabel || '').trim() || (cardKind === 'info' ? '知道了' : '查看具体过程'),
     primaryAction: card.primaryAction || (cardKind === 'info' ? 'open' : 'progress'),
     secondaryLabel: String(card.secondaryLabel || '').trim() || (cardKind === 'task' && card.taskId ? '取消' : ''),
     secondaryAction: card.secondaryAction || (cardKind === 'task' && card.taskId ? 'cancel' : ''),
@@ -306,7 +306,7 @@ function mapServerAction(
   const type = textField(action, 'action_type', 'actionType')
   const label = textField(action, 'label') || fallbackLabel
   if (type === 'retry') return { action: 'retry', label }
-  if (type === 'view_progress') return { action: 'progress', label }
+  if (type === 'view_progress') return { action: 'progress', label: label === '查看进度' ? '查看具体过程' : label }
   if (type === 'view_result' || type === 'acknowledge' || type === 'select') {
     return { action: 'open', label }
   }
@@ -344,7 +344,7 @@ export function mapServerFunctionCard(raw: unknown): HubFunctionCardView | null 
     : cardKind === 'task'
       ? (failed
         ? { action: 'retry' as const, label: '重试' }
-        : { action: 'progress' as const, label: '查看进度' })
+        : { action: 'progress' as const, label: '查看具体过程' })
       : { action: 'open' as const, label: '知道了' }
   const primary = mapServerAction(card.primary_action || card.primaryAction, fallbackPrimary.action, fallbackPrimary.label)
   const secondaryRaw = card.secondary_action ?? card.secondaryAction

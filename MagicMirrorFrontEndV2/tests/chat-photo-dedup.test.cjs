@@ -142,3 +142,47 @@ test('runIncrementalRefresh replaces optimistic local preview photo instead of r
   assert.equal(userPhotos[0].remoteImageUrl, remoteUrl)
   assert.equal(userPhotos[0].mediaAssetId, assetId)
 })
+
+test('runIncrementalRefresh keeps local AI bubble AFTER replaced photo even when upload took 22s', async () => {
+  const assetId = '5fe2dcdc-5047-4ece-a498-14b484694650'
+  const remoteUrl = `http://127.0.0.1:8000/media/assets/${assetId}`
+  const tapMs = Date.parse('2026-11-26T11:58:02.560Z')
+  const serverPersistedIso = '2026-11-26T11:58:24.282Z'
+
+  const optimisticPhoto = {
+    msgKey: 'img-1795694302560',
+    role: 'user',
+    imageUrl: 'http://tmp/selfie.jpg',
+    remoteImageUrl: remoteUrl,
+    mediaAssetId: assetId,
+    sentAtMs: tapMs,
+  }
+  const localUnsavedAiBubble = {
+    msgKey: 'ai-local-1',
+    role: 'ai',
+    content: '收到照片啦，正在帮你做皮肤检测～',
+    sentAtMs: tapMs + 1,
+  }
+
+  const { controller, host } = createRefreshHarness(
+    [
+      {
+        messageId: 'chat_message_75ce7ebf34cd',
+        senderType: 'user',
+        messageType: 'image',
+        imageUrl: remoteUrl,
+        sendTime: serverPersistedIso,
+      },
+    ],
+    [optimisticPhoto, localUnsavedAiBubble],
+  )
+
+  await controller.runIncrementalRefresh(host)
+
+  const nonTimeMsgs = host.data.messages.filter((m) => m.role === 'user' || m.role === 'ai')
+  assert.equal(nonTimeMsgs.length, 2)
+  assert.equal(nonTimeMsgs[0].role, 'user', 'user photo MUST stay before AI reply bubble')
+  assert.equal(nonTimeMsgs[0].msgKey, 'chat_message_75ce7ebf34cd')
+  assert.equal(nonTimeMsgs[1].role, 'ai', 'AI reply bubble MUST stay after user photo')
+})
+

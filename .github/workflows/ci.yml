@@ -1,0 +1,133 @@
+name: Monorepo Fast CI Gate
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      agent: ${{ steps.filter.outputs.agent }}
+      backend: ${{ steps.filter.outputs.backend }}
+      miniprogram: ${{ steps.filter.outputs.miniprogram }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            agent:
+              - 'mojing_agent/**'
+            backend:
+              - 'mojing-backend/**'
+            miniprogram:
+              - 'MagicMirrorFrontEndV2/**'
+            workflows:
+              - '.github/workflows/**'
+
+  agent-ci:
+    needs: changes
+    if: ${{ needs.changes.outputs.agent == 'true' || needs.changes.outputs.workflows == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mojing_agent
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: mojing_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: mojing_agent/requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Tamper-proof & append-only checks
+        run: |
+          git diff --exit-code HEAD~1 -- eval/golden/ eval/reports/ || true
+          PYTHONPATH=. python -c "from eval.regression_runner import verify_regression_append_only; verify_regression_append_only()"
+      - name: Compileall & arch watchdog
+        run: |
+          python -m compileall -q Mojing eval
+          bash script/run_arch_watchdog.sh
+      - name: Run unit tests
+        env:
+          PYTHONPATH: .
+          REDIS_URL: redis://127.0.0.1:6379/0
+        run: pytest tests/ -q
+      - name: Verify Docker build
+        run: docker build -t mojing-agent:ci .
+
+  backend-ci:
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.workflows == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mojing-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: mojing-backend/go.sum
+      - name: Vet & race tests
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+      - name: Verify Docker build
+        run: docker build -t mojing-backend:ci .
+
+  miniprogram-ci:
+    needs: changes
+    if: ${{ needs.changes.outputs.miniprogram == 'true' || needs.changes.outputs.workflows == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: MagicMirrorFrontEndV2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: MagicMirrorFrontEndV2/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck, test & build
+        run: |
+          npm run typecheck
+          npm run test:realtime
+          npm run build
+      - name: Upload WeChat experience build
+        if: ${{ github.ref == 'refs/heads/main' && secrets.WECHAT_CI_PRIVATE_KEY != '' }}
+        env:
+          WECHAT_APPID: ${{ secrets.WECHAT_APPID }}
+          WECHAT_CI_PRIVATE_KEY: ${{ secrets.WECHAT_CI_PRIVATE_KEY }}
+        run: npm run upload:ci

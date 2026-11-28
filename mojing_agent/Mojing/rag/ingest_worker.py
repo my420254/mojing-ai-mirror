@@ -51,11 +51,9 @@ class PersonalDocIngestWorker:
         max_pages: int = MAX_PAGES,
         timeout_s: float = INGEST_TIMEOUT_S,
         document_repo: Any | None = None,
-        dream_wakeup: Any | None = None,
     ) -> None:
         self._store = store
         self._document_repo = document_repo
-        self._dream_wakeup = dream_wakeup
         self._concurrency = max(1, int(concurrency))
         self._queue: asyncio.Queue[_IngestJob] = asyncio.Queue(
             maxsize=max(1, int(queue_maxsize))
@@ -206,22 +204,6 @@ class PersonalDocIngestWorker:
                                 change_source="personal_doc_ingest",
                                 source_task_id=job.doc_id,
                                 change_summary=f"sync contraindications from {job.doc_name}",
-                            )
-                    if self._dream_wakeup is not None and hasattr(
-                        self._dream_wakeup, "emit_business_signal"
-                    ):
-                        try:
-                            await self._dream_wakeup.emit_business_signal(
-                                tenant_key=job.tenant_key,
-                                signal_type="personal_doc_ingested",
-                                source_id=job.doc_id,
-                                reason=f"personal doc ingested: {job.doc_name}",
-                            )
-                        except Exception as exc:
-                            logger.warning(
-                                "dream wakeup after personal_doc ingest failed doc_id={}: {}",
-                                job.doc_id,
-                                exc,
                             )
                     ready = IngestJobStatus(
                         doc_id=job.doc_id,

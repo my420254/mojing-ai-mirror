@@ -50,12 +50,15 @@ ADR: `/home/yang/mojing/mojing_agent/docs/adr/ADR-0010-stateless-agentops-and-ci
   - 支持 `--from-langfuse-hours <int>` 直连拉取线上 Trace 列表；
   - 新增 `promote_candidate_to_regression(...)` 及 CLI `--promote-case-id <id>`，经 `load_regression_cases` + `verify_regression_append_only` 校验通过后安全追加至回归集。
 
-### 4. 容器化与三端双层 GitHub Actions 流水线
+### 4. 容器化与 Monorepo 双层 GitHub Actions 流水线（`/home/yang/mojing/.github/workflows/`）
 - `mojing_agent/Dockerfile` & `entrypoint.sh`：移除 `simpleclaw`/`admin` 与内置 `redis-server`，使用非 root 用户与 `/healthz` 探针。
 - `mojing-backend/Dockerfile`：多阶段构建 `mojing-server` 与 `mojing-worker`，非 root 运行。
-- `mojing_agent/.github/workflows/ci.yml`（PR 快门禁）+ `eval-gate.yml`（真模型回归 + Kappa 校准 + `release_gate.py`）。
-- `mojing-backend/.github/workflows/ci.yml`（`go vet` + `go test -race` + `docker build`）。
-- `MagicMirrorFrontEndV2/scripts/upload-ci.cjs` + `.github/workflows/ci.yml`（`typecheck` + `test:realtime` + `build` + 条件触发 `miniprogram-ci` 体验版上传）。
+- `/home/yang/mojing/.github/workflows/ci.yml`（Monorepo PR 快门禁，按路径过滤触发三端 Job）：
+  - `agent-ci`（`mojing_agent/**`）：`eval/golden/` 只读校验 + `verify_regression_append_only` + `compileall` + `run_arch_watchdog.sh` + `pytest tests/ -q` + `docker build ./mojing_agent`；
+  - `backend-ci`（`mojing-backend/**`）：`go vet ./...` + `go test -race -count=1 ./...` + `docker build ./mojing-backend`；
+  - `miniprogram-ci`（`MagicMirrorFrontEndV2/**`）：`npm ci` + `typecheck` + `test:realtime` + `build` + 条件触发 `upload:ci` 体验版上传。
+- `/home/yang/mojing/.github/workflows/eval-gate.yml`（主干/发版真模型评测门禁）：运行 `regression` 回归集 + `calibrate_judge.py` + `release_gate.py`。
+- `MagicMirrorFrontEndV2/scripts/upload-ci.cjs`：基于 `miniprogram-ci` 的命令行体验版上传脚本。
 
 ---
 

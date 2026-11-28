@@ -1,14 +1,23 @@
 from __future__ import annotations
 
+import base64
 import inspect
+import io
 import os
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
 from loguru import logger
 
 from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+
+_CJK_FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/opentype/unifont/unifont_jp.otf",
+    "/usr/share/fonts/opentype/unifont/unifont.otf",
+)
 
 
 class _SkinVaultImageRecognizeError(RuntimeError):
@@ -18,12 +27,8 @@ class _SkinVaultImageRecognizeError(RuntimeError):
         self.detail = detail
 
 
-async def _recognize_skinvault_image(
-    *,
-    image_url: str,
-    user_id: str,
-) -> dict[str, Any] | None:
-    base_url = (
+def _skinvault_base_url() -> str:
+    return (
         str(
             os.getenv("SKINVAULT_SERVICE_BASE_URL")
             or os.getenv("SKINCARE_CABINET_SERVICE_BASE_URL")
@@ -33,8 +38,149 @@ async def _recognize_skinvault_image(
         .strip()
         .rstrip("/")
     )
+
+
+def _decode_data_image_url(data_url: str) -> tuple[bytes, str, str] | None:
+    if not data_url.startswith("data:image/") or ";base64," not in data_url:
+        return None
+    header, b64_body = data_url.split(";base64,", 1)
+    mime = header[5:].strip().lower() or "image/jpeg"
+    ext = {"image/png": "png", "image/webp": "webp"}.get(mime, "jpg")
+    try:
+        raw = base64.b64decode(b64_body.strip(), validate=False)
+    except Exception as exc:
+        raise _SkinVaultImageRecognizeError("image_base64_decode_failed", str(exc)) from exc
+    if not raw:
+        raise _SkinVaultImageRecognizeError("image_base64_empty", "decoded base64 image is empty")
+    return raw, mime, f"product.{ext}"
+
+
+def _render_product_query_card_jpeg(
+    brand: str,
+    product_name: str,
+    *,
+    category: str = "",
+    spec: str = "",
+) -> bytes:
+    from PIL import Image, ImageDraw, ImageFont
+
+    font_path = next((p for p in _CJK_FONT_CANDIDATES if Path(p).is_file()), "")
+    if not font_path:
+        raise RuntimeError("No CJK TrueType/OpenType font found for product card rendering")
+
+    font_lg = ImageFont.truetype(font_path, 36)
+    font_md = ImageFont.truetype(font_path, 28)
+    img = Image.new("RGB", (640, 480), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([40, 40, 600, 440], outline=(40, 40, 40), width=3)
+    draw.text((72, 130), f"品牌：{brand.strip()}", font=font_lg, fill=(0, 0, 0))
+    draw.text((72, 210), f"产品名称：{product_name.strip()}", font=font_lg, fill=(0, 0, 0))
+    cat_label = category.strip() or "护肤品"
+    draw.text((72, 290), f"品类：{cat_label}", font=font_md, fill=(60, 60, 60))
+    if spec.strip():
+        draw.text((72, 345), f"规格：{spec.strip()}", font=font_md, fill=(60, 60, 60))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
+
+
+async def _cleanup_remote_skinvault_draft(
+    client: httpx.AsyncClient,
+    *,
+    base_url: str,
+    remote_id: str,
+    user_id: str,
+) -> None:
+    if not remote_id or remote_id in {"0", "None"} or not user_id:
+        return
+    try:
+        await client.delete(
+            f"{base_url}/api/cabinet/products/{remote_id}",
+            params={"user_id": user_id},
+        )
+    except Exception as exc:
+        logger.debug("executor.skincare_cabinet remote draft cleanup skipped id={}: {}", remote_id, exc)
+
+
+async def _call_skinvault_recognize_bytes(
+    *,
+    base_url: str,
+    image_bytes: bytes,
+    filename: str,
+    mime_type: str,
+    user_id: str,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any] | None:
+    async def _post(c: httpx.AsyncClient) -> dict[str, Any] | None:
+        resp = await c.post(
+            f"{base_url}/api/v2/cabinet/recognize",
+            data={"recognitionMode": "agent", "user_id": user_id},
+            files={"image": (filename, image_bytes, mime_type)},
+        )
+        if resp.status_code >= 400:
+            logger.warning(
+                "executor.skincare_cabinet recognize upstream failed: status={} body={}",
+                resp.status_code,
+                (resp.text or "")[:200],
+            )
+            raise _SkinVaultImageRecognizeError(
+                f"skinvault_recognize_http_{resp.status_code}",
+                f"SkinVault recognize returned HTTP {resp.status_code}",
+            )
+        data = resp.json() if resp.content else {}
+        if isinstance(data, dict):
+            inner = data.get("data") or data.get("product") or data
+            if isinstance(inner, dict):
+                if str(inner.get("recognitionStatus") or "").strip().lower() == "unrecognized":
+                    return None
+                remote_id = str(inner.get("id") or "").strip()
+                if remote_id:
+                    await _cleanup_remote_skinvault_draft(
+                        c, base_url=base_url, remote_id=remote_id, user_id=user_id
+                    )
+                return inner
+        return None
+
+    if client is not None:
+        return await _post(client)
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(180.0, connect=10.0),
+        trust_env=False,
+        follow_redirects=True,
+    ) as owned_client:
+        return await _post(owned_client)
+
+
+async def _recognize_skinvault_image(
+    *,
+    image_url: str,
+    user_id: str,
+) -> dict[str, Any] | None:
+    base_url = _skinvault_base_url()
     clean_img = str(image_url or "").strip()
-    if not base_url or not clean_img.startswith(("http://", "https://")):
+    if not base_url or not clean_img:
+        return None
+
+    decoded = _decode_data_image_url(clean_img)
+    if decoded is not None:
+        raw_bytes, mime, filename = decoded
+        try:
+            return await _call_skinvault_recognize_bytes(
+                base_url=base_url,
+                image_bytes=raw_bytes,
+                filename=filename,
+                mime_type=mime,
+                user_id=user_id,
+            )
+        except _SkinVaultImageRecognizeError:
+            raise
+        except Exception as exc:
+            logger.warning("executor.skincare_cabinet base64 recognize failed: {}", exc)
+            raise _SkinVaultImageRecognizeError(
+                "skinvault_recognize_network_error", str(exc)
+            ) from exc
+
+    if not clean_img.startswith(("http://", "https://")):
         return None
 
     from Mojing.services.image_download import (
@@ -56,7 +202,7 @@ async def _recognize_skinvault_image(
 
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(60.0, connect=10.0),
+            timeout=httpx.Timeout(180.0, connect=10.0),
             trust_env=False,
             follow_redirects=True,
         ) as client:
@@ -79,26 +225,14 @@ async def _recognize_skinvault_image(
                     f"image_download_http_{img_resp.status_code}",
                     f"image download returned HTTP {img_resp.status_code}",
                 )
-            resp = await client.post(
-                f"{base_url}/api/v2/cabinet/recognize",
-                data={"recognitionMode": "agent", "user_id": user_id},
-                files={"image": ("product.jpg", img_resp.content, "image/jpeg")},
+            return await _call_skinvault_recognize_bytes(
+                base_url=base_url,
+                image_bytes=img_resp.content,
+                filename="product.jpg",
+                mime_type="image/jpeg",
+                user_id=user_id,
+                client=client,
             )
-        if resp.status_code >= 400:
-            logger.warning(
-                "executor.skincare_cabinet recognize upstream failed: status={} body={}",
-                resp.status_code,
-                (resp.text or "")[:200],
-            )
-            raise _SkinVaultImageRecognizeError(
-                f"skinvault_recognize_http_{resp.status_code}",
-                f"SkinVault recognize returned HTTP {resp.status_code}",
-            )
-        data = resp.json() if resp.content else {}
-        if isinstance(data, dict):
-            inner = data.get("data") or data.get("product") or data
-            if isinstance(inner, dict):
-                return inner
     except _SkinVaultImageRecognizeError:
         raise
     except Exception as exc:
@@ -106,7 +240,6 @@ async def _recognize_skinvault_image(
         raise _SkinVaultImageRecognizeError(
             "skinvault_recognize_network_error", str(exc)
         ) from exc
-    return None
 
 
 async def _lookup_local_skinvault_rag(
@@ -149,6 +282,8 @@ async def _lookup_skinvault_product(
     product_name: str,
     *,
     image_url: str = "",
+    category: str = "",
+    spec: str = "",
     user_id: str = "",
     db: Any = None,
 ) -> dict[str, Any] | None:
@@ -158,6 +293,28 @@ async def _lookup_skinvault_product(
         )
         if recognized is not None:
             return recognized
+    base_url = _skinvault_base_url()
+    if base_url and brand.strip() and product_name.strip():
+        try:
+            card_bytes = _render_product_query_card_jpeg(
+                brand=brand,
+                product_name=product_name,
+                category=category,
+                spec=spec,
+            )
+            recognized = await _call_skinvault_recognize_bytes(
+                base_url=base_url,
+                image_bytes=card_bytes,
+                filename="product_card.jpg",
+                mime_type="image/jpeg",
+                user_id=user_id,
+            )
+            if recognized is not None:
+                return recognized
+        except _SkinVaultImageRecognizeError:
+            raise
+        except Exception as exc:
+            logger.warning("executor.skincare_cabinet text card recognize failed: {}", exc)
     return await _lookup_local_skinvault_rag(
         db, brand=brand, product_name=product_name
     )
@@ -168,6 +325,7 @@ def make_cabinet_product_research_executor(
     mq_submitter: object | None = None,
     skincare_cabinet_service: Any | None = None,
     runtime_task_repo: Any | None = None,
+    completion_coordinator: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
@@ -223,6 +381,10 @@ def make_cabinet_product_research_executor(
         ]
         core_efficacy = payload.get("core_efficacy") or []
         category = str(payload.get("category") or "")
+        specifications = str(payload.get("specifications") or payload.get("spec") or "")
+        commercial_image = str(
+            payload.get("commercial_image") or payload.get("commercialImg") or ""
+        )
         risk_ingredients = payload.get("risk_ingredients") or []
         image_url = str(
             payload.get("image_url") or payload.get("imageUrl") or ""
@@ -234,6 +396,8 @@ def make_cabinet_product_research_executor(
                     brand,
                     product_name,
                     image_url=image_url,
+                    category=category,
+                    spec=specifications,
                     user_id=tenant_key,
                     db=getattr(skincare_cabinet_service, "_db", None),
                 )
@@ -263,6 +427,16 @@ def make_cabinet_product_research_executor(
                     )
                 if not category:
                     category = str(looked_up.get("category") or "")
+                if not specifications:
+                    specifications = str(
+                        looked_up.get("specifications") or looked_up.get("spec") or ""
+                    )
+                if not commercial_image:
+                    commercial_image = str(
+                        looked_up.get("commercial_image")
+                        or looked_up.get("commercialImg")
+                        or ""
+                    )
                 if not risk_ingredients:
                     risk_ingredients = (
                         looked_up.get("risk_ingredients")
@@ -294,6 +468,8 @@ def make_cabinet_product_research_executor(
                 core_efficacy=core_efficacy,
                 core_ingredients=core_ingredients,
                 risk_ingredients=risk_ingredients,
+                commercial_image=commercial_image,
+                specifications=specifications,
                 image_url=image_url,
             )
         except Exception as exc:
@@ -322,6 +498,33 @@ def make_cabinet_product_research_executor(
                 },
             }
         }
+
+        if completion_coordinator is not None:
+            try:
+                await completion_coordinator.handle_completed(
+                    envelope={
+                        "task_id": task.task_id,
+                        "user_id": tenant_key,
+                        "session_id": task.session_key,
+                    },
+                    payload={
+                        "task_id": task.task_id,
+                        "user_id": tenant_key,
+                        "session_id": task.session_key,
+                        "brand": brand,
+                        "product_name": product_name,
+                        "business_ref_type": "skincare_cabinet_product",
+                        "business_ref_id": saved_id,
+                        "result_summary": summary,
+                    },
+                    output_patch=output_patch,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "executor.skincare_cabinet completion_coordinator failed task_id={}: {}",
+                    task.task_id,
+                    exc,
+                )
 
         return TaskExecutionResult.succeeded(
             summary=summary,

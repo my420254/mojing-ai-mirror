@@ -1,6 +1,6 @@
 # ADR-0007: 后台预编译的「个人安全本体 + 个人皮肤百科 + 原件知识库」三层记忆架构
 
-- **Status**: Accepted
+- **Status**: Superseded by [ADR-0008](./ADR-0008-three-tier-memory-and-single-agent-convergence.md)（废除 `SKIN_NOTES.md` 双常驻前缀与 `DreamSubagent` 多轮后台抽税，收口为标准三层记忆与单步 `memory_extract`）
 - **Date**: 2026-11-24
 
 个人长期档案若全量塞入对话上下文会撑爆窗口与延迟，若仅存向量知识库（`agent.personal_rag_chunks`）则日常对话不检索就会漏看过敏原红线、每轮都检索又拖慢首字延迟（TTFT）。因此采用**100% 后台事件预编译、前台对话零构建直读**的三层分离架构：

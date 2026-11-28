@@ -1640,8 +1640,26 @@ def _current_git_sha() -> str:
         return f"unknown ({exc})"
 
 
-async def run_evaluation(*, mode: str, concurrency: int = 8) -> dict[str, Any]:
+async def run_evaluation(
+    *, mode: str, concurrency: int = 8, module: str = "all"
+) -> dict[str, Any]:
     _init_eval_environment(load_env_file=True)
+    t_start = time.perf_counter()
+
+    if module == "router":
+        print(f"[1/1] 正在评测意图路由器 (mode={mode})...")
+        router_stats = eval_module_router(mode=mode)
+        return {
+            "meta": {
+                "mode": mode,
+                "module": module,
+                "generated_at": datetime.now(UTC).astimezone().isoformat(),
+                "git_commit": _current_git_sha(),
+                "elapsed_seconds": round(time.perf_counter() - t_start, 2),
+            },
+            "modules": {"router": router_stats},
+        }
+
     from dataclasses import replace
 
     from Mojing.api.composition.agents import build_agents
@@ -1649,7 +1667,6 @@ async def run_evaluation(*, mode: str, concurrency: int = 8) -> dict[str, Any]:
     from Mojing.config import make_lite_llm_config, make_llm_config
     from Mojing.llm.volcengine_chat_model import VolcengineChatModel
 
-    t_start = time.perf_counter()
     semaphore = asyncio.Semaphore(max(1, concurrency))
     infra = await build_infrastructure()
     try:
@@ -1671,50 +1688,74 @@ async def run_evaluation(*, mode: str, concurrency: int = 8) -> dict[str, Any]:
         lite_llm = infra.lite_llm
         mini_llm = infra.mini_llm
 
-        print(f"[1/6] 正在评测意图路由器 (mode={mode})...")
-        router_stats = eval_module_router(mode=mode)
+        modules_out: dict[str, Any] = {}
+        tool_usages: list[Any] = []
+        mem_usages: list[Any] = []
+        fs_usages: list[Any] = []
 
-        print(f"[2/6] 正在评测工具调度器与常驻 Schema Token 预算 (mode={mode})...")
-        tool_stats, tool_usages = await eval_module_tool_scheduler(
-            main_agent=main_agent,
-            llm=eval_pro_llm,
-            mode=mode,
-            semaphore=semaphore,
-        )
+        if module == "regression":
+            from eval.regression_runner import eval_module_regression
 
-        print(f"[3/6] 正在评测 PostgreSQL 个人与药理检索器 RAG (mode={mode})...")
-        rag_stats = await eval_module_rag(db=infra.db, mode=mode)
+            print(f"[1/1] 正在评测线上 Bad Case 增量回归集 (mode={mode})...")
+            modules_out["regression"] = await eval_module_regression(
+                main_agent=main_agent,
+                llm=eval_pro_llm,
+                mode=mode,
+                semaphore=semaphore,
+            )
 
-        print(f"[4/6] 正在评测记忆与红线召回及 USER.md 基线 (mode={mode})...")
-        mem_stats, mem_usages = await eval_module_memory(
-            db=infra.db,
-            llm=eval_pro_llm,
-            judge_llm=judge_llm,
-            mode=mode,
-            semaphore=semaphore,
-        )
+        if module in ("all", "router"):
+            print(f"[1/6] 正在评测意图路由器 (mode={mode})...")
+            modules_out["router"] = eval_module_router(mode=mode)
 
-        print(f"[5/6] 正在评测生成忠实度、安全红线与间接注入防御 (mode={mode})...")
-        fs_stats, fs_usages = await eval_module_faithfulness_and_safety(
-            llm=eval_pro_llm,
-            judge_llm=judge_llm,
-            mode=mode,
-            semaphore=semaphore,
-        )
+        if module in ("all", "tool_scheduler", "perf_and_cost"):
+            if module in ("all", "tool_scheduler"):
+                print(f"[2/6] 正在评测工具调度器与常驻 Schema Token 预算 (mode={mode})...")
+                modules_out["tool_scheduler"], tool_usages = await eval_module_tool_scheduler(
+                    main_agent=main_agent,
+                    llm=eval_pro_llm,
+                    mode=mode,
+                    semaphore=semaphore,
+                )
 
-        print(f"[6/6] 正在实测首字延迟 TTFT、火山前缀缓存命中率与单轮 Token (mode={mode})...")
-        perf_stats = await eval_module_perf_and_cost(
-            main_agent=main_agent,
-            mini_llm=mini_llm,
-            standard_llm=lite_llm,
-            prior_turn_usages=[*tool_usages, *mem_usages, *fs_usages],
-            mode=mode,
-        )
+        if module in ("all", "rag"):
+            print(f"[3/6] 正在评测 PostgreSQL 个人与药理检索器 RAG (mode={mode})...")
+            modules_out["rag"] = await eval_module_rag(db=infra.db, mode=mode)
+
+        if module in ("all", "memory"):
+            print(f"[4/6] 正在评测记忆与红线召回及 USER.md 基线 (mode={mode})...")
+            modules_out["memory"], mem_usages = await eval_module_memory(
+                db=infra.db,
+                llm=eval_pro_llm,
+                judge_llm=judge_llm,
+                mode=mode,
+                semaphore=semaphore,
+            )
+
+        if module in ("all", "faithfulness_and_safety"):
+            print(f"[5/6] 正在评测生成忠实度、安全红线与间接注入防御 (mode={mode})...")
+            modules_out["faithfulness_and_safety"], fs_usages = await eval_module_faithfulness_and_safety(
+                llm=eval_pro_llm,
+                judge_llm=judge_llm,
+                mode=mode,
+                semaphore=semaphore,
+            )
+
+        if module in ("all", "perf_and_cost"):
+            print(f"[6/6] 正在实测首字延迟 TTFT、火山前缀缓存命中率与单轮 Token (mode={mode})...")
+            modules_out["perf_and_cost"] = await eval_module_perf_and_cost(
+                main_agent=main_agent,
+                mini_llm=mini_llm,
+                standard_llm=lite_llm,
+                prior_turn_usages=[*tool_usages, *mem_usages, *fs_usages],
+                mode=mode,
+            )
 
         elapsed_s = round(time.perf_counter() - t_start, 2)
         report = {
             "meta": {
                 "mode": mode,
+                "module": module,
                 "generated_at": datetime.now(UTC).astimezone().isoformat(),
                 "git_commit": _current_git_sha(),
                 "pro_model": eval_pro_llm.config.model,
@@ -1722,16 +1763,10 @@ async def run_evaluation(*, mode: str, concurrency: int = 8) -> dict[str, Any]:
                 "mini_model": mini_llm.config.model,
                 "elapsed_seconds": elapsed_s,
             },
-            "modules": {
-                "router": router_stats,
-                "tool_scheduler": tool_stats,
-                "rag": rag_stats,
-                "memory": mem_stats,
-                "faithfulness_and_safety": fs_stats,
-                "perf_and_cost": perf_stats,
-            },
+            "modules": modules_out,
         }
-        validate_report_structure(report)
+        if module == "all":
+            validate_report_structure(report)
         return report
     finally:
         await infra.db.close()
@@ -1748,6 +1783,21 @@ def main(argv: list[str] | None = None) -> int:
         choices=("smoke", "full"),
         default="smoke",
         help="评测档位：smoke 日常快速冒烟；full 全量六大模块基线",
+    )
+    parser.add_argument(
+        "--module",
+        choices=(
+            "all",
+            "router",
+            "tool_scheduler",
+            "rag",
+            "memory",
+            "faithfulness_and_safety",
+            "perf_and_cost",
+            "regression",
+        ),
+        default="all",
+        help="定向单跑模块（默认 all）",
     )
     parser.add_argument(
         "--out-prefix",
@@ -1800,9 +1850,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     report = asyncio.run(
-        run_evaluation(mode=args.mode, concurrency=args.concurrency)
+        run_evaluation(
+            mode=args.mode, concurrency=args.concurrency, module=args.module
+        )
     )
-    md_content = render_markdown_report(report)
+    md_content = (
+        render_markdown_report(report)
+        if args.module == "all"
+        else f"# Convergence Eval ({args.module}, mode={args.mode})\n\n```json\n{json.dumps(report, ensure_ascii=False, indent=2)}\n```\n"
+    )
 
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_md.parent.mkdir(parents=True, exist_ok=True)

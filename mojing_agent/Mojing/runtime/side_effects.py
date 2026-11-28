@@ -3,30 +3,9 @@ from __future__ import annotations
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from loguru import logger
-
-if TYPE_CHECKING:
-    from Mojing.harness.hooks import TurnContext
-
-
-@dataclass
-class SubmittedTask:
-
-    ok: bool
-    task_type: str
-    stream: str
-    queue_id: str | None = None
-    error: str | None = None
-
-
-class PostTurnEffects:
-
-    async def dispatch(self, ctx: TurnContext) -> list[SubmittedTask]:
-        return []
-
-
 
 
 @dataclass(slots=True)

@@ -393,45 +393,6 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.reason, "ready")
 
-    async def test_gate_dedupes_when_deep_report_dispatch_is_running(self) -> None:
-        now = _today_utc_naive()
-        service = DeepReportReadiness(
-            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
-            image_repo=_ImageRepo(
-                now,
-                latest_record={
-                    "job_id": "image-job-1",
-                    "status": "succeeded",
-                    "created_at": now,
-                    "updated_at": now,
-                },
-            ),
-            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
-            runtime_task_repo=_TaskRepo({
-                "subagent_dispatch:subagent_dispatch:deep_report:tenant-1": {
-                    "status": "queued",
-                    "task_id": "dispatch-1",
-                }
-            }),
-        )
-        gate = DeepReportGate(service)
-        ctx = ToolInvocationContext(
-            call=ToolCall(id="1", name="deep_report_chat", arguments={}),
-            tool=None,
-            tool_name="deep_report_chat",
-            params={},
-            tenant_key="tenant-1",
-        )
-
-        decision = await gate.before_tool(ctx)
-
-        self.assertIsNotNone(decision)
-        assert decision is not None
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.action, "deduped")
-        self.assertEqual(decision.reason, "deep_report_running")
-        self.assertEqual(decision.phase, "queued")
-
     async def test_gate_allows_deep_research_when_only_handoff_dispatch_is_running(self) -> None:
         now = _today_utc_naive()
         service = DeepReportReadiness(

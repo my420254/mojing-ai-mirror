@@ -29,7 +29,6 @@ class DeepResearchCompletionCoordinator:
         runtime: Any | None = None,
         document_repo: Any | None = None,
         skin_profile_repo: Any | None = None,
-        dream_wakeup: Any | None = None,
     ) -> None:
         self.runtime_task_repo = runtime_task_repo
         self.activation_service = activation_service
@@ -38,7 +37,6 @@ class DeepResearchCompletionCoordinator:
         self.runtime = runtime
         self.document_repo = document_repo
         self.skin_profile_repo = skin_profile_repo
-        self.dream_wakeup = dream_wakeup
 
     async def handle_completed(
         self,
@@ -137,11 +135,31 @@ class DeepResearchCompletionCoordinator:
             envelope=envelope, payload=payload, task=updated
         )
         rep_id_resolved = result_id or task_id
-        if (
-            self.obligation_repo is not None
-            and self.runtime is not None
-            and tenant_key_resolved
-        ):
+        await self.notify_completion(
+            tenant_key=tenant_key_resolved,
+            source_session_key=_source_session_key(
+                envelope=envelope,
+                payload=payload,
+                task=updated,
+                tenant_key=tenant_key_resolved,
+            ),
+            report_id=rep_id_resolved or result_id,
+            task_id=task_id,
+            result_ref_type=result_ref_type,
+        )
+        return updated
+
+    async def notify_completion(
+        self,
+        *,
+        tenant_key: str,
+        source_session_key: str,
+        report_id: str,
+        task_id: str,
+        result_ref_type: str = "deep_report_result",
+        source_task_id: str = "",
+    ) -> None:
+        if self.obligation_repo is not None and self.runtime is not None and tenant_key:
             try:
                 from Mojing.runtime.obligations import (
                     DEPENDENCY_DEEP_REPORT_SUCCEEDED,
@@ -152,26 +170,21 @@ class DeepResearchCompletionCoordinator:
                 )
 
                 skin_ctx = await resolve_latest_skin_profile_context(
-                    tenant_key=tenant_key_resolved,
+                    tenant_key=tenant_key,
                     runtime_task_repo=self.runtime_task_repo,
                     skin_profile_repo=self.skin_profile_repo,
-                    source_task_id="",
+                    source_task_id=source_task_id,
                 )
                 await dispatch_obligations_for_dependency(
                     obligation_repo=self.obligation_repo,
                     runtime=self.runtime,
-                    tenant_key=tenant_key_resolved,
+                    tenant_key=tenant_key,
                     dependency_type=DEPENDENCY_DEEP_REPORT_SUCCEEDED,
-                    source_session_key=_source_session_key(
-                        envelope=envelope,
-                        payload=payload,
-                        task=updated,
-                        tenant_key=tenant_key_resolved,
-                    ),
+                    source_session_key=source_session_key,
                     profile_id=skin_ctx.get("profile_id"),
                     source_task_id=task_id,
                     dependency_business_ref_type=result_ref_type,
-                    dependency_business_ref_id=rep_id_resolved,
+                    dependency_business_ref_id=report_id,
                     document_repo=self.document_repo,
                     skin_profile_context=skin_ctx,
                 )
@@ -179,26 +192,22 @@ class DeepResearchCompletionCoordinator:
                 logger.warning(
                     "deep_research completion obligation dispatch failed: {}", exc
                 )
-        emit_signal = getattr(self.dream_wakeup, "emit_business_signal", None)
-        if callable(emit_signal) and tenant_key_resolved:
-            try:
-                await emit_signal(
-                    tenant_key=tenant_key_resolved,
-                    signal_type="deep_report_completed",
-                    source_id=rep_id_resolved,
-                    reason="deep report completed",
-                )
-            except Exception as exc:
-                logger.warning(
-                    "deep_research completion dream wakeup signal failed: {}", exc
-                )
-        await self._enqueue_completion_activation(
-            envelope=envelope,
-            payload=payload,
-            task=updated,
-            report_id=result_id,
-        )
-        return updated
+        if self.activation_service is not None and tenant_key and task_id and source_session_key:
+            request = build_deep_report_completion_activation(
+                tenant_key=tenant_key,
+                source_session_key=source_session_key,
+                report_id=report_id,
+                task_id=task_id,
+            )
+            if request is not None:
+                try:
+                    await self.activation_service.enqueue(request)
+                except Exception as exc:
+                    logger.warning(
+                        "deep_research completion activation enqueue failed: task_id={} err={}",
+                        task_id,
+                        exc,
+                    )
 
     async def handle_failed(
         self,

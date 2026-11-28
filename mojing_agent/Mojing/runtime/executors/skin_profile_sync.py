@@ -37,7 +37,6 @@ def make_skin_profile_sync_executor(
     runtime: RuntimeServices | None = None,
     activation_service: RuntimeActivationService | None = None,
     obligation_repo: Any | None = None,
-    dream_wakeup: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     from Mojing.agent.skin.skin_profile_sync import SkinProfileSyncer, SyncOutcome
 
@@ -127,7 +126,6 @@ def make_skin_profile_sync_executor(
             runtime=runtime,
             document_repo=document_repo,
             skin_profile=result.profile,
-            dream_wakeup=dream_wakeup,
         )
         return TaskExecutionResult.succeeded(
             summary=f"skin_profile_sync outcome={result.outcome.value}",
@@ -151,7 +149,6 @@ async def _finalize_source_image_analysis(
     runtime: RuntimeServices | None = None,
     document_repo: DocumentRepository | None = None,
     skin_profile: dict[str, Any] | None = None,
-    dream_wakeup: Any | None = None,
 ) -> None:
     if runtime_task_repo is None:
         return
@@ -178,7 +175,6 @@ async def _finalize_source_image_analysis(
             runtime=runtime,
             document_repo=document_repo,
             skin_profile=skin_profile,
-            dream_wakeup=dream_wakeup,
         )
         return
     await runtime_task_repo.mark_task_failed(
@@ -197,7 +193,6 @@ async def _notify_image_analysis_succeeded(
     runtime: RuntimeServices | None = None,
     document_repo: DocumentRepository | None = None,
     skin_profile: dict[str, Any] | None = None,
-    dream_wakeup: Any | None = None,
 ) -> None:
     tenant_key = str(task.payload.get("tenant_key") or task.tenant_key or "").strip()
     if tenant_key:
@@ -227,21 +222,6 @@ async def _notify_image_analysis_succeeded(
                 source_task_id,
                 exc,
             )
-        emit_signal = getattr(dream_wakeup, "emit_business_signal", None)
-        if callable(emit_signal):
-            try:
-                await emit_signal(
-                    tenant_key=tenant_key,
-                    signal_type="skin_analysis_completed",
-                    source_id=str(profile_id or source_task_id),
-                    reason="skin analysis synced",
-                )
-            except Exception as exc:
-                logger.warning(
-                    "skin_profile_sync dream wakeup signal failed: source_task_id={} err={}",
-                    source_task_id,
-                    exc,
-                )
     if activation_service is None:
         return
     if not tenant_key:

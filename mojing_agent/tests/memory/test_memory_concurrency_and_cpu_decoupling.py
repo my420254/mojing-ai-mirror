@@ -15,7 +15,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from Mojing.agent import semantic_router  # noqa: E402
-from Mojing.runtime.memory_coalescer import TenantTaskCoalescer  # noqa: E402
 
 
 class TestMemoryConcurrencyAndCPUDecoupling(unittest.IsolatedAsyncioTestCase):
@@ -108,50 +107,18 @@ class TestMemoryConcurrencyAndCPUDecoupling(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(first)
         self.assertIsNone(second)
 
-    async def test_tenant_task_coalescer_folds_bursts_and_isolates_tenants_and_errors(self) -> None:
-        in_flight = 0
-        peak_concurrency = 0
-        processed_by_tenant: dict[str, list[dict]] = {}
+    async def test_memory_snapshot_accepts_source_without_metadata_error(self) -> None:
+        from types import SimpleNamespace
+        from Mojing.memory.memory_extract import _memory_snapshot
 
-        async def runner(tenant_key: str, payload: dict) -> None:
-            nonlocal in_flight, peak_concurrency
-            in_flight += 1
-            if in_flight > peak_concurrency:
-                peak_concurrency = in_flight
-            try:
-                await asyncio.sleep(0.01)
-                if tenant_key == "tenant-fail":
-                    raise RuntimeError("injected tenant failure")
-                processed_by_tenant.setdefault(tenant_key, []).append(payload)
-            finally:
-                in_flight -= 1
-
-        recorded_errors: list[tuple[str, Exception]] = []
-        coalescer: TenantTaskCoalescer[dict] = TenantTaskCoalescer(
-            runner,
-            max_concurrency=4,
-            debounce_s=0.015,
-            on_error=lambda t, exc: recorded_errors.append((t, exc)),
+        snap = _memory_snapshot(
+            [SimpleNamespace(key="k1", description="d1", content="c1")],
+            source="main",
         )
+        self.assertEqual(snap.source, "main")
+        self.assertEqual(len(snap.items), 1)
+        self.assertEqual(snap.items[0]["key"], "k1")
 
-        # 50 tenants x 20 burst signals = 1,000 submissions
-        for seq in range(20):
-            for idx in range(50):
-                tkey = "tenant-fail" if idx == 0 else f"tenant-{idx}"
-                coalescer.submit(tkey, {"seq": seq, "tenant": tkey})
 
-        await coalescer.drain()
-        await coalescer.close()
-
-        self.assertLessEqual(peak_concurrency, 4)
-        total_runs = sum(len(v) for v in processed_by_tenant.values())
-        self.assertGreaterEqual(total_runs, 49)
-        self.assertLess(total_runs, 200)  # massively coalesced from 1,000 bursts
-        for idx in range(1, 50):
-            tkey = f"tenant-{idx}"
-            runs = processed_by_tenant.get(tkey, [])
-            self.assertGreaterEqual(len(runs), 1)
-            self.assertEqual(runs[-1]["tenant"], tkey)
-            self.assertEqual(runs[-1]["seq"], 19)  # latest payload never dropped
-        self.assertGreaterEqual(len(recorded_errors), 1)
-        self.assertEqual(coalescer.pending_count, 0)
+if __name__ == "__main__":
+    unittest.main()

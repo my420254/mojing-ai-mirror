@@ -42,7 +42,9 @@ if TYPE_CHECKING:
     from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
     from Mojing.storage.action_usage_repo import ActionUsageRepository
-    from Mojing.storage.completion_event_repo import CompletionEventRepository
+    from Mojing.storage.postgres_completion_event_repo import (
+        PostgresCompletionEventRepository as CompletionEventRepository,
+    )
     from Mojing.storage.database import Database
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository

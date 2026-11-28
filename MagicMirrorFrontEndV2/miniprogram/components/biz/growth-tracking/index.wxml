@@ -50,7 +50,7 @@
             mode="aspectFit"
           />
           <view class="gt-chart-tip" wx:if="{{tipVisible}}" style="left: {{tipX}}px; top: {{tipY}}px;">
-            <text class="gt-chart-tip-text">{{tipDate}} · {{tipDim}} · {{tipScore}}分</text>
+            <text class="gt-chart-tip-text">{{tipDetailText}}</text>
           </view>
         </view>
       </view>

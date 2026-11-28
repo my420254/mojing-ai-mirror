@@ -1,6 +1,6 @@
 # ADR-0006: 无状态工具注入、Redis Fail-Closed 幂等、Single-Writer Outbox 与记忆 TTL
 
-- **Status**: Accepted
+- **Status**: Partially Superseded by [ADR-0008](./ADR-0008-three-tier-memory-and-single-agent-convergence.md)（Decision 1~5 保持有效；Decision 6 未启用的 FastMCP 扩展已下线）
 - **Date**: 2026-11-19
 
 ## Context

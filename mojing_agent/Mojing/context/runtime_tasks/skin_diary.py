@@ -139,14 +139,8 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
     async def _latest_skin_diary_dispatch_task(
         self, tenant_key: str
     ) -> dict[str, Any] | None:
-        try:
-            return await self.runtime_task_repo.find_latest_task_for(
-                tenant_key=tenant_key,
-                task_type=MojingTaskType.SUBAGENT_DISPATCH,
-            )
-        except Exception as exc:
-            logger.warning("skin_diary latest dispatch task lookup failed tenant={}: {}", tenant_key, exc)
-            return None
+        del tenant_key
+        return None
 
     async def _handoff_counts(self, tenant_key: str) -> dict[str, int]:
         try:

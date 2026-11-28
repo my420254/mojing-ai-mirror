@@ -20,17 +20,15 @@ from Mojing.context import (  # noqa: E402
 from Mojing.context.assembler import estimate_message_tokens  # noqa: E402
 from Mojing.context.types import ContextBuildContext  # noqa: E402
 from Mojing.llm.messages import UserMessage  # noqa: E402
-from Mojing.product_resolver.bm25 import BM25  # noqa: E402
+from Mojing.rag.zh_tokenizer import BM25  # noqa: E402
 from Mojing.rag.zh_tokenizer import SegmentedBM25  # noqa: E402
 
 
 class TestStandardRankBm25AndLongTextHint(unittest.IsolatedAsyncioTestCase):
-    def test_bm25_and_segmented_bm25_delegate_to_rank_bm25_plus(self) -> None:
+    def test_bm25_and_segmented_bm25_score_matching_docs_higher(self) -> None:
         docs = ["对酒精和香精轻微敏感", "油痘肌夏季适用控油水杨酸", "敏感肌屏障修护霜"]
         bm = BM25(docs)
         sbm = SegmentedBM25(docs)
-        self.assertIsInstance(bm._engine, BM25Plus)
-        self.assertIsInstance(sbm._engine, BM25Plus)
 
         bm_scores = bm.scores("酒精过敏不能用")
         sbm_scores = sbm.scores("酒精敏感")

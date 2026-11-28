@@ -85,6 +85,23 @@
   <view wx:elif="{{fromHub && type === 'genie' && hubBootstrapFailed}}" class="hub-preamble-retry" bindtap="onHubBootstrapRetry">
     <text class="hub-preamble-retry__text">进入信息加载失败，点击重试</text>
   </view>
+  <view wx:if="{{fromHub && preparation}}" class="preparation">
+    <view class="preparation__heading" bindtap="togglePreparation">
+      <text>{{preparation.count === 2 ? '基础准备完成' : preparation.count === 1 ? '继续完成准备' : '开始认识你'}}</text>
+      <text class="preparation__count">{{preparation.count}} / 2 · {{preparation.expanded ? '收起' : '展开'}}</text>
+    </view>
+    <block wx:if="{{preparation.expanded}}">
+      <view wx:if="{{preparation.count === 0}}" class="preparation__intro">
+        <text class="preparation__title">我会一直是同一个我</text>
+        <text>手机和魔镜里的我，共用同一份了解。每次检测、护理和反馈，都会让我更懂你的肌肤。</text>
+      </view>
+      <text class="preparation__copy">{{preparation.count === 2 ? '两项准备已完成，可以开始日常对话了。' : '先完成两项基础准备。不需要一次做完，也可以随时在下方聊天。'}}</text>
+      <view class="preparation__track"><view style="width: {{preparation.count * 50}}%;"></view></view>
+      <view class="preparation__task" bindtap="onPreparationSkin"><text>完成一次肌肤检测</text><text>{{preparation.skin ? '已完成' : '去拍照 ›'}}</text></view>
+      <view class="preparation__task" bindtap="onPreparationProduct"><text>录入一件护肤品</text><text>{{preparation.product ? '已完成' : '去录入 ›'}}</text></view>
+      <button class="preparation__button" bindtap="onPreparationPrimary">{{preparation.count === 2 ? '开始使用魔镜' : !preparation.skin ? '开始肌肤拍照' : '录入一件护肤品'}}</button>
+    </block>
+  </view>
 
   <!-- 设备管理：仅设备控制，无对话 -->
   <scroll-view
@@ -185,23 +202,6 @@
     class="msg-list"
     style="height: {{msgListHeightPx}}px;"
   >
-    <view wx:if="{{fromHub && preparation}}" class="preparation">
-      <view class="preparation__heading" bindtap="togglePreparation">
-        <text>{{preparation.count === 2 ? '基础准备完成' : preparation.count === 1 ? '继续完成准备' : '开始认识你'}}</text>
-        <text class="preparation__count">{{preparation.count}} / 2 · {{preparation.expanded ? '收起' : '展开'}}</text>
-      </view>
-      <block wx:if="{{preparation.expanded}}">
-        <view wx:if="{{preparation.count === 0}}" class="preparation__intro">
-          <text class="preparation__title">我会一直是同一个我</text>
-          <text>手机和魔镜里的我，共用同一份了解。每次检测、护理和反馈，都会让我更懂你的肌肤。</text>
-        </view>
-        <text class="preparation__copy">{{preparation.count === 2 ? '两项准备已完成，可以开始日常对话了。' : '先完成两项基础准备。不需要一次做完，也可以随时在下方聊天。'}}</text>
-        <view class="preparation__track"><view style="width: {{preparation.count * 50}}%;"></view></view>
-        <view class="preparation__task" bindtap="onPreparationSkin"><text>完成一次肌肤检测</text><text>{{preparation.skin ? '已完成' : '去拍照 ›'}}</text></view>
-        <view class="preparation__task" bindtap="onPreparationProduct"><text>录入一件护肤品</text><text>{{preparation.product ? '已完成' : '去录入 ›'}}</text></view>
-        <button class="preparation__button" bindtap="onPreparationPrimary">{{preparation.count === 2 ? '开始使用魔镜' : !preparation.skin ? '开始肌肤拍照' : '录入一件护肤品'}}</button>
-      </block>
-    </view>
     <view
       wx:if="{{fromHub && type === 'genie' && hasMoreHistory && !loadingMoreHistory}}"
       class="history-loading-more"
@@ -651,6 +651,19 @@
         </view>
       </view>
     </scroll-view>
+    <view
+      wx:if="{{type === 'genie' && !genieChatNeedLogin && pendingDecisionBanner}}"
+      class="pending-decision-pill"
+    >
+      <view class="pending-decision-pill__main" bindtap="onPendingDecisionLocateTap">
+        <view class="pending-decision-pill__dot"></view>
+        <text class="pending-decision-pill__text">{{pendingDecisionBanner.count > 1 ? '你有 ' + pendingDecisionBanner.count + ' 项待确认 · ' : '待确认 · '}}{{pendingDecisionBanner.title}}</text>
+      </view>
+      <view class="pending-decision-pill__actions">
+        <text class="pending-decision-pill__btn pending-decision-pill__btn--primary" catchtap="onPendingDecisionLocateTap">去处理</text>
+        <text class="pending-decision-pill__btn pending-decision-pill__btn--ghost" catchtap="onPendingDecisionDismissTap">先收起</text>
+      </view>
+    </view>
     <view class="input-card {{type === 'genie' ? 'input-card--genie' : ''}}">
       <view wx:if="{{pendingImages.length > 0}}" class="pending-images">
         <scroll-view class="pending-images__scroll" scroll-x enhanced show-scrollbar="{{false}}">

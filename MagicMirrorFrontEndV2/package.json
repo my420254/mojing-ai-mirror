@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test:realtime": "node --test tests/*.test.cjs",
     "test:task-realtime": "node --test tests/task-realtime-manager.test.cjs",
+    "upload:ci": "node scripts/upload-ci.cjs",
     "postinstall": "weapp-tw patch"
   },
   "keywords": [],

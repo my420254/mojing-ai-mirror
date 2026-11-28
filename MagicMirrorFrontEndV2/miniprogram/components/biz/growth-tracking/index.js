@@ -1,3 +1,11 @@
+const {
+  selectVisibleDateLabelIndices,
+  formatShortAxisDate,
+  estimateDateLabelWidthPx,
+  buildChartPointTooltip,
+  scoreToGrowthStatus,
+} = require('../../../utils/growth-tracking-axis')
+
 // 状态 → 颜色映射（前端静态）
 const STATUS_COLOR_MAP = {
   '超棒':  { color: '#7faf96', statusColor: '#7faf96' },
@@ -22,17 +30,14 @@ const DIM_TABS = ['综合', '匀净度', '水油平衡', '纹理细腻度', '紧
 
 // 命中检测半径（CSS 像素）
 const HIT_RADIUS = 24
-const CHART_TIP_HALF_WIDTH = 96
+const CHART_TIP_HALF_WIDTH = 118
 const CHART_TIP_HEIGHT = 36
 const CHART_TIP_GAP = 12
 const CHART_TIP_TOP_SAFE = 8
 const CHART_TIP_BOTTOM_SAFE = 8
 
 function scoreToStatus(score) {
-  if (score >= 75) return '超棒'
-  if (score >= 50) return '稳定'
-  if (score >= 25) return '需留意'
-  return '待提升'
+  return scoreToGrowthStatus(score)
 }
 
 Component({
@@ -159,7 +164,9 @@ Component({
     tipY: 0,
     tipDate: '',
     tipDim: '',
+    tipStatus: '',
     tipScore: '',
+    tipDetailText: '',
 
     circleIconUrl: '/assets/images/growth-tracking/day-marker.svg',
     fiveDimIconUrl: '/assets/images/growth-tracking/five-dimension.svg',
@@ -266,19 +273,8 @@ Component({
       }
 
       const pt = points[bestIdx]
-      const dt = new Date(pt.createTime.replace(' ', 'T'))
-      const date = `${dt.getMonth() + 1}/${dt.getDate()}`
       const activeDim = this.data.activeChartDim
-      let score = '-'
-      if (activeDim === '综合') {
-        const dims = pt.radarDimensions || []
-        if (dims.length) {
-          score = Math.round(dims.reduce((s, x) => s + (x.score || 0), 0) / dims.length)
-        }
-      } else {
-        const dim = (pt.radarDimensions || []).find(d => d.name === activeDim)
-        if (dim && typeof dim.score === 'number') score = dim.score
-      }
+      const tipInfo = buildChartPointTooltip(pt, activeDim)
 
       const yLevel = cc.yValues[bestIdx]
       const px = cc.padL + bestIdx * cc.xStep
@@ -300,9 +296,11 @@ Component({
         tipIdx: bestIdx,
         tipX: clampedX,
         tipY: clampedY,
-        tipDate: date,
-        tipDim: activeDim,
-        tipScore: score,
+        tipDate: tipInfo.date,
+        tipDim: tipInfo.dim,
+        tipStatus: tipInfo.status,
+        tipScore: tipInfo.score,
+        tipDetailText: tipInfo.detailText,
       })
     },
 
@@ -384,15 +382,37 @@ Component({
         }
         ctx.stroke()
 
-        // 数据点 + X 轴日期标签
+        // 数据点（全部保留）+ X 轴日期标签（按渲染字宽与画布宽度智能等距抽稀，保留首尾且绝不重叠）
+        ctx.font = '11px sans-serif'
+        const dateLabels = points.map((pt) => formatShortAxisDate(pt && pt.createTime))
+        const labelWidths = dateLabels.map((lbl) => {
+          if (typeof ctx.measureText === 'function') {
+            const measured = ctx.measureText(lbl)
+            if (measured && typeof measured.width === 'number' && measured.width > 0) {
+              return Math.ceil(measured.width)
+            }
+          }
+          return estimateDateLabelWidthPx(lbl)
+        })
+        const visibleLabelSet = new Set(
+          selectVisibleDateLabelIndices({
+            count: n,
+            chartW,
+            labelWidths,
+            minGapPx: 10,
+          })
+        )
+
         for (let i = 0; i < n; i++) {
           const x = padL + i * xStep
-          const d = new Date(points[i].createTime.replace(' ', 'T'))
-          const label = `${d.getMonth() + 1}/${d.getDate()}`
-          ctx.fillStyle = '#bbb'
-          ctx.font = '11px sans-serif'
-          ctx.textAlign = 'center'
-          ctx.fillText(label, x, h - padB + 14)
+          if (visibleLabelSet.has(i) && dateLabels[i]) {
+            const halfW = (labelWidths[i] || 32) / 2
+            const labelX = Math.max(halfW + 4, Math.min(w - halfW - 4, x))
+            ctx.fillStyle = '#bbb'
+            ctx.font = '11px sans-serif'
+            ctx.textAlign = 'center'
+            ctx.fillText(dateLabels[i], labelX, h - padB + 14)
+          }
 
           if (yValues[i] == null) continue
           const y = padT + chartH - ((yValues[i] - 0.5) / 4) * chartH

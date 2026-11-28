@@ -174,8 +174,8 @@ class CheckRuntimeStatusTool(Tool):
                     "latest_task": None,
                     "user_visible_summary": "刚刚这张图片还没有触发对应的肌肤日记生成任务。",
                     "model_guidance": (
-                        "说明刚刚这张图片还没有触发对应的肌肤日记任务，不要引用旧肌肤日记结果。"
-                        '如果用户明确要生成或更新今天的肌肤日记，应调用 notify_skin_diary_chat(intent="handoff")。'
+                        "当前图片尚未触发今日肌肤日记任务，请如实说明状态，不要引用旧肌肤日记结果；"
+                        "仅当用户明确要求生成今日肌肤日记时再调用 generate_skin_diary。"
                     ),
                     "scope": "current_image",
                 }
@@ -188,8 +188,8 @@ class CheckRuntimeStatusTool(Tool):
                     "latest_task": None,
                     "user_visible_summary": f"今天还没有生成肌肤日记（最近一次是 {prev_date} 的记录）。",
                     "model_guidance": (
-                        f"今天还没有生成肌肤日记，不要把 {prev_date} 的旧记录说成今天已经生成！"
-                        '如果用户需要生成今天的肌肤日记，请立即调用 notify_skin_diary_chat(intent="handoff")。'
+                        f"今天还没有生成肌肤日记（最近一次是 {prev_date}），请勿把旧记录说成今天已生成；"
+                        "仅当用户明确要求生成今日肌肤日记时再调用 generate_skin_diary。"
                     ),
                 }
             return {
@@ -446,9 +446,6 @@ def _is_business_task(task: dict[str, Any] | None) -> bool:
         return False
     task_type = str(task.get("task_type") or "").strip()
     return task_type not in {
-        "postprocess",
-        "structured_memory",
-        "obligation_extract",
         "memory_extract",
     }
 
@@ -538,13 +535,6 @@ def _task_status_summary(task_type: str, status: str) -> str:
             return "刚刚这次肌肤日记生成没有成功，没有生成新版日记。"
         if status == "succeeded":
             return "肌肤日记已经生成。"
-    if task_type == MojingTaskType.SUBAGENT_DISPATCH:
-        if status in ACTIVE_STATUSES:
-            return "相关助手任务还在处理中。"
-        if status == "failed":
-            return "刚刚这次助手处理没有成功，没有拿到结果。"
-        if status == "succeeded":
-            return "相关助手任务已经完成。"
     return "我查到了最近任务。"
 
 
@@ -568,9 +558,8 @@ def _task_status_guidance(task_type: str, status: str, error: str = "") -> str:
             )
         if task_type == MojingTaskType.DEEP_RESEARCH:
             return (
-                "告诉用户上次深度报告没有生成成功，并在本轮直接重新发起一次生成："
-                "主助手调用 deep_report_chat 并传 intent=handoff，深度报告助手调用 deep_research。"
-                "不要先问用户要不要，不要说还在生成中，不要编造报告内容。"
+                "告诉用户上次深度报告没有生成成功，没有生成新版报告；"
+                "不要说还在生成中，不要编造报告内容；如果用户还需要，可调用 deep_research 重新生成一次。"
             )
         if task_type == MojingTaskType.SKIN_DIARY_GENERATION:
             return "告诉用户刚刚肌肤日记生成没有成功，没有生成新版日记；不要说还在生成中，不要编造日记内容；如果用户还需要，轻问是否要重新生成一次。"
@@ -584,8 +573,6 @@ def _task_status_guidance(task_type: str, status: str, error: str = "") -> str:
             return "说明深度报告已经生成；可引导用户去深度分析报告会话或报告页查看。"
         if task_type == MojingTaskType.SKIN_DIARY_GENERATION:
             return "说明肌肤日记已经生成；可引导用户去肌肤日记页面查看。"
-        if task_type == MojingTaskType.SUBAGENT_DISPATCH:
-            return "说明相关助手任务已经完成；根据当前语境自然衔接下一步，不要编造未发生的业务动作。"
         return "根据任务已完成的事实简短回答，不要暴露内部字段。"
     return "根据 status 简短回答，不要暴露内部字段。"
 

@@ -1,6 +1,6 @@
 # Ticket 04: 生产级无状态 Dockerfile、三端双层 GitHub Actions 流水线与小程序 `miniprogram-ci`
 
-Status: open
+Status: resolved
 Depends-On: issues/03-production-trace-replay-and-langfuse-flywheel-cli.md
 Spec: `/home/yang/mojing/.scratch/adr-0010-production-ci-cd-and-stateless-agentops/spec.md`
 
@@ -15,11 +15,12 @@ Spec: `/home/yang/mojing/.scratch/adr-0010-production-ci-cd-and-stateless-agento
 - `mojing_agent/Dockerfile` 中所有 `COPY <src> <dst>` 的本地源路径在仓库中 100% 物理存在（不再出现 `simpleclaw`、`admin`），不包含 `redis-server` 安装，包含非 root `USER` 与 `/healthz` 探针；
 - `mojing_agent/entrypoint.sh` 不包含 `redis-server --daemonize`，包含 `--timeout-graceful-shutdown`；
 - `mojing-backend/Dockerfile` 存在且采用多阶段构建编译 `./cmd/mojing-server` 与 `./cmd/mojing-worker`；
-- 三端 `.github/workflows/*.yml`（共 4 个 workflow 文件）均可被 `yaml.safe_load` 解析，且：
-  - `mojing_agent/.github/workflows/ci.yml` 包含 `eval/golden/` 只读校验、`verify_regression_append_only`、`run_arch_watchdog.sh`、`pytest` 与 `docker build`；
-  - `mojing_agent/.github/workflows/eval-gate.yml` 包含 `run_convergence_eval.py`、`calibrate_judge.py` 与 `release_gate.py`；
-  - `mojing-backend/.github/workflows/ci.yml` 包含 `go vet`、`go test -race` 与 `docker build`；
-  - `MagicMirrorFrontEndV2/.github/workflows/ci.yml` 包含 `npm run typecheck`、`npm run test:realtime`、`npm run build`。
+- Monorepo 根 `.github/workflows/*.yml`（`ci.yml` 与 `eval-gate.yml`）均可被 `yaml.safe_load` 解析，且：
+  - `/home/yang/mojing/.github/workflows/ci.yml` 包含三端按路径隔离的 Job：
+    - `agent-ci`：含 `eval/golden/` 只读校验、`verify_regression_append_only`、`run_arch_watchdog.sh`、`pytest` 与 `docker build`；
+    - `backend-ci`：含 `go vet`、`go test -race` 与 `docker build`；
+    - `miniprogram-ci`：含 `npm run typecheck`、`npm run test:realtime`、`npm run build`；
+  - `/home/yang/mojing/.github/workflows/eval-gate.yml` 包含 `run_convergence_eval.py`、`calibrate_judge.py` 与 `release_gate.py`。
 
 ### 2. 修复与补齐生产级容器配置
 - **`mojing_agent/Dockerfile` & `entrypoint.sh` & `docker-compose.yml`**：
@@ -31,14 +32,16 @@ Spec: `/home/yang/mojing/.scratch/adr-0010-production-ci-cd-and-stateless-agento
   - Stage 1（`golang:1.24-alpine`）：利用 `go.mod` / `go.sum` 缓存层，`CGO_ENABLED=0` 编译 `/out/mojing-server`（`./cmd/mojing-server`）与 `/out/mojing-worker`（`./cmd/mojing-worker`）；
   - Stage 2（`alpine:3.20`）：安装 `ca-certificates tzdata wget`，拷贝二进制与 `config/`，切换非 root `USER appuser`，默认 `EXPOSE 8011` 与 `ENTRYPOINT ["/app/mojing-server"]`。
 
-### 3. 三端 GitHub Actions 流水线与小程序 `miniprogram-ci`
-- **`mojing_agent/.github/workflows/ci.yml`**：在 `push` 与 `pull_request` 触发，挂载 `pgvector/pgvector:pg16` 与 `redis:7-alpine` 服务容器，依次执行：防篡改门禁 $\rightarrow$ `compileall` & `run_arch_watchdog.sh` $\rightarrow$ `pytest tests/ -q` $\rightarrow$ `docker build`。
-- **`mojing_agent/.github/workflows/eval-gate.yml`**：在 `workflow_dispatch` 及 `push` 到 `main` / `tags: ['v*']` 触发，注入受保护模型密钥运行 `regression` 回归集、`calibrate_judge.py --min-kappa 0.80` 与 `release_gate.py`。
-- **`mojing-backend/.github/workflows/ci.yml`**：在 `push` 与 `pull_request` 触发，执行 `go vet ./...`、`go test -race -count=1 ./...` 与 `docker build`。
-- **`MagicMirrorFrontEndV2/scripts/upload-ci.cjs`、`package.json`、`.github/workflows/ci.yml`**：
+### 3. Monorepo 双层 GitHub Actions 流水线与小程序 `miniprogram-ci`
+- **`/home/yang/mojing/.github/workflows/ci.yml`**（`push` 与 `pull_request` 触发）：
+  - 使用 `dorny/paths-filter`（或分路径过滤）按改动目录并行触发对应 Job，避免改小程序时重跑 Python/Go：
+    - `agent-ci`（`mojing_agent/**` 或 `.github/workflows/**`）：挂载 `pgvector/pgvector:pg16` 与 `redis:7-alpine` 服务容器，依次执行防篡改门禁（`git diff --exit-code -- mojing_agent/eval/golden/ mojing_agent/eval/reports/` + `verify_regression_append_only`）$\rightarrow$ `compileall` & `run_arch_watchdog.sh` $\rightarrow$ `pytest tests/ -q` $\rightarrow$ `docker build ./mojing_agent`；
+    - `backend-ci`（`mojing-backend/**` 或 `.github/workflows/**`）：执行 `go vet ./...`、`go test -race -count=1 ./...` 与 `docker build ./mojing-backend`；
+    - `miniprogram-ci`（`MagicMirrorFrontEndV2/**` 或 `.github/workflows/**`）：执行 `npm ci`、`npm run typecheck`、`npm run test:realtime`、`npm run build`，并在 `github.ref == 'refs/heads/main'` 且配置了 `secrets.WECHAT_CI_PRIVATE_KEY` 时自动上传微信体验版。
+- **`/home/yang/mojing/.github/workflows/eval-gate.yml`**：在 `workflow_dispatch` 及 `push` 到 `main` / `tags: ['v*']` 触发，注入受保护模型密钥在 `mojing_agent` 目录运行 `regression` 回归集、`calibrate_judge.py --min-kappa 0.80` 与 `release_gate.py`。
+- **`MagicMirrorFrontEndV2/scripts/upload-ci.cjs` 与 `package.json`**：
   - 编写 `scripts/upload-ci.cjs`：读取 `WECHAT_APPID`（或 `project.config.json` 的 `appid`，但拒绝测试号占位符除非显式指定）、`WECHAT_CI_PRIVATE_KEY`（私钥内容或 `WECHAT_CI_PRIVATE_KEY_PATH`）、`GITHUB_SHA` 作为版本号，调用 `miniprogram-ci` 的 `ci.upload({ project, version, desc, setting: { es6: true, minify: true } })` 上传 `dist/` 产物；缺失私钥环境变量时向 `stderr` 输出明确错误并 `process.exit(1)`；
-  - 在 `package.json` 的 `scripts` 新增 `"upload:ci": "node scripts/upload-ci.cjs"`；
-  - 编写 `.github/workflows/ci.yml`：执行 `npm ci`、`npm run typecheck`、`npm run test:realtime`、`npm run build`，并在 `github.ref == 'refs/heads/main'` 且配置了 `secrets.WECHAT_CI_PRIVATE_KEY` 时自动上传微信体验版。
+  - 在 `package.json` 的 `scripts` 新增 `"upload:ci": "node scripts/upload-ci.cjs"`。
 
 ## 三、验收标准
 

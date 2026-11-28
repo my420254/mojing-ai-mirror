@@ -304,3 +304,90 @@ test('sse-stream rejects when onChunkReceived delivers non-ArrayBuffer chunk', a
   }
 })
 
+test('TTFT-LOC: explicit city weather skips location IPC, negative auth is cached, and slow location caps at 250ms', async () => {
+  const api = loadChatApi()
+  assert.equal(typeof api.hasExplicitWeatherLocation, 'function')
+  assert.equal(typeof api.resetCachedUserLocation, 'function')
+  assert.equal(api.hasExplicitWeatherLocation('沈阳天气如何'), true)
+  assert.equal(api.hasExplicitWeatherLocation('苏州市明天紫外线强吗'), true)
+  assert.equal(api.hasExplicitWeatherLocation('今天天气如何'), false)
+  assert.equal(api.hasExplicitWeatherLocation('去超市要涂防晒吗'), false)
+
+  let getSettingCalls = 0
+  let getLocationCalls = 0
+  let requestSentAt = 0
+  const raw = event('chunk', '晴') + event('done')
+
+  global.wx = {
+    getSetting({ success }) {
+      getSettingCalls += 1
+      setTimeout(() => success({ authSetting: { 'scope.userLocation': false } }), 80)
+    },
+    getLocation({ success }) {
+      getLocationCalls += 1
+      success({ latitude: 41.8, longitude: 123.4 })
+    },
+    request(options) {
+      requestSentAt = Date.now()
+      let cb
+      queueMicrotask(() => {
+        if (cb) cb({ data: bytes(raw) })
+        options.success({ statusCode: 200, data: bytes(raw) })
+      })
+      return {
+        abort() {},
+        onChunkReceived(fn) {
+          cb = fn
+        },
+      }
+    },
+  }
+
+  try {
+    // 1. Explicit city ("沈阳天气如何") must NOT call getSetting or getLocation at all
+    await api.ChatApi.sendMessageStream(
+      { sessionId: 's-loc', messageType: 'text', content: '沈阳天气如何' },
+      { onData() {}, onDone() {} },
+    )
+    assert.equal(getSettingCalls, 0)
+    assert.equal(getLocationCalls, 0)
+
+    // 2. First generic weather query checks getSetting once (scope=false), caches negative result
+    await api.ChatApi.sendMessageStream(
+      { sessionId: 's-loc', messageType: 'text', content: '今天天气如何' },
+      { onData() {}, onDone() {} },
+    )
+    assert.equal(getSettingCalls, 1)
+    assert.equal(getLocationCalls, 0)
+
+    // 3. Second generic weather query hits negative cache with 0 getSetting IPC calls (<15ms)
+    const t0 = Date.now()
+    await api.ChatApi.sendMessageStream(
+      { sessionId: 's-loc', messageType: 'text', content: '明天天气呢' },
+      { onData() {}, onDone() {} },
+    )
+    assert.equal(getSettingCalls, 1)
+    assert.ok(requestSentAt - t0 < 30, `expected <30ms cached dispatch, got ${requestSentAt - t0}ms`)
+
+    // 4. Resetting cache + hanging 800ms getLocation caps wait to <= 320ms instead of 1500ms
+    api.resetCachedUserLocation()
+    global.wx.getSetting = ({ success }) => {
+      success({ authSetting: { 'scope.userLocation': true } })
+    }
+    global.wx.getLocation = () => {
+      getLocationCalls += 1
+      // Intentionally never resolves within 800ms
+    }
+    const tSlow = Date.now()
+    await api.ChatApi.sendMessageStream(
+      { sessionId: 's-loc', messageType: 'text', content: '今天天气如何' },
+      { onData() {}, onDone() {} },
+    )
+    const waited = requestSentAt - tSlow
+    assert.equal(getLocationCalls, 1)
+    assert.ok(waited < 350, `expected <=350ms race cap, got ${waited}ms`)
+  } finally {
+    delete global.wx
+  }
+})
+

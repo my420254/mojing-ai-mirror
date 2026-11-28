@@ -21,26 +21,6 @@ if TYPE_CHECKING:
     from Mojing.storage.session_store import SessionStore
 
 CronPublishFn = Callable[[str, str, dict], Awaitable[int]]
-DreamMaintenanceFn = Callable[[], Awaitable[dict[str, int]]]
-
-SYSTEM_TENANT_KEY = "__system__"
-DREAM_MAINTENANCE_SESSION_KEY = "__system__:dream"
-DREAM_MAINTENANCE_TASK = "__system__:dream_maintenance"
-DREAM_MAINTENANCE_CRON_EXPR = "0 3 * * *"
-
-
-async def ensure_system_dream_cron_job(cron_repo: CronRepository) -> str:
-    next_run = next_cron_run(DREAM_MAINTENANCE_CRON_EXPR)
-    if next_run is None:
-        raise RuntimeError(f"Invalid dream maintenance cron expression: {DREAM_MAINTENANCE_CRON_EXPR}")
-    return await cron_repo.add(
-        tenant_key=SYSTEM_TENANT_KEY,
-        session_key=DREAM_MAINTENANCE_SESSION_KEY,
-        cron_type="cron",
-        task=DREAM_MAINTENANCE_TASK,
-        run_at=next_run,
-        cron_expr=DREAM_MAINTENANCE_CRON_EXPR,
-    )
 
 
 class CronScheduler:
@@ -56,14 +36,12 @@ class CronScheduler:
         publish_fn: CronPublishFn | None = None,
         activation_service: RuntimeActivationService | None = None,
         runtime_task_repo: RuntimeTaskRepository | None = None,
-        dream_maintenance_fn: DreamMaintenanceFn | None = None,
     ) -> None:
         self._repo = cron_repo
         self._sessions = session_store
         self._publish_fn = publish_fn
         self._activation_service = activation_service
         self._runtime_task_repo = runtime_task_repo
-        self._dream_maintenance_fn = dream_maintenance_fn
         self._task: asyncio.Task | None = None
         self._running_sessions: set[str] = set()
 
@@ -154,13 +132,7 @@ class CronScheduler:
                     tenant_key,
                     session_key,
                 )
-                if tenant_key == SYSTEM_TENANT_KEY and task == DREAM_MAINTENANCE_TASK:
-                    if self._dream_maintenance_fn is None:
-                        raise RuntimeError(
-                            "dream_maintenance_fn is not configured for system dream cron job"
-                        )
-                    await self._dream_maintenance_fn()
-                elif self._activation_service is not None:
+                if self._activation_service is not None:
                     await self._enqueue_activation(job)
                 else:
                     await self._execute_turn(tenant_key, session_key, task)

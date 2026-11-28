@@ -497,6 +497,42 @@ Page({
       }
 
       this._availableRecords = availableRecords
+      if (selection.context === 'latest_fallback') {
+        const displayDate = formatDateLabel(todayDate)
+        const latestDate = formatDateLabel(selection.record.diaryDate)
+        const copy = copyForContext('no_record', displayDate)
+        this._currentRecord = null
+        this._selectedDateKey = todayDate
+        this.setData({
+          diary: null,
+          loading: false,
+          error: '',
+          recordContext: 'no_record',
+          selectedMode: 'no_record',
+          hasDateSelection: true,
+          contextHint: `${displayDate} 暂无肌肤日记，最近一次检测为 ${latestDate}`,
+          planSectionTitle: copy.planSectionTitle,
+          chipsSectionTitle: copy.chipsSectionTitle,
+          selectedDisplayDate: displayDate,
+          activeSteps: [],
+          visibleSteps: [],
+          hasSteps: false,
+          hasMoreSteps: false,
+          planSwitchLabel: '',
+          detectionTimeLabel: '',
+          displayChips: [],
+          sourceImageUrls: [],
+          sourceImageUrl: '',
+          previewImages: [],
+          previewCurrent: 0,
+          showImagePreview: false,
+          previewCaptions: [],
+          previewCaptionTexts: [],
+          canGoPrevious: availableRecords.length > 0,
+          canGoNext: false,
+        })
+        return
+      }
       const selectedDate = selection.selectedDate
       if (latestDiary && latestRecord && String(latestRecord.historyRecordId) === String(selection.record.historyRecordId)) {
         this._applyDiary(latestDiary, selection.record, selection.context, availableRecords, selectedDate)

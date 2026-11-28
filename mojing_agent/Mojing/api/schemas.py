@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -50,6 +50,19 @@ class SessionBoundaryPayload(BaseModel):
     session_id: str | None = Field(default=None)
     session_key: str | None = Field(default=None)
     tenant_key: str | None = Field(default=None)
+
+
+class AgentFeedbackPayload(BaseModel):
+
+    model_config = ConfigDict(extra="allow")
+
+    trace_id: str = Field(min_length=1)
+    session_id: str = Field(default="")
+    message_id: str = Field(default="")
+    rating: Literal["up", "down"]
+    comment: str = Field(default="")
+    ab_variants: dict[str, str] | None = Field(default=None)
+    user_id: str | None = Field(default=None)
 
 
 def make_error_payload(

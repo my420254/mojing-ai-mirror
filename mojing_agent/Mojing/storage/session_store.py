@@ -12,8 +12,6 @@ from Mojing.agent.shared.capabilities import AgentCapabilities
 from Mojing.context.compressor import ContextCompressionEvent, ContextCompressor
 from Mojing.llm.base import LLMProvider
 from Mojing.llm.messages import AssistantMessage, UserMessage, ToolResultMessage
-from Mojing.memory.ledger import MemoryLedgerRecord
-from Mojing.memory.ledger_store import MemoryLedgerStore
 from Mojing.runtime.session_loop import MojingSessionLoop
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.tenant_state_repo import TenantStateRepository
@@ -32,7 +30,6 @@ class SessionStore:
         tenant_state_repo: TenantStateRepository | None = None,
         compressor: ContextCompressor | None = None,
         memory_extractor: ExtractCallback | None = None,
-        memory_ledger_store: MemoryLedgerStore | None = None,
         session_ttl: int = 1800,
     ) -> None:
         self._llm = llm
@@ -41,7 +38,6 @@ class SessionStore:
         self._tenant_state_repo = tenant_state_repo
         self._compressor = compressor
         self._memory_extractor = memory_extractor
-        self._memory_ledger_store = memory_ledger_store
         self._session_ttl = session_ttl
         self._sessions: dict[str, MojingSessionLoop] = {}
         self._session_tenants: dict[str, str] = {}
@@ -270,23 +266,11 @@ class SessionStore:
         )
 
         if self._memory_extractor is not None and dropped_messages:
-            ledger = await self._create_memory_ledger(
-                tenant_key=tenant_key,
-                session_key=session_key,
-                source="main",
-                trigger_type="context_compression",
-                dropped_messages=dropped_messages,
-                last_consolidated_from=old_ptr,
-                last_consolidated_to=new_ptr,
-                tokens_before=result.tokens_before,
-                tokens_after=result.tokens_after,
-            )
             try:
                 await self._memory_extractor(
                     tenant_key,
                     dropped_messages,
                     session_key=session_key,
-                    ledger_id=ledger.ledger_id if ledger else None,
                     last_consolidated_from=old_ptr,
                     last_consolidated_to=new_ptr,
                     message_seq_start=old_ptr,
@@ -332,27 +316,11 @@ class SessionStore:
             logger.warning("context_compressed: update_consolidated failed: {}", exc)
 
         if self._memory_extractor is not None and event.dropped:
-            ledger = await self._create_memory_ledger(
-                tenant_key=tenant_key,
-                session_key=session_key,
-                source="main",
-                trigger_type="in_turn_compression",
-                dropped_messages=event.dropped,
-                last_consolidated_from=event.history_offset_before,
-                last_consolidated_to=event.history_offset_after,
-                tokens_before=event.tokens_before,
-                tokens_after=event.tokens_after,
-                metadata={
-                    "react_iteration": event.iteration,
-                    "react_trigger": event.trigger,
-                },
-            )
             try:
                 await self._memory_extractor(
                     tenant_key,
                     event.dropped,
                     session_key=session_key,
-                    ledger_id=ledger.ledger_id if ledger else None,
                     last_consolidated_from=event.history_offset_before,
                     last_consolidated_to=event.history_offset_after,
                     message_seq_start=event.history_offset_before,
@@ -367,54 +335,6 @@ class SessionStore:
                 logger.warning(
                     "context_compressed: memory_extract enqueue failed: {}", exc
                 )
-
-    async def _create_memory_ledger(
-        self,
-        *,
-        tenant_key: str,
-        session_key: str,
-        source: str,
-        trigger_type: str,
-        dropped_messages: list,
-        last_consolidated_from: int,
-        last_consolidated_to: int,
-        tokens_before: int,
-        tokens_after: int,
-        metadata: dict | None = None,
-    ) -> MemoryLedgerRecord | None:
-        if self._memory_ledger_store is None or not dropped_messages:
-            return None
-        source_chunk = _serialize_messages(dropped_messages)
-        try:
-            return await self._memory_ledger_store.create_ledger(
-                MemoryLedgerRecord(
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    source=source,
-                    trigger_type=trigger_type,  # type: ignore[arg-type]
-                    last_consolidated_from=last_consolidated_from,
-                    last_consolidated_to=last_consolidated_to,
-                    message_seq_start=last_consolidated_from,
-                    message_seq_end=max(
-                        last_consolidated_from, last_consolidated_to - 1
-                    ),
-                    dropped_count=len(dropped_messages),
-                    tokens_before=tokens_before,
-                    tokens_after=tokens_after,
-                    source_chunk=source_chunk,
-                    source_chunk_hash=_source_chunk_hash(source_chunk),
-                    metadata=dict(metadata or {}),
-                )
-            )
-        except Exception as exc:
-            logger.warning(
-                "memory ledger create failed tenant={} session={} source={} err={}",
-                tenant_key,
-                session_key,
-                source,
-                exc,
-            )
-            return None
 
     async def save_turn(
         self,

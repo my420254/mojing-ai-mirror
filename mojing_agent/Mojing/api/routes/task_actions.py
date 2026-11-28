@@ -144,28 +144,6 @@ async def post_journey_event_route(request: Request):
     }
 
 
-@router.post("/agent/hitl/cabinet/request")
-async def request_cabinet_hitl(request: Request):
-    _require_service_auth(request)
-    body = await request.json()
-    tenant = str(body.get("tenant_key") or body.get("user_id") or "").strip()
-    if not tenant:
-        raise HTTPException(400, "TENANT_KEY_REQUIRED")
-    from Mojing.subagent.cabinet_hitl import request_cabinet_write_hitl
-
-    container = request.app.state.container
-    return await request_cabinet_write_hitl(
-        user_id=tenant,
-        brand=str(body.get("brand") or ""),
-        product_name=str(body.get("product_name") or ""),
-        category=str(body.get("category") or "护肤"),
-        spec=str(body.get("spec") or ""),
-        core_ingredients=list(body.get("core_ingredients") or []),
-        efficacy_tags=list(body.get("efficacy_tags") or []),
-        db=container.db,
-    )
-
-
 @router.get("/agent/hitl/approvals")
 async def list_hitl_approvals(request: Request, tenant_key: str):
     _require_service_auth(request)
@@ -224,7 +202,6 @@ async def decide_hitl_approval(approval_id: str, request: Request):
         CABINET_HITL_ACTION_DELETE,
         CABINET_HITL_ACTION_REPLACE,
         resolve_cabinet_hitl_action,
-        resume_cabinet_write_hitl,
     )
 
     action_type = str(row["action_type"] or "")
@@ -241,13 +218,7 @@ async def decide_hitl_approval(approval_id: str, request: Request):
             decision_note=note,
         )
 
-    return await resume_cabinet_write_hitl(
-        approval_id=approval_id,
-        approved=approved,
-        decision_note=note,
-        db=container.db,
-        redis_client=getattr(container, "redis_client", None),
-    )
+    raise HTTPException(400, f"UNSUPPORTED_ACTION_TYPE:{action_type}")
 
 
 def _escape_redis_glob(value: str) -> str:
@@ -443,10 +414,6 @@ async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
     sessions_store = getattr(container, "sessions", None) if container is not None else None
     if sessions_store is not None and hasattr(sessions_store, "clear_tenant_sessions"):
         sessions_store.clear_tenant_sessions(tenant_key)
-
-    subagent_store = getattr(container, "subagent_store", None) if container is not None else None
-    if subagent_store is not None and hasattr(subagent_store, "clear_tenant_sessions"):
-        subagent_store.clear_tenant_sessions(tenant_key)
 
     tool_cache = getattr(container, "tool_cache", None) if container is not None else None
     if tool_cache is not None and hasattr(tool_cache, "invalidate"):

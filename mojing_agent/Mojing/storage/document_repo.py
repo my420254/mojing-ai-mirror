@@ -18,12 +18,9 @@ from Mojing.storage.database import Database
 
 _DOC_TYPE_MAP = {
     "USER.md": "user",
-    "SKIN_NOTES.md": "skin_notes",
     "SOUL.md": "soul",
     "SKIN_DIARY_TODO.md": "skin_diary_todo",
 }
-
-MAX_SKIN_NOTES_CHARS = 800
 
 
 def _doc_type(doc_name: str) -> str:

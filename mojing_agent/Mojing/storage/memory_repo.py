@@ -15,7 +15,7 @@ from Mojing.agent.semantic_router import aencode_semantic_text
 from Mojing.infra.json_utils import parse_json_dict as parse_json
 from Mojing.memory.base import Memory, MemoryItem
 from Mojing.memory.exact_records import format_pinned_records, is_exact_record_topic
-from Mojing.product_resolver.bm25 import BM25
+from Mojing.rag.zh_tokenizer import BM25
 from Mojing.storage.postgres_database import PostgresDatabase
 
 MEMORY_STATE_ACTIVE = "active"

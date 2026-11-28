@@ -8,13 +8,16 @@ package tasks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"mojing-backend/internal/card"
 	"mojing-backend/internal/platform"
 )
 
@@ -108,7 +111,52 @@ func (s store) list(ctx context.Context, f listFilter) ([]record, int, error) {
 		}
 		out = append(out, r)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if total == 0 && f.Offset == 0 && (f.TaskType == "image_analysis" || f.TaskType == "analyze_skin") && (f.Status == "" || f.Status == "completed") {
+		if fallback, ok := s.listCompletedImageAnalysisFallback(ctx, f.UserID, f.Limit); ok && len(fallback) > 0 {
+			return fallback, len(fallback), nil
+		}
+	}
+	return out, total, nil
+}
+
+// listCompletedImageAnalysisFallback 兜底查询 agent.agent_runtime_tasks 中已成功的测肤记录，
+// 避免 image_analysis 未投影至 backend_tasks 时前端准备卡片一直显示未完成。
+func (s store) listCompletedImageAnalysisFallback(ctx context.Context, userID string, limit int) ([]record, bool) {
+	if limit <= 0 {
+		limit = 1
+	}
+	rows, err := s.db.Query(ctx, `
+		select task_id, coalesce(summary, ''), created_at, updated_at
+		from agent.agent_runtime_tasks
+		where tenant_key = $1
+		  and task_type = 'image_analysis'
+		  and status = 'succeeded'
+		  and deleted = false
+		order by updated_at desc, created_at desc
+		limit $2`, userID, limit)
+	if err != nil {
+		return nil, false
+	}
+	defer rows.Close()
+	var out []record
+	for rows.Next() {
+		var r record
+		if err := rows.Scan(&r.TaskID, &r.ResultSummary, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, false
+		}
+		r.TaskType = "image_analysis"
+		r.Status = "completed"
+		r.Title = "肌肤检测"
+		r.ProgressPercent = 100
+		out = append(out, r)
+	}
+	if rows.Err() != nil {
+		return nil, false
+	}
+	return out, true
 }
 
 var errNotFound = errors.New("task not found")
@@ -180,20 +228,120 @@ func (s store) insertRetry(ctx context.Context, userID, originalID, retryID stri
 	return err
 }
 
-func (s store) updateProgress(ctx context.Context, taskID, status, stage string, progressPercent int) (string, error) {
+func (s store) updateProgress(ctx context.Context, taskID string, p progressProjectionBody) (string, error) {
 	var userID string
-	err := s.db.QueryRow(ctx, `update backend.backend_tasks
-		set status = case
-				when status in ('completed', 'failed', 'cancelled') then status
-				else coalesce(nullif($2, ''), status)
-			end,
-			stage = coalesce(nullif($3, ''), stage),
-			progress_percent = greatest(coalesce(progress_percent, 0), $4),
-			updated_at = now()
-		where task_id = $1 and deleted = false
-		returning user_id::text`, taskID, status, stage, progressPercent).Scan(&userID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", errNotFound
+	err := platform.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		var curStatus, curStage, curContentID, curSummary, curFailCode, curFailMsg string
+		var curProgress int
+		var curRetryable bool
+		var curCardRaw []byte
+		err := tx.QueryRow(ctx, `select user_id::text, status, coalesce(stage, ''), coalesce(progress_percent, 0),
+			coalesce(content_id, ''), coalesce(result_summary, ''), coalesce(failure_code, ''), coalesce(failure_message, ''),
+			retryable, coalesce(card_json::text, '')::bytea
+			from backend.backend_tasks
+			where task_id = $1 and deleted = false
+			for update`, taskID).Scan(
+			&userID, &curStatus, &curStage, &curProgress,
+			&curContentID, &curSummary, &curFailCode, &curFailMsg,
+			&curRetryable, &curCardRaw,
+		)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		inStatus := strings.TrimSpace(p.Status)
+		nextStatus := curStatus
+		isCurTerminal := curStatus == "completed" || curStatus == "failed" || curStatus == "cancelled"
+		if !isCurTerminal && inStatus != "" {
+			nextStatus = inStatus
+		}
+		nextStage := curStage
+		if s := strings.TrimSpace(p.Stage); s != "" {
+			nextStage = s
+		}
+		nextProgress := curProgress
+		if p.ProgressPercent > nextProgress {
+			nextProgress = p.ProgressPercent
+		}
+		if nextStatus == "completed" {
+			nextProgress = 100
+		}
+		nextContentID := curContentID
+		if cid := strings.TrimSpace(p.ContentID); cid != "" {
+			nextContentID = cid
+		}
+		nextSummary := curSummary
+		if sum := strings.TrimSpace(p.ResultSummary); sum != "" {
+			nextSummary = sum
+		}
+		nextFailCode := curFailCode
+		if fc := strings.TrimSpace(p.FailureCode); fc != "" {
+			nextFailCode = fc
+		}
+		nextFailMsg := curFailMsg
+		if fm := strings.TrimSpace(p.FailureMessage); fm != "" {
+			nextFailMsg = fm
+		}
+
+		var nextCardJSON *string
+		if len(curCardRaw) > 0 && !card.Dismissed(string(curCardRaw)) {
+			var curCard map[string]any
+			if json.Unmarshal(curCardRaw, &curCard) == nil && curCard != nil {
+				synced := card.SyncWithTaskState(
+					curCard,
+					nextStatus,
+					nextStage,
+					taskID,
+					nextContentID,
+					nextSummary,
+					nextFailMsg,
+					nextProgress,
+					curRetryable,
+				)
+				if synced != nil {
+					rev := int64(1)
+					switch v := curCard["revision"].(type) {
+					case float64:
+						rev = int64(v) + 1
+					case int64:
+						rev = v + 1
+					case int:
+						rev = int64(v) + 1
+					}
+					synced["revision"] = rev
+					b, mErr := json.Marshal(synced)
+					if mErr != nil {
+						return fmt.Errorf("marshal synced task card: %w", mErr)
+					}
+					str := string(b)
+					nextCardJSON = &str
+				}
+			}
+		}
+
+		_, err = tx.Exec(ctx, `update backend.backend_tasks
+			set status = $2,
+				stage = nullif($3, ''),
+				progress_percent = $4,
+				content_id = coalesce(nullif($5, ''), content_id),
+				result_summary = coalesce(nullif($6, ''), result_summary),
+				failure_code = coalesce(nullif($7, ''), failure_code),
+				failure_message = coalesce(nullif($8, ''), failure_message),
+				card_json = coalesce(cast($9 as jsonb), card_json),
+				status_changed_at = case when status <> $2 then now() else status_changed_at end,
+				updated_at = now()
+			where task_id = $1 and deleted = false`,
+			taskID, nextStatus, nextStage, nextProgress,
+			nextContentID, nextSummary, nextFailCode, nextFailMsg,
+			nextCardJSON,
+		)
+		return err
+	})
+	if err != nil {
+		return "", err
 	}
-	return userID, err
+	return userID, nil
 }

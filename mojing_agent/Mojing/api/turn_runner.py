@@ -41,7 +41,6 @@ from Mojing.infra.llm_obs import (
     record_turn_span,
 )
 from Mojing.llm.messages import AssistantMessage, UserMessage
-from Mojing.runtime.post_turn import build_recent_qa_context, enqueue_post_turn_tasks
 from Mojing.runtime.side_effects import SideEffectBuffer
 from Mojing.runtime.timing import elapsed_ms, mark_turn_start, reset_turn_start
 from Mojing.runtime.turn_budget import (
@@ -50,7 +49,6 @@ from Mojing.runtime.turn_budget import (
     reset_current_turn_budget,
     set_current_turn_budget,
 )
-from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.safety.stream_gate import StreamSafetyGate
 from Mojing.safety.untrusted import (
     leak_canary_instructions,
@@ -175,43 +173,6 @@ async def _run_turn(
         ]
         if interrupt_event is not None and interrupt_event.is_set():
             raise asyncio.CancelledError
-        if (
-            c.subagent_store is not None
-            and c.subagent_store.find_subagent(session_key) is not None
-        ):
-            allowed, reason = turn_budget.check_subtask_dispatch("subagent_runner")
-            if not allowed:
-                await queue.put(on_error(reason))
-                await queue.put(None)
-                return
-            try:
-                safety_gate = StreamSafetyGate("")
-
-                async def _on_token(token: str) -> None:
-                    for piece in safety_gate.push(token):
-                        await queue.put(on_text(piece))
-
-                await c.subagent_store.run_turn(
-                    session_key=session_key,
-                    tenant_key=tenant_key,
-                    message=message,
-                    on_token=_on_token,
-                    media=media,
-                    message_id=message_id,
-                    report_id=report_id,
-                    origin_session_key=origin_session_key,
-                    ingress_id=ingress_id,
-                )
-                tail = safety_gate.finish()
-                if tail:
-                    await queue.put(on_text(tail))
-                await queue.put(on_done())
-            except Exception as exc:
-                logger.error("SubagentStore.run_turn failed: {}", exc)
-                await queue.put(on_error(str(exc)))
-            finally:
-                await queue.put(None)
-            return
 
         session_lock = c.sessions.get_lock(session_key)
         redis_client = getattr(c, "redis_client", None)
@@ -521,7 +482,7 @@ async def _run_main_turn_inner(
         request_link.trace_id = turn_trace_id
 
     from Mojing.infra.ab_experiment import (
-        evaluate_experiments,
+        evaluate_experiments_async,
         is_user_correction_message,
         resolve_prompt_label,
     )
@@ -539,7 +500,9 @@ async def _run_main_turn_inner(
         should_pre_retrieve,
     )
 
-    ab_variants = evaluate_experiments(tenant_key=tenant_key)
+    ab_variants = await evaluate_experiments_async(
+        tenant_key=tenant_key, redis_client=getattr(c, "redis", None)
+    )
     user_corrected = is_user_correction_message(message)
     for exp_name, var_name in ab_variants.items():
         observe_ab_exposure(exp_name, var_name)
@@ -659,15 +622,12 @@ async def _run_main_turn_inner(
             observe_ab_tool_event(exp_name, var_name, "failure", int(tool_stats.get("failures") or 0))
 
         effective_trace_id = str(turn_trace_id or getattr(langfuse_trace, "trace_id", None) or "")
-        judge_sampling_reason = "skipped"
         det_scores: dict[str, Any] = {}
         record_backlink_fn = None
         if hasattr(telemetry, "score_turn"):
             from Mojing.infra.eval_rubrics import (
                 compute_deterministic_turn_scores,
-                record_session_turn_and_backlink_correction,
-                schedule_async_rubric_judge,
-                should_run_online_judge,
+                detect_and_backlink_session_signals_async,
             )
 
             det_scores = compute_deterministic_turn_scores(
@@ -682,29 +642,29 @@ async def _run_main_turn_inner(
                 rag_hits=rag_hits,
                 security_guardrail_passed=True,
             )
-            record_backlink_fn = record_session_turn_and_backlink_correction
-            if outcome == "ok" and telemetry.is_enabled and output.strip():
-                run_judge, judge_sampling_reason = should_run_online_judge(
-                    trace_id=effective_trace_id,
-                    user_message=message,
-                    selected_lane=selected_lane,
-                    user_corrected=user_corrected,
-                    router_escalated=router_escalated,
-                    tool_failures=int(tool_stats.get("failures") or 0),
-                    tool_retries=int(tool_stats.get("retries") or 0),
-                    factuality_guardrail_passed=fact_passed,
-                    first_ttft_ms=first_ttft_ms,
-                )
-                if run_judge:
-                    schedule_async_rubric_judge(
+            async def _run_stateless_backlink() -> None:
+                try:
+                    sig_res = await detect_and_backlink_session_signals_async(
                         telemetry,
-                        trace_id=effective_trace_id,
                         session_id=session_key,
-                        user_message=message,
-                        assistant_reply=output,
-                        selected_lane=selected_lane,
-                        tool_events=tool_events_snapshot,
+                        current_trace_id=effective_trace_id,
+                        current_user_message=message,
+                        user_corrected=user_corrected,
+                        redis_client=getattr(c, "redis", None),
                     )
+                    if isinstance(sig_res, dict) and sig_res.get("reformulated_prev_trace_id"):
+                        for exp_name, var_name in ab_variants.items():
+                            observe_ab_tool_event(exp_name, var_name, "query_reformulation")
+                except Exception as exc:
+                    logger.warning("Async stateless session backlink failed: {}", exc)
+
+            try:
+                asyncio.get_running_loop().create_task(_run_stateless_backlink())
+                record_backlink_fn = None
+            except RuntimeError:
+                from Mojing.infra.eval_rubrics import detect_and_backlink_session_signals
+
+                record_backlink_fn = detect_and_backlink_session_signals
 
         def _export_langfuse_sync() -> None:
             try:
@@ -771,12 +731,16 @@ async def _run_main_turn_inner(
                 if det_scores and hasattr(telemetry, "score_turn"):
                     telemetry.score_turn(langfuse_trace, scores=det_scores)
                 if record_backlink_fn is not None:
-                    record_backlink_fn(
+                    sig_res = record_backlink_fn(
                         telemetry,
                         session_id=session_key,
                         current_trace_id=effective_trace_id,
+                        current_user_message=message,
                         user_corrected=user_corrected,
                     )
+                    if isinstance(sig_res, dict) and sig_res.get("reformulated_prev_trace_id"):
+                        for exp_name, var_name in ab_variants.items():
+                            observe_ab_tool_event(exp_name, var_name, "query_reformulation")
                 telemetry.finish_trace(
                     langfuse_trace,
                     output_text=redact_for_observability(output) if isinstance(output, str) else output,
@@ -788,7 +752,6 @@ async def _run_main_turn_inner(
                         "tool_calls": int(tool_stats.get("calls") or 0),
                         "tool_failures": int(tool_stats.get("failures") or 0),
                         "router_escalated": router_escalated,
-                        "judge_sampling_reason": judge_sampling_reason,
                         "prompt_name": prompt_name,
                         "prompt_version": prompt_version,
                         "prompt_label": prompt_label,
@@ -1059,30 +1022,6 @@ async def _run_main_turn_inner(
                             event_id,
                             exc,
                         )
-
-            if visible_reply and c.runtime is not None:
-                recent_messages = loop.messages_since_absolute(messages_before)
-                prior_messages_end = loop.local_index_for_absolute(messages_before)
-                recent_qa = build_recent_qa_context(loop.messages[:prior_messages_end])
-                turn_facts = await collect_turn_facts(
-                    c,
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    since_ms=turn_started_ms,
-                    messages=recent_messages,
-                    tool_result_events=tool_result_events,
-                )
-                await enqueue_post_turn_tasks(
-                    c,
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    user_message=message,
-                    assistant_reply=visible_reply,
-                    main_assistant_reply=main_reply,
-                    media=media,
-                    recent_qa=recent_qa,
-                    **turn_facts,
-                )
 
             if terminal_done_pending and not terminal_error_sent:
                 await queue.put(on_done())

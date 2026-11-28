@@ -28,7 +28,9 @@ LONG_TEXT_UPLOAD_HINT_TOKENS = 600
 if TYPE_CHECKING:
     from Mojing.harness.readiness.deep_report import DeepReportReadiness
     from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
-    from Mojing.storage.completion_event_repo import CompletionEventRepository
+    from Mojing.storage.postgres_completion_event_repo import (
+        PostgresCompletionEventRepository as CompletionEventRepository,
+    )
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
@@ -134,7 +136,7 @@ class DocumentContextProvider:
             if not content or not content.strip():
                 continue
             cleaned = content.strip()
-            if spec.doc_name in ("USER.md", "SKIN_NOTES.md"):
+            if spec.doc_name == "USER.md":
                 cleaned = filter_expired_user_memory(
                     cleaned,
                     has_realtime_location=has_realtime_location,
@@ -653,17 +655,8 @@ class ImageUploadAttentionProvider:
         return [
             AttentionPacket(
                 content=(
-                    "【本轮图片状态】用户本轮上传了图片，你必须先看图判断。\n"
-                    "1. 如果是清晰的完整正脸照：\n"
-                    "   - 在调用 analyze_image 之前，只允许输出一句肉眼可见的轻量观察，例如痘痘、泛红、黑眼圈、肤色状态；不要下诊断结论。\n"
-                    "   - 调用 analyze_image 之前，禁止说“我帮你提交/开始/进行图片分析”，禁止说“结果出来后同步”，禁止提肌肤日记或护肤建议。\n"
-                    "   - 然后调用 analyze_image；返回后再告诉用户图片分析已经提交，结果出来后会同步。\n"
-                    "2. 如果是清晰的局部面部/肤况特写（如仅拍了脸颊、额头、下巴、鼻翼、眼周或局部痘印/泛红，能看清皮肤细节）：\n"
-                    "   - 如果用户没有明确要求“做深度报告”或“记录肌肤日记”，不要因为没露全脸就拒绝对话！\n"
-                    "   - 直接基于画面中可见的局部肤况给出温和的观察和针对性护理建议，并在结尾轻声提示：如需生成完整全脸肌肤档案或深度报告，再补充一张清晰正脸照即可。\n"
-                    "   - 如果用户明确要求“做深度报告/肌肤日记”，再说明深度建档需要全脸对照，请用户补拍一张清晰正脸照。\n"
-                    "3. 如果是护肤品或化妆品产品图：直接看图读出清晰可见的品牌与产品全称，温和向用户确认一次（如“看到这支是 XX 品牌 XX 产品，确认要添加到护肤柜吗？”），本轮严禁调用 analyze_image，也不要在未确认前调用 mutate_skincare_cabinet 或声称已入柜；无需先调 load_skill 浪费一轮。\n"
-                    "4. 仅当图片严重模糊、过暗看不清，或与皮肤/护肤品完全无关时，才不调用分析工具，礼貌请用户补充清晰照片。"
+                    "【本轮图片状态】用户本轮上传了新图片，请先看图辨别类型（完整正脸照 / 局部肤况特写 / 护肤品包装图 / 模糊无关图）"
+                    "并严格按 Agent.md 与 TOOL.md 规范处理；用户未明确要求时切勿承诺生成肌肤日记或深度报告。"
                 ),
                 source=self.source,
                 priority=self.priority,
@@ -1572,7 +1565,6 @@ def main_agent_document_specs() -> list[DocumentContextSpec]:
 
     return [
         DocumentContextSpec("USER.md", _plain_document),
-        DocumentContextSpec("SKIN_NOTES.md", _plain_document),
         DocumentContextSpec("SOUL.md", _format_soul_document),
     ]
 
@@ -1694,7 +1686,7 @@ async def _selfie_age_note(
     if last_time is None:
         return None
 
-    now = datetime.utcnow()
+    now = datetime.now(UTC).replace(tzinfo=None)
     if last_time.tzinfo is not None:
         now = datetime.now(UTC)
 

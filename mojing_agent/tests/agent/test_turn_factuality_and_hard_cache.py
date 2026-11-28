@@ -259,9 +259,7 @@ class ContextAndGraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
             "flush_safety_gate": AsyncMock(),
             "mark_simple_done": MagicMock(),
         }
-        with patch("Mojing.infra.semantic_cache.TimeScopedSemanticCache.lookup", new_callable=AsyncMock) as mock_lookup, \
-             patch("Mojing.infra.semantic_cache.TimeScopedSemanticCache.store", new_callable=AsyncMock) as mock_store, \
-             patch.dict("os.environ", {"VOLCENGINE_API_KEY": "test-key"}), \
+        with patch.dict("os.environ", {"VOLCENGINE_API_KEY": "test-key"}), \
              patch.object(VolcengineChatModel, "astream", _fake_astream):
             await run_self_hosted_main_turn(
                 message="今天天气怎么样",
@@ -271,8 +269,6 @@ class ContextAndGraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
             )
 
         ctx["mark_simple_done"].assert_called_once()
-        mock_lookup.assert_not_awaited()
-        mock_store.assert_not_awaited()
 
     async def test_concurrent_sessions_do_not_cross_contaminate_factuality_or_sse_stream(self) -> None:
         checkpointer = InMemorySaver()

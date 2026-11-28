@@ -2231,3 +2231,68 @@
   font-size: 15px;
   margin-left: 6px;
 }
+
+// 重进会话或未决决策卡被新消息顶走时，在输入框上方展示轻量非打断待办胶囊条
+.pending-decision-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 250, 248, 0.96);
+  border: 1px solid rgba(196, 145, 126, 0.32);
+  box-shadow: 0 2px 8px rgba(141, 78, 64, 0.08);
+  box-sizing: border-box;
+}
+
+.pending-decision-pill__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pending-decision-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c4735e;
+  flex-shrink: 0;
+}
+
+.pending-decision-pill__text {
+  font-size: 12px;
+  font-weight: 500;
+  color: #5c403a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pending-decision-pill__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.pending-decision-pill__btn {
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+
+.pending-decision-pill__btn--primary {
+  font-weight: 600;
+  color: #ffffff;
+  background: #b86f5c;
+}
+
+.pending-decision-pill__btn--ghost {
+  color: #8b746f;
+  background: transparent;
+}

@@ -150,7 +150,7 @@ class ContextBudgetPolicy:
         "personal_memory",
     )
     max_attention_tokens: int = 900
-    max_history_tokens: int = 6000
+    max_history_tokens: int = 2200
 
 
 @dataclass(slots=True)

@@ -27,7 +27,7 @@ def test_resolve_mini_chat_model_reuses_container_singleton():
     m1 = _resolve_mini_chat_model(container, fallback_chat_model=fallback)
     m2 = _resolve_mini_chat_model(container, fallback_chat_model=fallback)
     assert m1 is m2
-    assert getattr(container, "_langgraph_mini_chat_model", None) is m1
+    assert getattr(container, "_cached_mini_chat_model", None) is m1
 
 
 @pytest.mark.asyncio

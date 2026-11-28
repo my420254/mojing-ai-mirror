@@ -1,6 +1,6 @@
 # ADR-0002: 重型异步任务采用 PG Transactional Outbox + 现有 Kafka + DLQ
 
-- **Status**: Accepted
+- **Status**: Accepted (Updated by [ADR-0008](./ADR-0008-three-tier-memory-and-single-agent-convergence.md)：内部任务已收口至 PG DB-First + `InMemoryTaskQueue`，并下线 `dream` 任务)
 - **Date**: 2026-11-18
 
 ## Context

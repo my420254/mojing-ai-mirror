@@ -109,6 +109,11 @@ class MojingSessionLoop:
         self.messages: list[Message] = list(messages or [])
         self.history_offset = history_offset
         self.consolidated_from = consolidated_from
+        self.last_usage: dict[str, int] = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+        }
 
     @property
     def absolute_message_count(self) -> int:
@@ -143,6 +148,7 @@ class MojingSessionLoop:
         **_: Any,
     ) -> AsyncIterator[LoopEvent]:
         meta = dict(context_metadata or {})
+        self.last_usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
         sess_key = str(meta.get("session_key") or meta.get("tenant_key") or "__default__")
         seen_lifecycles: set[int] = set()
         for lc in (
@@ -449,6 +455,20 @@ class MojingSessionLoop:
                 yield ErrorEvent(message=str(exc))
                 return
 
+            um = (
+                getattr(full_msg, "usage_metadata", None)
+                if full_msg is not None
+                else None
+            )
+            if not isinstance(um, dict) or not (
+                um.get("input_tokens") or um.get("output_tokens")
+            ):
+                um = getattr(step_model, "_last_usage", None)
+            if isinstance(um, dict):
+                self.last_usage["input_tokens"] += int(um.get("input_tokens") or 0)
+                self.last_usage["output_tokens"] += int(um.get("output_tokens") or 0)
+                self.last_usage["total_tokens"] += int(um.get("total_tokens") or 0)
+
             tool_calls = (
                 list(getattr(full_msg, "tool_calls", None) or [])
                 if full_msg is not None
@@ -594,6 +614,37 @@ class MojingSessionLoop:
                     result=t_content,
                     arguments=dict(t_args) if isinstance(t_args, dict) else None,
                 )
+
+            # 异步 durable 工具（如 deep_research / analyze_image / generate_skin_diary）单次提交成功后
+            # 直接输出确定的用户确认文案，省去第 2 轮多余的大模型复述往返。
+            if (
+                len(prepared_calls) == 1
+                and prepared_calls[0][3] == "run"
+                and not str(getattr(full_msg, "content", "") or "").strip()
+                and getattr(tools_map.get(prepared_calls[0][0]), "execution_mode", "") == "durable"
+            ):
+                import json as _json
+
+                try:
+                    _parsed = _json.loads(t_content)
+                except (_json.JSONDecodeError, TypeError) as exc:
+                    logger.debug("Durable fast-reply JSON parse skipped: {}", exc)
+                    _parsed = None
+                if (
+                    isinstance(_parsed, dict)
+                    and _parsed.get("ok") is True
+                    and _parsed.get("action") == "submitted"
+                ):
+                    fast_reply = str(_parsed.get("message_focus") or "").strip()
+                    if fast_reply:
+                        yield TextEvent(token=fast_reply)
+                        ai_fast = AssistantMessage(content=fast_reply)
+                        if persist_user_input:
+                            self.messages.append(ai_fast)
+                        else:
+                            in_turn.append(ai_fast)
+                        yield DoneEvent(result=fast_reply)
+                        return
 
             if all_dupes_this_iter:
                 consecutive_dupe_turns += 1

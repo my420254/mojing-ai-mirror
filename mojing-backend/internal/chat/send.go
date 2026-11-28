@@ -230,8 +230,7 @@ func (h *Handler) streamChatMessage(
 		Metadata:        agentMetadata,
 		Location:        agentLocation,
 		ProjectCard: func(messageCard map[string]any, eventID string) (map[string]any, error) {
-			bodyText, _ := messageCard["body"].(string)
-			_, _, err := h.appendAgentMessageWithCard(ctx, userID, sessionID, bodyText, eventID, "business_event", "", traceID, messageCard)
+			_, _, err := h.appendAgentMessageWithCard(ctx, userID, sessionID, "", eventID, "business_event", "", traceID, messageCard)
 			return messageCard, err
 		},
 	}, write)
@@ -253,8 +252,6 @@ func (h *Handler) streamChatMessage(
 			text := ""
 			if i == 0 {
 				text = result.AssistantText
-			} else if messageCard != nil {
-				text, _ = messageCard["body"].(string)
 			}
 			replyKey := ""
 			if streamKey != "" {

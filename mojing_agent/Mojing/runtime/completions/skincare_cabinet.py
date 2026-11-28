@@ -84,10 +84,47 @@ class SkincareCabinetCompletionCoordinator:
             output_json=output_patch,
         )
         if product_id:
-            await self._dispatch_obligations(
-                task=updated, envelope=envelope, payload=payload, product_id=product_id
-            )
+            if product and int(product.get("in_cabinet") or 0) == 1:
+                await self._cancel_pending_record_obligations(
+                    task=updated, envelope=envelope, payload=payload
+                )
+            else:
+                await self._dispatch_obligations(
+                    task=updated, envelope=envelope, payload=payload, product_id=product_id
+                )
         return updated
+
+    async def _cancel_pending_record_obligations(
+        self,
+        *,
+        task: Any,
+        envelope: dict[str, Any],
+        payload: dict[str, Any],
+    ) -> None:
+        if self.obligation_repo is None:
+            return
+        cancel_fn = getattr(self.obligation_repo, "cancel_pending", None)
+        if not callable(cancel_fn):
+            return
+        tenant_key = _text(
+            payload.get("user_id")
+            or envelope.get("user_id")
+            or _field(task, "tenant_key")
+        )
+        if not tenant_key:
+            return
+        try:
+            await cancel_fn(
+                tenant_key=tenant_key,
+                session_key=None,
+                action_type="confirm_skincare_cabinet_record",
+            )
+        except Exception as exc:
+            logger.warning(
+                "skincare cabinet obligation cancel_pending failed: tenant={} err={}",
+                tenant_key,
+                exc,
+            )
 
     async def handle_failed(
         self,

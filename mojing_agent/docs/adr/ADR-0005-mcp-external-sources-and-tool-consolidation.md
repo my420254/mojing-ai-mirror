@@ -1,6 +1,6 @@
 # ADR-0005: 外部检索 FastMCP 边界、cron_schedule 合并、InjectedToolArg 注入与锚点压缩
 
-- **Status**: Accepted
+- **Status**: Partially Superseded by [ADR-0008](./ADR-0008-three-tier-memory-and-single-agent-convergence.md)（Decision 1/2/4 保持有效；Decision 3 未启用的 FastMCP 外部源包装层已下线，统一走进程内 `ToolExecutionRuntime`）
 - **Date**: 2026-11-18
 
 ## Context

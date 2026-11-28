@@ -160,12 +160,25 @@ export async function runIncrementalRefresh(
               && (!sendMs || !row.sentAtMs || Math.abs(row.sentAtMs - sendMs) <= 120000),
           )
           if (photo) {
+            const photoIdx = currentRaw.indexOf(photo)
             const serverPhoto = historyRows.find((item) => item.role === 'user')
+            const serverPhotoMs = (serverPhoto && serverPhoto.sentAtMs) || sendMs || 0
             if (serverPhoto) {
               serverPhoto.photoTaskId = photo.photoTaskId
               serverPhoto.photoDecisionId = photo.photoDecisionId
               if (photo.remoteImageUrl && !serverPhoto.remoteImageUrl) serverPhoto.remoteImageUrl = photo.remoteImageUrl
               if (photo.mediaAssetId && !serverPhoto.mediaAssetId) serverPhoto.mediaAssetId = photo.mediaAssetId
+            }
+            if (photoIdx >= 0 && serverPhotoMs > 0) {
+              let offset = 1
+              for (let idx = photoIdx + 1; idx < currentRaw.length; idx++) {
+                const trailing = currentRaw[idx]
+                if (!trailing || removedLocalKeys.has(String(trailing.msgKey || ''))) continue
+                if (!trailing.sentAtMs || trailing.sentAtMs <= serverPhotoMs) {
+                  trailing.sentAtMs = serverPhotoMs + offset
+                  offset += 1
+                }
+              }
             }
             const override = host._photoCompactOverrides[photo.msgKey || '']
             if (override !== undefined) host._photoCompactOverrides[msgId] = override

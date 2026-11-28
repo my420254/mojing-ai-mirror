@@ -26,7 +26,6 @@ def test_load_active_tools_matches_main_agent_and_excludes_deprecated_fragments(
         "query_weather",
         "list_skincare_cabinet",
         "load_skill",
-        "unload_skill",
         "check_runtime_status",
         "mutate_skincare_cabinet",
         "analyze_image",

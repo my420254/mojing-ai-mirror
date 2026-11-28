@@ -134,7 +134,7 @@ def test_g_obs_02_bad_case_correction_export_and_prompt_ab_comparison() -> None:
         classify_trace_bad_case,
         export_bad_cases_to_golden_format,
     )
-    from eval.run_prompt_iteration_experiment import compare_prompt_versions
+    from eval.rubrics import compare_prompt_versions
     from Mojing.infra.ab_experiment import is_user_correction_message
     from Mojing.infra.eval_rubrics import compute_deterministic_turn_scores
 

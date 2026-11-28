@@ -211,11 +211,11 @@ class OutboxDispatcherUnitTest(unittest.IsolatedAsyncioTestCase):
         # 验证 Redis/TaskQueue 里没有任何深度分析消息！
         self.assertEqual(len(queue._queues["deep_research"]._queue), 0)
 
-        # 2. 提交内部任务 (postprocess)
+        # 2. 提交内部任务 (memory_extract)
         internal_task = TaskEnvelope(
             task_id="task-internal-verify",
-            task_type="postprocess",
-            stream="postprocess",
+            task_type="memory_extract",
+            stream="memory_extract",
             payload={"tenant_key": "user-test"},
             tenant_key="user-test",
         )
@@ -223,7 +223,7 @@ class OutboxDispatcherUnitTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(internal_qid.startswith("mem-"))
 
         # 验证内部任务真实进入了队列！
-        self.assertEqual(len(queue._queues["postprocess"]._queue), 1)
+        self.assertEqual(len(queue._queues["memory_extract"]._queue), 1)
 
     async def test_outbox_poller_lifecycle(self) -> None:
         poller = OutboxPoller(self.dispatcher, poll_interval_s=0.1)

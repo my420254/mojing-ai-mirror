@@ -9,7 +9,7 @@ from loguru import logger
 
 from Mojing.llm.base import LLMProvider
 from Mojing.llm.messages import UserMessage
-from Mojing.product_resolver.bm25 import BM25
+from Mojing.rag.zh_tokenizer import BM25
 from Mojing.services.image_download import (
     ImageDownloadError,
     fresh_download_url,

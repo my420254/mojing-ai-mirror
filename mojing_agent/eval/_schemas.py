@@ -29,7 +29,6 @@ ACTIVE_MAIN_AGENT_TOOL_NAMES: frozenset[str] = frozenset(
         "query_weather",
         "list_skincare_cabinet",
         "load_skill",
-        "unload_skill",
         "check_runtime_status",
         "mutate_skincare_cabinet",
         "analyze_image",

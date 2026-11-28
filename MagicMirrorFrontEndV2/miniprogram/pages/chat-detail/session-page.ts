@@ -3,6 +3,7 @@ import { applyHubResultCacheTimes, readHubResultCache } from '../../utils/hub-re
 import { setNextPageTrigger, trackAction } from '../../utils/behavior-tracker'
 import {
   ChatApi,
+  resetUnauthorizedLocationCache,
   type ChatMessageVO,
   type HardwareDialogueSegment,
 } from '../../api/chat'
@@ -81,8 +82,12 @@ import {
 } from './controllers/composer-keyboard-controller'
 import {
   confirmHubDecisionAfterResponse,
+  derivePendingDecisionBanner,
+  dismissPendingDecisionBanner,
   handleGuideTryPrompt,
   handleHubDecisionOptionTap,
+  locatePendingDecisionCard,
+  type PendingDecisionBanner,
 } from './controllers/hub-decision-controller'
 import {
   applyServerFunctionCard,
@@ -323,6 +328,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _chatAccountId: '',
   _chatAccountVersion: 0,
   _liveDecisionCardTimes: {} as Record<string, number>,
+  _dismissedPendingDecisionCardIds: null as unknown as Set<string>,
   _manualStopSending: false,
   _isUnloading: false,
   /** 键盘高度监听回调引用，用于 onHide 时精确注销 */
@@ -450,6 +456,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   data: {
     hubReadyResultVisible: false,
+    pendingDecisionBanner: null as PendingDecisionBanner | null,
     photoSizes: {} as Record<string, { width: number; height: number }>,
     preparation: null as { skin: boolean; product: boolean; count: number; expanded: boolean } | null,
     statusBarHeight: 0,
@@ -1063,7 +1070,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     callback?: () => void,
   ) {
     if (!(this.data.fromHub && this.data.type === 'genie')) {
-      this.setData({ messages: this.data.type === 'genie' ? withTimeDividers(this._composeHardwareMessages(stripTimeMessages(messages))) : messages, ...(extra || {}) }, callback)
+      const nextVisible = this.data.type === 'genie' ? withTimeDividers(this._composeHardwareMessages(stripTimeMessages(messages))) : messages
+      const nextBanner = this.data.type === 'genie'
+        ? derivePendingDecisionBanner(nextVisible, nextVisible, this._dismissedPendingDecisionCardIds)
+        : null
+      this.setData({ messages: nextVisible, pendingDecisionBanner: nextBanner, ...(extra || {}) }, callback)
       return
     }
     const previousWindow = stripTimeMessages(this.data.messages as ChatMessage[]).filter((item) => !isHardwarePresentationMessage(item))
@@ -1457,6 +1468,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           } else {
             this.setData({
               messages: cachedMessages,
+              pendingDecisionBanner: derivePendingDecisionBanner(
+                cachedMessages,
+                cachedMessages,
+                this._dismissedPendingDecisionCardIds,
+              ),
               historyLoading: false,
               scrollToId: `msg-${cachedMessages.length - 1}`,
             }, () => {
@@ -1593,8 +1609,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           this._injectHubHardwareHandoffMessage(this.data.hubHardwareHandoff)
           void this.refreshPreparation()
         } else {
+          const nextVisible = withTimeDividers(this._composeHardwareMessages(stripTimeMessages(messages)))
           this.setData({
-            messages: withTimeDividers(this._composeHardwareMessages(stripTimeMessages(messages))),
+            messages: nextVisible,
+            pendingDecisionBanner: derivePendingDecisionBanner(
+              nextVisible,
+              nextVisible,
+              this._dismissedPendingDecisionCardIds,
+            ),
             historyLoading: false,
             historyPageNo: 1,
             hasMoreHistory: 1 * 40 < total,
@@ -1732,12 +1754,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._hubNeedsRebootstrap = true
     this._hubPreambleDismissed = false
     this._hubDismissedInfoKeys = new Set(readHubDismissedInfoKeys())
+    this._dismissedPendingDecisionCardIds = new Set<string>()
     this._hubEntryBoundaryMs = Date.now()
     this._photoCompactOverrides = {}
     this.setData({
       messages: [], generationProgressCards: [], hubFunctionCards: [],
       hubPreamble: null, hubPreviousRound: null, hubHardwareHandoff: null,
-      hubReadyResultVisible: false,
+      hubReadyResultVisible: false, pendingDecisionBanner: null,
       hubViewingHistory: true, historyPageNo: 1, hasMoreHistory: false,
       loadingMoreHistory: false, genieChatNeedLogin: true, historyLoading: false,
       genieSending: false, genieAwaitingFirstVisibleToken: false,
@@ -1746,6 +1769,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   onShow() {
+    resetUnauthorizedLocationCache()
     if (asHubTab) {
       syncCustomTabBarForPage(this, 'chat')
       this._scheduleHubTabBarInsetSync(0)
@@ -2597,6 +2621,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   _confirmHubDecisionAfterResponse(cardId?: string, optionId?: string) {
     confirmHubDecisionAfterResponse(this, cardId, optionId)
+  },
+
+  async onPendingDecisionLocateTap() {
+    return locatePendingDecisionCard(this)
+  },
+
+  onPendingDecisionDismissTap() {
+    dismissPendingDecisionBanner(this)
   },
 
   onHubSuggestionTap(e: WechatMiniprogram.TouchEvent) {

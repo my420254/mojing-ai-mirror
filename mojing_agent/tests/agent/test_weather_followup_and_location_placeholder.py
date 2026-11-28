@@ -29,19 +29,19 @@ from Mojing.tools.weather import (  # noqa: E402
 )
 
 
-class _DummyMcpHub:
+class _DummyWeatherService:
     def __init__(self) -> None:
-        self.calls: list[tuple[str, dict]] = []
+        self.calls: list[dict] = []
 
-    async def call_tool(self, name: str, args: dict):
-        self.calls.append((name, args))
-        return SimpleNamespace(ok=True, content='{"ok": true}')
+    async def query(self, **kwargs):
+        self.calls.append(dict(kwargs))
+        return {"ok": True, "location": kwargs.get("location", "")}
 
 
 class TestWeatherFollowupAndLocationPlaceholder(unittest.IsolatedAsyncioTestCase):
     async def test_query_weather_tool_resolves_placeholder_via_contextvar_and_resets_cleanly(self) -> None:
-        hub = _DummyMcpHub()
-        tool = QueryWeatherTool(mcp_hub=hub)
+        svc = _DummyWeatherService()
+        tool = QueryWeatherTool(weather_service=svc)
         self.assertFalse(tool.cacheable)
         self.assertEqual(AUTHORIZED_LOCATION_PLACEHOLDER, "current")
 
@@ -55,7 +55,7 @@ class TestWeatherFollowupAndLocationPlaceholder(unittest.IsolatedAsyncioTestCase
             reset_turn_authorized_location(token)
 
         self.assertEqual(
-            [args["location"] for _, args in hub.calls],
+            [call["location"] for call in svc.calls],
             ["41.6772,123.4631", "41.6772,123.4631", "41.6772,123.4631", "北京"],
         )
 

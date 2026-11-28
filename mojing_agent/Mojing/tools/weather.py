@@ -123,9 +123,7 @@ class QueryWeatherTool(Tool):
         timeout_s: float = 3.0,
         transport: Any | None = None,
         weather_service: VolcengineWeatherSearchService | None = None,
-        mcp_hub: Any | None = None,
     ) -> None:
-        self._mcp_hub = mcp_hub
         self._weather_service = weather_service or VolcengineWeatherSearchService(
             api_url=api_url,
             api_key=api_key,
@@ -157,11 +155,6 @@ class QueryWeatherTool(Tool):
                     ensure_ascii=False,
                 ),
                 ok=False,
-            )
-        if self._mcp_hub is not None:
-            return await self._mcp_hub.call_tool(
-                "mojing_weather_query",
-                {"location": resolved_location, "focus": focus, "time_scope": time_scope},
             )
         payload = await self._weather_service.query(
             location=resolved_location,

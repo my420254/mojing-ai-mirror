@@ -117,15 +117,15 @@ def test_dual_md_personal_doc_burn_cascade_and_ttl_filtering(tmp_path: Path) -> 
             assert "水杨酸不耐受" in user_md
             assert "## Learned Skin Profile" in user_md
 
-            # Write SKIN_NOTES.md and verify DocumentContextProvider injects both & strips expired items
+            # Verify DocumentContextProvider injects USER.md only (SKIN_NOTES.md retired) & strips expired items
             await doc_repo.set(
                 uid,
                 "SKIN_NOTES.md",
-                "# 肤况演变与用妆反馈\n- 11/25 测肤：鼻翼黑头较上周减轻 [来源: report_1125]\n- 临时泛红 [expires_at=2020-01-01]",
+                "# 肤况演变与用妆反馈\n- 11/25 测肤：鼻翼黑头较上周减轻 [来源: report_1125]",
             )
             spec_names = [s.doc_name for s in main_agent_document_specs()]
             assert "USER.md" in spec_names
-            assert "SKIN_NOTES.md" in spec_names
+            assert "SKIN_NOTES.md" not in spec_names
 
             provider = DocumentContextProvider(
                 document_repo=doc_repo,
@@ -139,8 +139,7 @@ def test_dual_md_personal_doc_burn_cascade_and_ttl_filtering(tmp_path: Path) -> 
             assert "甲基异噻唑啉酮" in combined
             assert "备孕期" in combined
             assert "医美术后泛红期" not in combined
-            assert "11/25 测肤：鼻翼黑头较上周减轻" in combined
-            assert "临时泛红" not in combined
+            assert "11/25 测肤：鼻翼黑头较上周减轻" not in combined
 
             # Cascade delete personal_doc: removes only doc-patch-909 lines, preserves oral chat & Learned Skin Profile
             await worker.delete_doc(tenant_key=uid, doc_id=doc_id)
@@ -159,102 +158,56 @@ def test_dual_md_personal_doc_burn_cascade_and_ttl_filtering(tmp_path: Path) -> 
     asyncio.run(_run())
 
 
-def test_dream_apply_document_update_boundaries_and_safety_redline_guard() -> None:
-    from Mojing.subagent.dream.tools import ApplyDocumentUpdateTool
-
-    dsn = _get_pg_dsn()
+def test_memory_keeper_supersede_returns_only_active_items() -> None:
+    from Mojing.memory.keeper import MemoryKeeper
 
     async def _run() -> None:
-        pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2, timeout=3.0)
-        uid = "00000000-0000-0000-0000-000000000910"
-        invalidated: list[tuple[str, str]] = []
+        class _InMemStore:
+            def __init__(self) -> None:
+                self._tenant_key = "u_keeper"
+                self._source = "main"
+                self._items: dict[str, dict[str, str]] = {}
 
-        class _SpyRedis:
-            async def get(self, _k: str):
-                return None
+            async def get_active(self, key: str):
+                from types import SimpleNamespace
 
-            async def set(self, _k: str, _v: str, ex: int | None = None):
-                del ex
+                row = self._items.get(key)
+                if not row or row["state"] != "active":
+                    return None
+                return SimpleNamespace(key=key, content=row["content"], description=row["desc"])
+
+            async def store(self, key: str, content: str, *, description: str = "", **_kwargs):
+                self._items[key] = {"content": content, "desc": description, "state": "active"}
+
+            async def supersede(self, old_key: str, *, new_key: str = "") -> bool:
+                del new_key
+                row = self._items.get(old_key)
+                if not row or row["state"] != "active":
+                    return False
+                row["state"] = "outdated"
                 return True
 
-            async def delete(self, key: str):
-                invalidated.append(("del", key))
-                return 1
+            async def retrieve(self, **_kwargs):
+                from types import SimpleNamespace
 
-        doc_repo = DocumentRepository(_PoolDBAdapter(pool), redis_client=_SpyRedis())
-        try:
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "DELETE FROM agent.agent_documents WHERE user_id = $1", uid
-                )
+                return [
+                    SimpleNamespace(key=k, content=v["content"], description=v["desc"])
+                    for k, v in self._items.items()
+                    if v["state"] == "active"
+                ]
 
-            await doc_repo.set(
-                uid,
-                "USER.md",
-                "## identity\n\n昵称：小镜\n\n## skin\n\n- 酒精过敏 [来源: 斑贴报告 doc_1]\n- 孕哺期 [来源: 对话确认 | expires_at=2099-06-01]\n\n## Learned Skin Profile\n\n- 主要肤况：干敏",
-            )
-            invalidated.clear()
-
-            tool = ApplyDocumentUpdateTool(document_repo=doc_repo, tenant_key=uid)
-
-            # Boundary 1: missing evidence_refs -> rejected
-            r_no_ev = await tool.execute(
-                doc_name="SKIN_NOTES.md",
-                content="- 肤况稳定",
-                reason="整理近期趋势",
-                evidence_refs={},
-            )
-            assert not r_no_ev.ok
-
-            # Boundary 2: SKIN_NOTES.md > 800 chars (N+1 = 801) -> rejected; N = 800 -> accepted
-            r_801 = await tool.execute(
-                doc_name="SKIN_NOTES.md",
-                content="测" * 801,
-                reason="超长测试",
-                evidence_refs={"task_ids": ["t-1"]},
-            )
-            assert not r_801.ok
-
-            exact_800 = "# 肤况演变\n- " + ("稳" * (800 - len("# 肤况演变\n- ")))
-            assert len(exact_800) == 800
-            r_800 = await tool.execute(
-                doc_name="SKIN_NOTES.md",
-                content=exact_800,
-                reason="刚好800字边界",
-                evidence_refs={"task_ids": ["t-1"]},
-            )
-            assert r_800.ok
-            assert await doc_repo.get(uid, "SKIN_NOTES.md") == exact_800
-            assert any("SKIN_NOTES.md" in k for _, k in invalidated)
-
-            # Boundary 3: Attempting to silently drop active [来源: ...] safety redline in USER.md##skin -> rejected unless superseded_redlines explicitly confirmed
-            r_drop_redline = await tool.execute(
-                doc_name="USER.md",
-                section="skin",
-                content="- 换季轻微干痒",
-                reason="精简描述",
-                evidence_refs={"ledger_ids": ["l-1"]},
-            )
-            assert not r_drop_redline.ok
-
-            # Preserving active safety redlines while reconciling skin section -> accepted & Learned Skin Profile intact
-            r_valid_user = await tool.execute(
-                doc_name="USER.md",
-                section="skin",
-                content="- 酒精过敏 [来源: 斑贴报告 doc_1]\n- 孕哺期 [来源: 对话确认 | expires_at=2099-06-01]\n- 近期关注两颊换季泛红 [来源: 对话账本 l-1]",
-                reason="合并两颊泛红关注并保留安全红线",
-                evidence_refs={"ledger_ids": ["l-1"]},
-            )
-            assert r_valid_user.ok
-            updated_user = await doc_repo.get(uid, "USER.md") or ""
-            assert "酒精过敏" in updated_user
-            assert "近期关注两颊换季泛红" in updated_user
-            assert "## Learned Skin Profile" in updated_user
-        finally:
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "DELETE FROM agent.agent_documents WHERE user_id = $1", uid
-                )
-            await pool.close()
+        keeper = MemoryKeeper(_InMemStore())
+        await keeper.store_fact(key="retinol_tolerance", content="0.1% A醇耐受良好", memory_type="skin")
+        out = await keeper.store_fact(
+            key="pregnancy_redline",
+            content="备孕期禁用视黄醇/A醇",
+            memory_type="allergy",
+            importance=5,
+            conflict_topics=["retinol_tolerance"],
+        )
+        assert out.status == "updated"
+        assert "retinol_tolerance" in out.superseded_keys
+        active = await keeper.memory.retrieve(query="A醇")
+        assert [item.key for item in active] == ["pregnancy_redline"]
 
     asyncio.run(_run())

@@ -1,6 +1,6 @@
 # Ticket 05: 三端跨仓全量门禁、本地双服务真链路联调与生产级终审
 
-Status: open
+Status: resolved
 Depends-On: issues/04-stateless-dockerfiles-and-three-repo-github-actions.md
 Spec: `/home/yang/mojing/.scratch/adr-0010-production-ci-cd-and-stateless-agentops/spec.md`
 

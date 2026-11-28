@@ -251,7 +251,7 @@ def _resolve_mini_chat_model(
     temperature: float = 0.5,
 ) -> Any | None:
     pool_map = (
-        getattr(container, "_langgraph_mini_chat_models", None)
+        getattr(container, "_cached_mini_chat_models", None)
         if container is not None
         else None
     )
@@ -265,7 +265,7 @@ def _resolve_mini_chat_model(
     )
     if not api_key:
         if fallback_chat_model is not None and container is not None:
-            container._langgraph_mini_chat_model = fallback_chat_model
+            container._cached_mini_chat_model = fallback_chat_model
         return fallback_chat_model
     mini_model = os.getenv(
         "VOLCENGINE_MINI_MODEL",
@@ -287,9 +287,9 @@ def _resolve_mini_chat_model(
     if container is not None:
         if not isinstance(pool_map, dict):
             pool_map = {}
-            container._langgraph_mini_chat_models = pool_map
+            container._cached_mini_chat_models = pool_map
         pool_map[key] = model
-        container._langgraph_mini_chat_model = model
+        container._cached_mini_chat_model = model
     return model
 
 
@@ -369,10 +369,34 @@ async def route_main_turn(
     )
 
 
+_CHAT_SOUL_CACHE: dict[str, str] = {}
+
+
+def _load_chat_lane_soul(prompt_surface: str) -> str:
+    surface = "device" if str(prompt_surface or "").strip().lower() == "device" else "app"
+    cached = _CHAT_SOUL_CACHE.get(surface)
+    if cached is not None:
+        return cached
+    from Mojing.config import load_workspace_section
+
+    if surface == "device":
+        from pathlib import Path
+
+        device_soul = Path(__file__).resolve().parents[1] / "workspace" / "device" / "SOUL.md"
+        text = device_soul.read_text(encoding="utf-8").strip() if device_soul.exists() else ""
+    else:
+        text = load_workspace_section("SOUL.md")
+    if not text:
+        text = "你是`魔镜`，一个温暖贴心、真诚自然的AI朋友。"
+    _CHAT_SOUL_CACHE[surface] = text
+    return text
+
+
 async def _run_chat_lane(
     *,
     message: str,
     turn_ctx: dict[str, Any],
+    tenant_key: str = "",
 ) -> None:
     c = turn_ctx["container"]
     loop = turn_ctx["loop"]
@@ -391,15 +415,35 @@ async def _run_chat_lane(
     if mini_llm is None:
         raise RuntimeError("Mini chat model is unavailable for chat lane")
 
+    soul_text = _load_chat_lane_soul(str(turn_ctx.get("prompt_surface") or "app"))
+    system_parts = [
+        soul_text,
+        "当前为日常轻快问候/闲聊轮次，用 1~2 句自然真诚的话回应即可。",
+    ]
+    eff_tenant = str(tenant_key or getattr(loop, "tenant_key", "") or "").strip()
+    doc_repo = getattr(c, "document_repo", None)
+    if eff_tenant and doc_repo is not None and hasattr(doc_repo, "get"):
+        try:
+            raw_user_md = await doc_repo.get(eff_tenant, "USER.md") or ""
+            if raw_user_md.strip():
+                from Mojing.context.providers import filter_expired_user_memory
+
+                cleaned_user_md = filter_expired_user_memory(raw_user_md.strip())
+                if cleaned_user_md:
+                    system_parts.append(
+                        "【用户核心档案（USER.md，仅供自然参考，勿生硬背诵）】\n"
+                        + cleaned_user_md[:1200]
+                    )
+        except Exception as exc:
+            logger.debug("chat lane USER.md load skipped tenant={}: {}", eff_tenant, exc)
+
     recent = [
         m
         for m in getattr(loop, "messages", [])[-4:]
         if isinstance(m, (UserMessage, AssistantMessage))
     ]
     lc_msgs = [
-        SystemMessage(
-            content="你是`魔镜`，一个温暖贴心、真诚自然的AI朋友（面向所有用户，不要使用姐妹/宝子/闺蜜等带性别偏向的称呼）。用1句自然简短的话回应用户的问候或闲聊。"
-        ),
+        SystemMessage(content="\n\n".join(system_parts)),
         *recent,
         UserMessage(content=message),
     ]
@@ -813,7 +857,7 @@ async def _execute_self_hosted_main_turn(
     )
 
     if decision.lane == RouteLane.CHAT.value:
-        await _run_chat_lane(message=message, turn_ctx=turn_ctx)
+        await _run_chat_lane(message=message, turn_ctx=turn_ctx, tenant_key=tenant_key)
         return
 
     if decision.lane == RouteLane.STANDARD.value:

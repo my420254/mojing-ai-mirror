@@ -633,7 +633,6 @@ def make_deep_research_executor(
     runtime: Any | None = None,
     document_repo: Any | None = None,
     skin_profile_repo: Any | None = None,
-    dream_wakeup: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
@@ -995,67 +994,26 @@ def make_deep_research_executor(
                 result_summary=summary,
             )
 
-            if obligation_repo is not None and runtime is not None and tenant_key:
-                try:
-                    from Mojing.runtime.obligations import (
-                        DEPENDENCY_DEEP_REPORT_SUCCEEDED,
-                        dispatch_obligations_for_dependency,
-                    )
-                    from Mojing.services.skin_profile_context import (
-                        resolve_latest_skin_profile_context,
-                    )
+            from Mojing.runtime.completions.deep_research import (
+                DeepResearchCompletionCoordinator,
+            )
 
-                    skin_profile_ctx = await resolve_latest_skin_profile_context(
-                        tenant_key=tenant_key,
-                        runtime_task_repo=runtime_task_repo,
-                        skin_profile_repo=skin_profile_repo,
-                        source_task_id=image_analysis_task_id,
-                    )
-                    await dispatch_obligations_for_dependency(
-                        obligation_repo=obligation_repo,
-                        runtime=runtime,
-                        tenant_key=tenant_key,
-                        dependency_type=DEPENDENCY_DEEP_REPORT_SUCCEEDED,
-                        source_session_key=source_session_key,
-                        profile_id=skin_profile_ctx.get("profile_id"),
-                        source_task_id=task.task_id,
-                        dependency_business_ref_type="deep_report_result",
-                        dependency_business_ref_id=report_id,
-                        document_repo=document_repo,
-                        skin_profile_context=skin_profile_ctx,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "executor.deep_research obligation dispatch failed: {}", exc
-                    )
-
-            emit_signal = getattr(dream_wakeup, "emit_business_signal", None)
-            if callable(emit_signal) and tenant_key:
-                try:
-                    await emit_signal(
-                        tenant_key=tenant_key,
-                        signal_type="deep_report_completed",
-                        source_id=report_id,
-                        reason="deep report completed",
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "executor.deep_research dream wakeup signal failed: {}", exc
-                    )
-
-            if activation_service is not None and source_session_key:
-                try:
-                    act = build_deep_report_completion_activation(
-                        tenant_key=tenant_key,
-                        source_session_key=source_session_key,
-                        report_id=report_id,
-                        task_id=task.task_id,
-                    )
-                    await activation_service.enqueue(act)
-                except Exception as exc:
-                    logger.warning(
-                        "executor.deep_research activation enqueue failed: {}", exc
-                    )
+            coordinator = DeepResearchCompletionCoordinator(
+                runtime_task_repo=runtime_task_repo,
+                activation_service=activation_service,
+                deep_research_service=deep_research_service,
+                obligation_repo=obligation_repo,
+                runtime=runtime,
+                document_repo=document_repo,
+                skin_profile_repo=skin_profile_repo,
+            )
+            await coordinator.notify_completion(
+                tenant_key=tenant_key,
+                source_session_key=source_session_key,
+                report_id=report_id,
+                task_id=task.task_id,
+                source_task_id=image_analysis_task_id,
+            )
 
             output_patch = {
                 "deepResearch": {

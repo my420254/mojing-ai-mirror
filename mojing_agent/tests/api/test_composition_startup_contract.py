@@ -57,11 +57,11 @@ class _FakePG:
 
 
 class TestCompositionStartupContract(unittest.IsolatedAsyncioTestCase):
-    async def test_build_container_wires_mcp_hub_cron_schedule_and_single_writer_skin_diary(self) -> None:
+    async def test_build_container_wires_native_tools_cron_schedule_and_single_writer_skin_diary(self) -> None:
         from Mojing.api.composition.container import build_container
 
         with (
-            patch.dict(os.environ, {"VOLCENGINE_API_KEY": "test-key", "MOJING_EXTERNAL_MCP_URL": ""}, clear=False),
+            patch.dict(os.environ, {"VOLCENGINE_API_KEY": "test-key"}, clear=False),
             patch("Mojing.api.composition.infrastructure.PostgresDatabase", _FakePG),
             patch("Mojing.api.composition.infrastructure.ensure_agent_schema", new=AsyncMock(return_value=None)),
         ):
@@ -71,7 +71,7 @@ class TestCompositionStartupContract(unittest.IsolatedAsyncioTestCase):
                 tool_names = set(reg.tool_names)
                 self.assertIn("manage_reminder", tool_names)
                 self.assertNotIn("cron_add_once", tool_names)
-                self.assertIsNone(container.mcp_hub)
+                self.assertFalse(hasattr(container, "mcp_hub"))
                 from Mojing.services.deep_research import compact_deep_research_content
 
                 compact = compact_deep_research_content({"content_json": {"overview": "ok"}})

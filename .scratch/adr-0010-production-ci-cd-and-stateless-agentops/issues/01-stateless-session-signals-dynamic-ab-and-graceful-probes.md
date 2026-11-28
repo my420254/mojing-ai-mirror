@@ -1,6 +1,6 @@
 # Ticket 01: 无状态跨实例会话信号、Redis 动态 A/B 热开关、Prometheus 导出与优雅排空探针
 
-Status: open
+Status: resolved
 Depends-On: none
 Spec: `/home/yang/mojing/.scratch/adr-0010-production-ci-cd-and-stateless-agentops/spec.md`
 

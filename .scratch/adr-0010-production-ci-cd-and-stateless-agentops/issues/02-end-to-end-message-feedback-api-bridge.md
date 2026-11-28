@@ -1,6 +1,6 @@
 # Ticket 02: 跨端用户消息赞/踩反馈 API 闭环（`mojing-backend` -> `mojing_agent`）
 
-Status: open
+Status: resolved
 Depends-On: issues/01-stateless-session-signals-dynamic-ab-and-graceful-probes.md
 Spec: `/home/yang/mojing/.scratch/adr-0010-production-ci-cd-and-stateless-agentops/spec.md`
 

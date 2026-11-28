@@ -286,38 +286,68 @@ func (h *Handler) syncTaskCardOnAgentMessage(
 	if err != nil {
 		return nil, nil, err
 	}
-	var ownerUser, ownerStatus string
+	var ownerUser, ownerStatus, ownerContentID string
 	var ownerCard []byte
 	err = tx.QueryRow(ctx, `
-		SELECT user_id::text, status, card_json
+		SELECT user_id::text, status, coalesce(content_id, ''), card_json
 		FROM backend.backend_tasks WHERE task_id=$1 AND deleted=false FOR UPDATE
-	`, taskID).Scan(&ownerUser, &ownerStatus, &ownerCard)
+	`, taskID).Scan(&ownerUser, &ownerStatus, &ownerContentID, &ownerCard)
 	if err != nil {
 		return nil, nil, err
 	}
 	if ownerUser != userID {
 		return nil, nil, httpx.NotAuthorized("TASK_FORBIDDEN")
 	}
+	incomingKind, _ := messageCard["card_kind"].(string)
+	var incomingContentID string
+	if resMap, ok := messageCard["result"].(map[string]any); ok && resMap != nil {
+		incomingContentID, _ = resMap["content_id"].(string)
+		if strings.TrimSpace(incomingContentID) == "" {
+			incomingContentID, _ = resMap["result_id"].(string)
+		}
+		incomingContentID = strings.TrimSpace(incomingContentID)
+	}
+	var ownerCardMap map[string]any
+	ownerCardKind := ""
+	if len(ownerCard) > 0 && json.Unmarshal(ownerCard, &ownerCardMap) == nil && ownerCardMap != nil {
+		ownerCardKind, _ = ownerCardMap["card_kind"].(string)
+	}
 	dismissed := card.Dismissed(string(ownerCard))
-	if !dismissed && ownerStatus != "completed" && ownerStatus != "failed" && ownerStatus != "cancelled" &&
-		(initialStatus == "completed" || initialStatus == "failed" || initialStatus == "cancelled") {
+	ownerNonTerminal := ownerStatus != "completed" && ownerStatus != "failed" && ownerStatus != "cancelled"
+	incomingTerminal := initialStatus == "completed" || initialStatus == "failed" || initialStatus == "cancelled" || incomingKind == "result"
+	needsResultPromotion := incomingKind == "result" && incomingContentID != "" && (ownerContentID == "" || ownerCardKind != "result")
+	if !dismissed && ((ownerNonTerminal && incomingTerminal) || needsResultPromotion) {
+		targetStatus := initialStatus
+		if incomingKind == "result" {
+			targetStatus = "completed"
+		}
 		var updated []byte
 		if err := tx.QueryRow(ctx, `
-			UPDATE backend.backend_tasks SET status=$2,card_json=jsonb_set(CAST($3 AS jsonb),'{revision}',to_jsonb(coalesce((card_json->>'revision')::bigint,0)+1)),retryable=$4,updated_at=now(),status_changed_at=now()
+			UPDATE backend.backend_tasks
+			SET status=$2,
+			    content_id=coalesce(nullif($5, ''), content_id),
+			    progress_percent=case when $2 = 'completed' then 100 else progress_percent end,
+			    card_json=jsonb_set(CAST($3 AS jsonb),'{revision}',to_jsonb(coalesce((card_json->>'revision')::bigint,0)+1)),
+			    retryable=$4,
+			    updated_at=now(),
+			    status_changed_at=now()
 			WHERE task_id=$1 RETURNING card_json
-		`, taskID, initialStatus, cardValue, retryable).Scan(&updated); err != nil {
+		`, taskID, targetStatus, cardValue, retryable, incomingContentID).Scan(&updated); err != nil {
 			return nil, nil, err
 		}
 		ownerCard = updated
+		ownerCardMap = nil
+		if err := json.Unmarshal(ownerCard, &ownerCardMap); err == nil && ownerCardMap != nil {
+			ownerCardKind, _ = ownerCardMap["card_kind"].(string)
+		}
 	}
-	incomingKind, _ := messageCard["card_kind"].(string)
 	if dismissed && incomingKind != "result" {
 		return nil, nil, nil
 	}
-	if !dismissed {
-		var current map[string]any
-		if json.Unmarshal(ownerCard, &current) == nil && current != nil {
-			messageCard = current
+	if !dismissed && ownerCardMap != nil {
+		// 严禁用滞后的 task 卡反向覆盖新送达的终态 result 卡
+		if !(incomingKind == "result" && ownerCardKind == "task") {
+			messageCard = ownerCardMap
 			cardValue = string(ownerCard)
 		}
 	}

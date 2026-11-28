@@ -343,8 +343,14 @@ class ResearchSkincareProductTool(Tool):
         image_url = ""
         if eff_media:
             image_url = str(eff_media[-1] or "").strip()
-        if not image_url:
-            image_url = await self._image_repo.get_latest(eff_tenant) or ""
+        if not image_url and eff_session:
+            getter = getattr(
+                self._image_repo, "get_latest_unconsumed_for_session", None
+            )
+            if callable(getter):
+                image_url = (
+                    await getter(eff_tenant, eff_session, max_age_minutes=15) or ""
+                )
 
         payload = {
             "userId": user_id,
@@ -547,9 +553,9 @@ class ConfirmSkincareCabinetRecordTool(Tool):
                 "brand": updated.get("brand"),
                 "product_name": updated.get("product_name"),
                 "message_focus": (
-                    "这款产品已经正式加入护肤柜。请告诉用户已收录成功；"
-                    "只有当当前系统上下文明确给出可用肌肤日记或皮肤画像事实时，才可以询问是否让肌肤日记助手基于新入柜产品重新评估方案；"
-                    "如果没有看到这类明确事实，不要提转交肌肤日记助手，应先引导用户上传清晰皮肤照，等基础分析完成后再生成肌肤日记。"
+                    f"已将【{updated.get('brand') or ''} {updated.get('product_name') or ''}】正式加入护肤柜。"
+                    if (updated.get("brand") or updated.get("product_name"))
+                    else "这款产品已经正式加入护肤柜。"
                 ),
                 "card": info_card(
                     card_id=f"skincare_cabinet:product:{pid}:recorded",
@@ -1615,10 +1621,12 @@ class MutateSkincareCabinetTool(Tool):
         runtime_task_repo: Any | None = None,
         runtime_services: Any | None = None,
         quota_service: Any | None = None,
+        obligation_repo: Any | None = None,
     ) -> None:
         self._cabinet_repo = cabinet_repo
         self._db = db
         self._runtime_services = runtime_services
+        self._obligation_repo = obligation_repo
         self._confirm_tool = ConfirmSkincareCabinetRecordTool(cabinet_repo=cabinet_repo)
         self._delete_tool = DeleteSkincareCabinetProductTool(
             cabinet_repo=cabinet_repo, db=db
@@ -1736,6 +1744,36 @@ class MutateSkincareCabinetTool(Tool):
             if isinstance(prepared, ToolResult):
                 return prepared
             await self._runtime_services.submit_task(prepared)
+            if self._obligation_repo is not None and tenant_key:
+                origin_session = str(origin_session_key or session_key or "").strip()
+                try:
+                    await self._obligation_repo.create_pending(
+                        tenant_key=tenant_key,
+                        session_key=origin_session or session_key,
+                        action_type="confirm_skincare_cabinet_record",
+                        dependency_type="cabinet_product_research_succeeded",
+                        payload={
+                            "source": "tool_explicit",
+                            "origin_session_key": origin_session,
+                            "dependency_ref_type": "runtime_task",
+                            "dependency_ref_id": prepared.task_id,
+                        },
+                        evidence={
+                            "user_message": f"{brand} {product_name}".strip(),
+                            "dependency_ref_id": prepared.task_id,
+                            "dependency_ref_type": "runtime_task",
+                        },
+                        dedupe_key=(
+                            f"explicit:{tenant_key}:{prepared.task_id}:confirm_skincare_cabinet_record"
+                        ),
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "mutate_skincare_cabinet obligation create_pending failed: tenant={} task_id={} err={}",
+                        tenant_key,
+                        prepared.task_id,
+                        exc,
+                    )
             return json_tool_result(
                 {
                     "ok": True,

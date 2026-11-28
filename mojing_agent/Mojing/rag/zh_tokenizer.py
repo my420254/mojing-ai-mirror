@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import math
 import re
-from typing import Sequence
+from collections import Counter
+from collections.abc import Callable, Sequence
 
 _CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
 _ASCII_CODE_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9_\-\.]*[a-zA-Z0-9]|[a-zA-Z0-9]+(?:[./\-][a-zA-Z0-9]+)*")
@@ -403,18 +405,126 @@ def segmented_lexical_coverage(query: str, text: str) -> float:
     return hit_weight / total_weight if total_weight > 0.0 else 0.0
 
 
+_BM25_PUNCT = re.compile(
+    r"[\s\u3000，。！？、；：,.!?;:()（）【】\[\]「」『』\"'“”‘’\-_/\\]+"
+)
+
+
+def normalize_bm25_text(text: str) -> str:
+    return _BM25_PUNCT.sub("", (text or "").lower())
+
+
+def bm25_ngrams(text: str, ns: tuple[int, ...] = (1, 2, 3)) -> list[str]:
+    t = normalize_bm25_text(text)
+    out: list[str] = []
+    for n in ns:
+        if len(t) >= n:
+            out.extend(t[i : i + n] for i in range(len(t) - n + 1))
+        elif n == 1:
+            out.extend(t)
+    return out
+
+
+class TokenBM25:
+
+    def __init__(
+        self,
+        docs: Sequence[str],
+        *,
+        tokenizer: Callable[[str], list[str]],
+        k1: float = 1.5,
+        b: float = 0.75,
+    ) -> None:
+        self.k1 = k1
+        self.b = b
+        self._tokenizer = tokenizer
+        docs_list = list(docs)
+        self._doc_count = len(docs_list)
+        corpus_tokens = [tokenizer(d) for d in docs_list]
+        self._doc_freqs: list[Counter[str]] = [Counter(t) for t in corpus_tokens]
+        self._doc_lens: list[int] = [len(t) for t in corpus_tokens]
+        non_empty = any(self._doc_lens)
+        if not docs_list or not non_empty:
+            self._avgdl = 0.0
+            self._idf: dict[str, float] = {}
+        else:
+            self._avgdl = sum(self._doc_lens) / self._doc_count
+            df: Counter[str] = Counter()
+            for freq_map in self._doc_freqs:
+                for term in freq_map:
+                    df[term] += 1
+            self._idf = {
+                term: math.log((self._doc_count + 1) / count)
+                for term, count in df.items()
+            }
+
+    def scores(self, query: str) -> list[float]:
+        if not self._idf:
+            return [0.0] * self._doc_count
+        q_tokens = self._tokenizer(query)
+        if not q_tokens:
+            return [0.0] * self._doc_count
+        avgdl = self._avgdl or 1.0
+        k1 = self.k1
+        b = self.b
+        out: list[float] = []
+        for idx in range(self._doc_count):
+            doc_freq = self._doc_freqs[idx]
+            dl = self._doc_lens[idx]
+            norm = k1 * (1.0 - b + b * dl / avgdl)
+            score = 0.0
+            for term in q_tokens:
+                tf = doc_freq.get(term, 0)
+                if tf <= 0:
+                    continue
+                idf = self._idf.get(term, 0.0)
+                score += idf * (tf * (k1 + 1.0)) / (tf + norm)
+            out.append(score)
+        return out
+
+
+class BM25(TokenBM25):
+
+    def __init__(
+        self,
+        docs: Sequence[str],
+        k1: float = 1.5,
+        b: float = 0.75,
+        ns: tuple[int, ...] = (1, 2, 3),
+    ) -> None:
+        self.ns = ns
+        super().__init__(
+            docs,
+            tokenizer=lambda text: bm25_ngrams(text, ns),
+            k1=k1,
+            b=b,
+        )
+
+
+def rank_bm25_texts(
+    query: str,
+    corpus: Sequence[str],
+    *,
+    k1: float = 1.5,
+    b: float = 0.75,
+) -> list[float]:
+    return TokenBM25(
+        corpus,
+        tokenizer=lambda text: tokenize_rag_terms(text, include_ngrams=True, dedupe=False),
+        k1=k1,
+        b=b,
+    ).scores(query)
+
+
 class SegmentedBM25:
 
     def __init__(self, docs: Sequence[str], k1: float = 1.5, b: float = 0.75) -> None:
-        from Mojing.product_resolver.bm25 import TokenBM25
-
         self._bm25 = TokenBM25(
             docs,
             tokenizer=lambda text: tokenize_rag_terms(text, include_ngrams=True, dedupe=False),
             k1=k1,
             b=b,
         )
-        self._engine = self._bm25._engine
         self.k1 = k1
         self.b = b
 

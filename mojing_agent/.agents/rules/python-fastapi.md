@@ -22,8 +22,8 @@ globs: "**/*.py"
    - 资格门禁、日配额阈值（8/20）与固定失败引导文案固化在代码常量里；写工具严格 Redis fail-closed 幂等与 `uncertain_after_timeout`（超时禁重试）。
 4. **缓存前缀、异步卫生与脱敏**：
    - 稳定前缀不放时间戳或动态字段，`leak_canary` 只放动态尾部；严禁打印 `.env`、DSN、手机号、租户 UUID、session id 或签名 URL。
-   - 外部 HTTP 请求必须设显式 `timeout` 与 `trust_env=False`；模型、PG、Redis 客户端在容器生命周期内复用。
-   - 冻结评测集 `eval/golden/*.py` 禁止篡改，严禁拿盲测集调 Prompt。
+   - 外部 HTTP 请求必须设显式 `timeout` 与 `trust_env=False`；模型、PG、Redis 客户端在容器生命周期内复用；业务实例保持水平无状态，跨 Worker 共享信号走 PG/Redis（带 TTL）。
+   - 严禁拿盲测集 `held_out_blind_cases.py` 调 Prompt（`eval/golden/` 只读与 `eval/regression/` Append-Only 由 CI 自动强锁）。
 
 ## 二、测试与反降标纪律
 

@@ -501,15 +501,26 @@ export async function applySkinAnalysisFromImage(
       || /^http:\/\/tmp\//i.test(fileToUpload)
       || /^https?:\/\/usr\//i.test(fileToUpload)
     uploadedPhotoUrl = hasLocalPreview ? fileToUpload : remoteImageUrl
-    host._setMessages(host._hubWorkingMessages().map((message) => (message.msgKey === userKey
-      ? {
+    const postUploadNowMs = Date.now()
+    host._setMessages(host._hubWorkingMessages().map((message) => {
+      if (message.msgKey === userKey) {
+        return {
           ...message,
           imageUrl: uploadedPhotoUrl,
           remoteImageUrl,
           mediaAssetId: uploadedAssetId,
           imageProcess: 'recognizing' as const,
+          sentAtMs: postUploadNowMs,
         }
-      : message)))
+      }
+      if (message.msgKey === aiMsgKey) {
+        return {
+          ...message,
+          sentAtMs: postUploadNowMs + 1,
+        }
+      }
+      return message
+    }))
     assertSafeImageSendPayload(sendPayload, hasLocalPreview ? fileToUpload : '')
     logSendMessageStreamPayload(sendPayload, '图片多模态')
 

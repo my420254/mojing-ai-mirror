@@ -50,7 +50,7 @@ class SkinDiaryGenerationReadiness:
                 capability="skin_diary_handoff",
                 reason="missing_context",
                 phase="blocked",
-                message_focus="当前缺少用户上下文，先不要派发肌肤日记助手。",
+                message_focus="当前缺少用户上下文，无法生成肌肤日记。",
                 facts=facts,
             )
 

@@ -44,8 +44,7 @@ class SearchSkincareKnowledgeTool(Tool):
     args_schema = SearchSkincareKnowledgeArgs
     read_only = True
 
-    def __init__(self, *, db: Any | None = None, mcp_hub: Any | None = None) -> None:
-        self._mcp_hub = mcp_hub
+    def __init__(self, *, db: Any | None = None) -> None:
         self._retriever = SkinVaultRetriever(db) if db is not None else None
 
     def concurrency_safe_for(self, params: dict[str, Any]) -> bool:
@@ -59,16 +58,6 @@ class SearchSkincareKnowledgeTool(Tool):
         response_format: str = "detailed",
         **_: Any,
     ) -> ToolResult:
-        if self._mcp_hub is not None:
-            return await self._mcp_hub.call_tool(
-                "mojing_skinvault_search",
-                {
-                    "query": query,
-                    "category": category,
-                    "top_k": top_k,
-                    "response_format": response_format,
-                },
-            )
         if self._retriever is None:
             return ToolResult(
                 ok=False,
@@ -76,7 +65,7 @@ class SearchSkincareKnowledgeTool(Tool):
                     {
                         "ok": False,
                         "error": "skinvault_db_unconfigured",
-                        "next_step": "请检查 SkinVault 数据库连接或外部 MCP 配置。",
+                        "next_step": "请检查 SkinVault 数据库连接。",
                     },
                     ensure_ascii=False,
                 ),

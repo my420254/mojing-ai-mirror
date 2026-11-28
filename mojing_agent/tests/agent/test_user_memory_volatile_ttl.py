@@ -7,9 +7,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from Mojing.agent.background.postprocess import _UpdateUserSectionTool
 from Mojing.context.providers import DocumentContextProvider, DocumentContextSpec
 from Mojing.context.types import ContextBuildContext
+from Mojing.memory.user_doc import update_user_section
+from Mojing.tools.remember import RememberTool
 
 
 SAMPLE_USER_MD = """# User Profile
@@ -74,20 +75,41 @@ async def test_document_context_provider_filters_user_md_on_read():
 
 
 @pytest.mark.asyncio
-async def test_update_user_section_rejects_raw_gps_coordinates_and_allows_ttl_facts():
+async def test_user_doc_and_remember_tool_reject_raw_gps_and_sync_ttl_facts():
+    from unittest.mock import MagicMock, patch
+
     doc_repo = AsyncMock()
     doc_repo.get.return_value = "# User Profile\n\n## Identity\n- 称呼：小阳\n\n## Skin\n- 肤质：混干\n"
-    tool = _UpdateUserSectionTool("u-1", doc_repo)
 
-    # Raw GPS coordinates MUST be rejected fail-closed
-    bad = await tool.execute(section="identity", content="- 称呼：小阳\n- 位置：41.67718,123.4631")
-    assert bad.ok is False
-    doc_repo.set.assert_not_awaited()
+    # Raw GPS coordinates MUST be rejected fail-closed by user_doc
+    with pytest.raises(ValueError, match="GPS"):
+        update_user_section(
+            doc_repo.get.return_value,
+            "identity",
+            "- 称呼：小阳\n- 位置：41.67718,123.4631",
+        )
 
     # Valid volatile fact with TTL tag MUST be accepted
-    good = await tool.execute(
-        section="skin",
-        content="- 肤质：混干\n- 熬夜泛红 [source_turn=m-99 expires_at=2026-11-26]",
+    updated = update_user_section(
+        doc_repo.get.return_value,
+        "skin",
+        "- 肤质：混干\n- 熬夜泛红 [source_turn=m-99 expires_at=2026-11-26]",
     )
-    assert good.ok is True
+    assert "熬夜泛红" in updated
+
+    # RememberTool deterministically syncs L1 USER.md when storing allergy/skin fact
+    fake_outcome = MagicMock(status="stored", key="allergen:alcohol", superseded_keys=())
+    with patch("Mojing.tools.remember.MemoryKeeper") as keeper_cls:
+        keeper_cls.return_value.store_fact = AsyncMock(return_value=fake_outcome)
+        tool = RememberTool(db=MagicMock(), document_repo=doc_repo)
+        res = await tool.execute(
+            topic="allergen:alcohol",
+            content="对高浓度酒精过敏",
+            memory_type="allergy",
+            importance=5,
+            tenant_key="u-1",
+        )
+    assert res.ok is True
     doc_repo.set.assert_awaited_once()
+    written_md = doc_repo.set.call_args.args[2]
+    assert "对高浓度酒精过敏" in written_md

@@ -59,11 +59,13 @@ import {
   type GenerationProgressCard,
   type GenerationProgressKind,
 } from '../session-helpers'
+import { derivePendingDecisionBanner } from './hub-decision-controller'
 
 export interface HubCardHost {
   _historySessionId: string
   _serverHubCards: HubFunctionCardView[]
   _liveDecisionCardTimes: Record<string, number>
+  _dismissedPendingDecisionCardIds?: Set<string>
   _hubDismissedInfoKeys: Set<string>
   _hubFullTimeline: ChatMessage[]
   _hubViewingHistory: boolean
@@ -230,9 +232,15 @@ export function buildHubProgressUi(
 ) {
   cards = cards.filter((card) => !isCardDismissedForHost(host, card))
   if (!host.data.fromHub) {
+    const serverCards = host._serverHubCards || []
+    const nextMessages =
+      serverCards.length > 0
+        ? withServerHubCards(host, baseMessages || (host as unknown as { data: { messages?: ChatMessage[] } }).data?.messages || [])
+        : undefined
     return {
       generationProgressCards: cards,
       hubFunctionCards: [] as HubFunctionCardView[],
+      ...(nextMessages ? { messages: nextMessages } : {}),
     }
   }
   const views = mapGenerationProgressToHubFunctionCards(cards)
@@ -390,6 +398,11 @@ export function publishHubMessages(
       || pageMore || host._hardwareSegmentsMore || Boolean(host._hubMirrorHistory?.more),
     ...rest,
     hubSuggestions: chips,
+    pendingDecisionBanner: derivePendingDecisionBanner(
+      timeline,
+      visible,
+      host._dismissedPendingDecisionCardIds,
+    ),
     ...(dailyChrome ? { hubPreamble: dailyPreamble } : {}),
   }
   host.setData(

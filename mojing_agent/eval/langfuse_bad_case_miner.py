@@ -90,6 +90,12 @@ def classify_trace_bad_case(
     if _bool("user_corrected_next_turn") is False:
         reasons.append("P0:user_corrected_next_turn")
         _escalate("P0_CRITICAL")
+    if _bool("user_thumbs_up_down") is False:
+        reasons.append("P0:user_thumbs_down")
+        _escalate("P0_CRITICAL")
+    if _bool("user_reformulated_next_turn") is False:
+        reasons.append("P1:user_reformulated_query_next_turn")
+        _escalate("P1_DEGRADED")
     if _bool("user_no_correction") is False:
         reasons.append("P1:user_correction_message_in_turn")
         _escalate("P1_DEGRADED")

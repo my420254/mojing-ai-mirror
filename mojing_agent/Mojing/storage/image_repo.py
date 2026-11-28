@@ -97,6 +97,40 @@ class ImageRepository:
             )
         return normalize_image_ref(row["media_url"]) if row else None
 
+    async def get_latest_unconsumed_for_session(
+        self,
+        tenant_key: str,
+        session_key: str,
+        *,
+        max_age_minutes: int = 15,
+    ) -> str | None:
+        clean_tenant = str(tenant_key or "").strip()
+        clean_session = str(session_key or "").strip()
+        if not clean_tenant or not clean_session:
+            return None
+        mins = max(1, int(max_age_minutes))
+        acq = getattr(self._db, "acquire_readonly", None)
+        ctx = acq(tenant_key=clean_tenant) if callable(acq) else self._db.acquire()
+        async with ctx as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT media_url
+                FROM agent.agent_media_assets
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND media_type = 'image'
+                  AND latest_analysis_status = 'uploaded'
+                  AND deleted = false
+                  AND created_at >= NOW() - ($3 || ' minutes')::interval
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                clean_tenant,
+                clean_session,
+                str(mins),
+            )
+        return normalize_image_ref(row["media_url"]) if row else None
+
     async def get_latest_for_message(
         self, tenant_key: str, message_id: str
     ) -> str | None:

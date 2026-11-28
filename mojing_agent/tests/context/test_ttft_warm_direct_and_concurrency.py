@@ -109,7 +109,7 @@ class TTFTWarmDirectAndConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
     def test_compact_history_budget_defaults(self) -> None:
         policy = ContextBudgetPolicy()
-        self.assertEqual(policy.max_history_tokens, 6000)
+        self.assertEqual(policy.max_history_tokens, 2200)
         self.assertLessEqual(policy.max_total_tokens, 12000)
 
     def test_select_standard_lane_llm_splits_fast_mini_and_scene_lite(self) -> None:

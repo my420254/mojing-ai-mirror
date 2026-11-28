@@ -71,6 +71,7 @@ func (h *Handler) Register(g *gin.RouterGroup) {
 	g.DELETE("/chat/sessions/:session_id", h.deleteSession)
 	g.POST("/chat/sessions/:session_id/boundary", h.recordBoundary)
 	g.POST("/chat/sessions/:session_id/send", h.sendMessage)
+	g.POST("/chat/sessions/:session_id/messages/:message_id/feedback", h.submitMessageFeedback)
 	g.GET("/chat/sessions/:session_id/messages", h.listMessages)
 	g.POST("/messages/sync", h.syncMessages)
 	g.GET("/chat/hardware-segments", h.listHardwareSegments)

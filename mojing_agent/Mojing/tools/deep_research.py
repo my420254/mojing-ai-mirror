@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -24,6 +24,14 @@ _DEFAULT_ESTIMATED_TOTAL_MIN = 10
 
 
 class DeepResearchArgs(BaseModel):
+    after_complete: Literal["none", "skin_diary"] = Field(
+        default="none",
+        description=(
+            "Optional deterministic continuation after deep skin report succeeds. "
+            "MUST stay 'none' unless the user EXPLICITLY asked to generate today's skin diary "
+            "after the deep report finishes."
+        ),
+    )
     tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
     session_key: Annotated[str, InjectedToolArg] = Field(default="")
     origin_session_key: Annotated[str, InjectedToolArg] = Field(default="")
@@ -63,6 +71,7 @@ class DeepResearchTool(Tool):
         image_repo: ImageRepository | None = None,
         runtime_task_repo: RuntimeTaskRepository | None = None,
         skin_profile_repo: Any | None = None,
+        obligation_repo: Any | None = None,
         dedupe_window_s: int = _DEFAULT_DEDUPE_WINDOW_S,
         estimated_total_min: int = _DEFAULT_ESTIMATED_TOTAL_MIN,
     ) -> None:
@@ -70,6 +79,7 @@ class DeepResearchTool(Tool):
         self._image_repo = image_repo
         self._runtime_task_repo = runtime_task_repo
         self._skin_profile_repo = skin_profile_repo
+        self._obligation_repo = obligation_repo
         self._dedupe_window_s = max(0, int(dedupe_window_s))
         self._estimated_total_min = max(1, int(estimated_total_min))
         self._submitted_turn_keys: set[str] = set()
@@ -77,6 +87,7 @@ class DeepResearchTool(Tool):
     async def prepare_task(
         self,
         *,
+        after_complete: str = "none",
         tenant_key: str = "",
         session_key: str = "",
         origin_session_key: str = "",
@@ -179,6 +190,9 @@ class DeepResearchTool(Tool):
             lineage.get("source_image_ref"),
             latest_image_ref,
         )
+        clean_after = str(after_complete or "none").strip().lower()
+        if clean_after not in {"none", "skin_diary"}:
+            clean_after = "none"
         payload = {
             "user_id": payload_user_id,
             "session_id": payload_session_id,
@@ -191,6 +205,7 @@ class DeepResearchTool(Tool):
             "tenant_key": eff_tenant,
             "origin_session_key": eff_origin or payload_session_id,
             "source": "deep_report_subagent",
+            "after_complete": clean_after,
         }
         payload.update(lineage)
 
@@ -213,6 +228,43 @@ class DeepResearchTool(Tool):
             self._submitted_turn_keys.add(
                 f"{task.tenant_key}:{task.session_key}:{msg_id}"
             )
+        after_complete = str((task.payload or {}).get("after_complete") or "none").strip().lower()
+        if after_complete == "skin_diary" and self._obligation_repo is not None:
+            origin_session = str(
+                (task.payload or {}).get("origin_session_key") or task.session_key or ""
+            ).strip()
+            user_query = str((task.payload or {}).get("user_query") or "").strip()
+            try:
+                await self._obligation_repo.create_pending(
+                    tenant_key=task.tenant_key,
+                    session_key=origin_session or task.session_key,
+                    action_type="generate_skin_diary",
+                    dependency_type="deep_report_succeeded",
+                    payload={
+                        "source": "tool_explicit",
+                        "origin_session_key": origin_session,
+                        "dependency_ref_type": "runtime_task",
+                        "dependency_ref_id": task.task_id,
+                        "generation_input": {
+                            "source": "mixed",
+                            "evidence": user_query or "用户明确要求深度报告完成后生成今日肌肤日记",
+                            "regeneration_reason": "user_requested_after_deep_report",
+                        },
+                    },
+                    evidence={
+                        "user_message": user_query,
+                        "dependency_ref_id": task.task_id,
+                        "dependency_ref_type": "runtime_task",
+                    },
+                    dedupe_key=f"explicit:{task.tenant_key}:{task.task_id}:generate_skin_diary",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "deep_research obligation create_pending failed: tenant={} task_id={} err={}",
+                    task.tenant_key,
+                    task.task_id,
+                    exc,
+                )
         logger.info(
             "deep_research queued: tenant={} session_key={} message_id={} task_id={} queue_id={}",
             task.tenant_key,
@@ -231,9 +283,8 @@ class DeepResearchTool(Tool):
             estimated_minutes=self._estimated_total_min,
             where=where,
             message_focus=(
-                f"深度报告已派发，预计 {self._estimated_total_min} 分钟内生成。"
-                f"请告诉用户大概多久可以看到，以及去{where}查看。"
-                "第一轮如果已经安抚过，这一轮不要重复安抚，重点说清楚落地信息。"
+                f"深度报告已经帮你提交生成啦，预计 {self._estimated_total_min} 分钟内完成，"
+                f"完成后可以在{where}查看完整内容。"
             ),
             card=task_card(
                 card_id=f"deep_report:task:{task.task_id}",

@@ -12,12 +12,24 @@ router = APIRouter()
 
 
 @router.get("/health")
-async def health(request: Request):
-    c = getattr(request.app.state, "container", None)
-    return {
-        "ok": True,
-        "active_sessions": c.sessions.active_sessions if c and c.sessions else [],
-    }
+@router.get("/healthz")
+async def health():
+    return {"ok": True, "status": "ok"}
+
+
+@router.get("/readyz")
+async def readyz(request: Request):
+    if getattr(request.app.state, "draining", False):
+        return JSONResponse(
+            {"ok": False, "ready": False, "reason": "draining"},
+            status_code=503,
+        )
+    if getattr(request.app.state, "container", None) is None:
+        return JSONResponse(
+            {"ok": False, "ready": False, "reason": "not_initialized"},
+            status_code=503,
+        )
+    return {"ok": True, "ready": True}
 
 
 class _RuntimeSnapshotCollector:

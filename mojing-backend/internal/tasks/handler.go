@@ -58,6 +58,10 @@ type progressProjectionBody struct {
 	Status          string `json:"status"`
 	Stage           string `json:"stage"`
 	ProgressPercent int    `json:"progress_percent"`
+	ContentID       string `json:"content_id"`
+	ResultSummary   string `json:"result_summary"`
+	FailureCode     string `json:"failure_code"`
+	FailureMessage  string `json:"failure_message"`
 }
 
 func (s *Service) projectProgress(c *gin.Context) {
@@ -79,7 +83,7 @@ func (s *Service) projectProgress(c *gin.Context) {
 		httpx.AgentJSON(c, nil, httpx.Unavailable("POSTGRES_UNAVAILABLE"))
 		return
 	}
-	userID, err := s.store.updateProgress(c.Request.Context(), taskID, body.Status, body.Stage, body.ProgressPercent)
+	userID, err := s.store.updateProgress(c.Request.Context(), taskID, body)
 	if err != nil {
 		if errors.Is(err, errNotFound) {
 			httpx.AgentJSON(c, nil, httpx.NotFound("TASK_NOT_FOUND"))

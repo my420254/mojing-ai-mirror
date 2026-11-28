@@ -21,11 +21,8 @@ from Mojing.services.skin_processor import SkinProcessorProfileService
 from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
 from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.document_repo import DocumentRepository
-from Mojing.storage.dream_repo import DreamRepository
 from Mojing.storage.hardware_ownership_repo import HardwareOwnershipRepository
 from Mojing.storage.image_repo import ImageRepository
-from Mojing.storage.llm_cache_repo import LLMCacheRepository
-from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
 from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.postgres_completion_event_repo import (
     PostgresCompletionEventRepository,
@@ -37,8 +34,6 @@ from Mojing.storage.postgres_tool_invocation_repo import (
 )
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.session_store import SessionStore
-from Mojing.storage.subagent_runtime_repo import SubagentRuntimeRepository
-from Mojing.storage.subagent_store import SubagentStore
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 
 
@@ -54,11 +49,7 @@ class AppContainer:
     main_agent: MainAgent
     main_session_ingress: MainSessionIngressCoordinator | None
     sessions: SessionStore
-    subagent_store: SubagentStore
     cron_scheduler: object
-
-    skin_diary_subagent: object
-    deep_report_subagent: object
 
     doc_repo: DocumentRepository
     obligation_repo: ObligationRepository
@@ -69,23 +60,15 @@ class AppContainer:
     skincare_cabinet_repo: SkincareCabinetServiceClient
     skin_profile_repo: SkinProcessorProfileService
     tenant_state_repo: TenantStateRepository
-    llm_cache_repo: LLMCacheRepository
     tool_invocation_repo: PostgresToolInvocationRepository
     action_usage_repo: ActionUsageRepository
     completion_event_repo: PostgresCompletionEventRepository
-    subagent_runtime_repo: SubagentRuntimeRepository
-    dream_repo: DreamRepository
-    dream_scheduler: object
-    dream_wakeup: object
-    memory_ledger_repo: MemoryLedgerRepository
     delivery: DeliveryBundle
     weather_service: object | None = None
     session_guard: object | None = None
     tool_cache: object | None = None
     token_ledger: object | None = None
     redis_client: object | None = None
-    mcp_hub: object | None = None
-    device_mcp_hub: object | None = None
 
     skin_analysis_mq_submitter: object | None = None
     skin_diary_mq_submitter: object | None = None
@@ -104,19 +87,15 @@ class AppContainer:
     async def stop(self) -> None:
         if self.lifecycle is not None:
             await self.lifecycle.stop()
-        if self.mcp_hub is not None and hasattr(self.mcp_hub, "close"):
-            await self.mcp_hub.close()
-        if self.device_mcp_hub is not None and hasattr(self.device_mcp_hub, "close"):
-            await self.device_mcp_hub.close()
         seen_llm_ids: set[int] = set()
-        extra_pool = getattr(self, "_langgraph_mini_chat_models", None)
+        extra_pool = getattr(self, "_cached_mini_chat_models", None)
         extra_models = list(extra_pool.values()) if isinstance(extra_pool, dict) else []
         for model_inst in (
             self.llm,
             self.lite_llm,
             self.mini_llm,
             getattr(self, "hook_llm", None),
-            getattr(self, "_langgraph_mini_chat_model", None),
+            getattr(self, "_cached_mini_chat_model", None),
             *extra_models,
         ):
             if (
@@ -159,10 +138,7 @@ async def build_container() -> AppContainer:
         main_agent=agents.main_agent,
         main_session_ingress=None,
         sessions=session_bundle.sessions,
-        subagent_store=session_bundle.subagent_store,
         cron_scheduler=background.cron_scheduler,
-        skin_diary_subagent=agents.skin_diary_subagent,
-        deep_report_subagent=agents.deep_report_subagent,
         doc_repo=infra.document_repo,
         obligation_repo=infra.obligation_repo,
         session_repo=infra.session_repo,
@@ -172,23 +148,15 @@ async def build_container() -> AppContainer:
         skincare_cabinet_repo=infra.skincare_cabinet_service,
         skin_profile_repo=infra.skin_profile_service,
         tenant_state_repo=infra.tenant_state_repo,
-        llm_cache_repo=infra.llm_cache_repo,
         tool_invocation_repo=infra.tool_invocation_repo,
         action_usage_repo=infra.action_usage_repo,
         completion_event_repo=infra.completion_event_repo,
-        subagent_runtime_repo=infra.subagent_runtime_repo,
-        dream_repo=infra.dream_repo,
-        dream_scheduler=session_bundle.dream_scheduler,
-        dream_wakeup=session_bundle.dream_wakeup,
-        memory_ledger_repo=infra.memory_ledger_repo,
         delivery=infra.delivery,
         weather_service=infra.weather_service,
         session_guard=infra.session_guard,
         tool_cache=infra.tool_cache,
         token_ledger=infra.token_ledger,
         redis_client=infra.redis_client,
-        mcp_hub=infra.mcp_hub,
-        device_mcp_hub=infra.device_mcp_hub,
         skin_analysis_mq_submitter=submitters.skin_analysis,
         skin_diary_mq_submitter=submitters.skin_diary,
         deep_research_mq_submitter=submitters.deep_research,
@@ -239,7 +207,6 @@ async def build_container() -> AppContainer:
         run_context,
         sessions=session_bundle.sessions,
         completion_event_repo=infra.completion_event_repo,
-        dream_wakeup=session_bundle.dream_wakeup,
         activation_delivery=infra.delivery.activation_service,
     )
     container.main_session_ingress = ingress

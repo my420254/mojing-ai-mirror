@@ -230,44 +230,41 @@ async def test_query_weather_fails_fast_when_current_without_authorized_location
 
 
 @pytest.mark.asyncio
-async def test_device_control_mcp_server_and_tool_delegation() -> None:
-    from Mojing.mcp import ExternalMCPHub, create_device_control_server
-    from Mojing.tools.base import ToolResult
+async def test_device_tools_execute_directly_via_native_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
     from Mojing.tools.device_command import DeviceCommandTool
     from Mojing.tools.device_status import DeviceStatusTool
 
     captured: list[tuple[str, dict]] = []
 
-    class _StubHub:
-        async def call_tool(self, name: str, args: dict):
-            captured.append((name, dict(args)))
-            if name == "mojing_device_command":
-                return ToolResult(
-                    content='{"code":"OK","data":{"status":"ack_success","command_id":"cmd_1"}}',
-                    ok=True,
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            del args, kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            del exc_type, exc, tb
+
+        async def post(self, url: str, json: dict, headers=None):
+            del headers
+            captured.append((url, dict(json)))
+            if "device-commands" in url:
+                return SimpleNamespace(
+                    raise_for_status=lambda: None,
+                    json=lambda: {"code": "OK", "data": {"status": "ack_success", "command_id": "cmd_1"}},
                 )
-            return ToolResult(
-                content='{"code":0,"data":{"allFields":{"battery_level":96,"status":1,"mqtt_status":1}}}',
-                ok=True,
+            return SimpleNamespace(
+                raise_for_status=lambda: None,
+                json=lambda: {"code": 0, "data": {"allFields": {"battery_level": 96, "status": 1, "mqtt_status": 1}}},
             )
 
-    # Verify FastMCP server registers both prefixed tools cleanly
-    srv = create_device_control_server(
-        command_api_url="http://127.0.0.1:8000/internal/agent/device-commands",
-        status_api_url="http://127.0.0.1:8000/internal/agent/device-status",
-        token="test-token",
-    )
-    hub = ExternalMCPHub(server=srv)
-    try:
-        tools = await hub.list_tools()
-        tool_names = [getattr(t, "name", str(t)) for t in tools]
-        assert "mojing_device_command" in tool_names
-        assert "mojing_device_status" in tool_names
-    finally:
-        await hub.close()
+    import httpx
 
-    # Verify DeviceCommandTool delegates via MCP and maps prompt_surface="app" -> origin_channel="app"
-    cmd_tool = DeviceCommandTool(api_url="http://127.0.0.1:8000/internal/agent/device-commands", mcp_hub=_StubHub())
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClient)
+
+    cmd_tool = DeviceCommandTool(api_url="http://127.0.0.1:8000/internal/agent/device-commands")
     res_cmd = await cmd_tool.execute(
         command="light_brightness_set",
         params={"percentage": 80},
@@ -276,15 +273,13 @@ async def test_device_control_mcp_server_and_tool_delegation() -> None:
         prompt_surface="app",
     )
     assert res_cmd.ok is True
-    assert captured[0][0] == "mojing_device_command"
     assert captured[0][1]["origin_channel"] == "app"
     assert captured[0][1]["device_id"] == "e02250e9-5ae0-4bb7-9928-7b1e18835c14"
 
-    # Verify DeviceStatusTool delegates via MCP
-    st_tool = DeviceStatusTool(api_url="http://127.0.0.1:8000/internal/agent/device-status", mcp_hub=_StubHub())
+    st_tool = DeviceStatusTool(api_url="http://127.0.0.1:8000/internal/agent/device-status")
     res_st = await st_tool.execute(device_id="e02250e9-5ae0-4bb7-9928-7b1e18835c14")
     assert res_st.ok is True
-    assert captured[1][0] == "mojing_device_status"
+    assert "device-status" in captured[1][0]
 
 
 def test_langfuse_independent_proxy_switch(monkeypatch: pytest.MonkeyPatch) -> None:

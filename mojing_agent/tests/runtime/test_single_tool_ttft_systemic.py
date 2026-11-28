@@ -502,8 +502,8 @@ async def test_volcengine_keepalive_300s_chat_lane_prewarm_and_45m_prefix_renewa
     monkeypatch.setattr(server_mod, "_warm_model_tls_pool", _fake_warm_tls)
     c = SimpleNamespace(llm=m, lite_llm=None, mini_llm=None, hook_llm=None)
     await server_mod._prewarm_hot_chat_components(c, warmup_router=False)
-    assert getattr(c, "_langgraph_mini_chat_model", None) is not None
-    assert c._langgraph_mini_chat_model in warmed_models
+    assert getattr(c, "_cached_mini_chat_model", None) is not None
+    assert c._cached_mini_chat_model in warmed_models
     assert m in warmed_models
 
 

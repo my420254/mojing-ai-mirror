@@ -188,8 +188,8 @@ class GenerateSkinDiaryTool(Tool):
             estimated_minutes=self._estimated_total_min,
             where="肌肤日记卡片",
             message_focus=(
-                f"新版肌肤日记已提交生成，预计 {self._estimated_total_min} 分钟内完成。"
-                "请告诉用户正在生成中；不要说结果已经生成完成。"
+                f"新版肌肤日记已提交生成，预计 {self._estimated_total_min} 分钟内完成，"
+                "完成后可以在肌肤日记页面查看。"
             ),
             card=task_card(
                 card_id=f"skin_diary:task:{task.task_id}",

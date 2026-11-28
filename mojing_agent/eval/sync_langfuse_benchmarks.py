@@ -28,12 +28,12 @@ from langfuse.api.commons.types.config_category import ConfigCategory  # noqa: E
 from eval.golden.router_adversarial_cases import ROUTER_ADVERSARIAL_CASES  # noqa: E402
 from eval.golden.router_golden_cases import ROUTER_GOLDEN_CASES  # noqa: E402
 from eval.golden.v2_persona_e2e_cases import V2_PERSONA_E2E_CASES  # noqa: E402
-from Mojing.infra.eval_rubrics import (  # noqa: E402
+from eval.rubrics import (  # noqa: E402
     _JUDGE_SYSTEM_PROMPT,
-    SCORE_CONFIG_SPECS,
     compute_cohens_kappa,
     evaluate_turn_with_rubric_judge,
 )
+from Mojing.infra.eval_rubrics import SCORE_CONFIG_SPECS  # noqa: E402
 
 _PYTEST_USERS = frozenset({"u1", "u_0", "u_1", "u_2", "u_3", "u_4", "u_5", "u_abort"})
 _ORPHAN_TOOL_NAMES = frozenset(

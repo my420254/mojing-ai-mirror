@@ -93,3 +93,28 @@ test('handleGuideTryPrompt dismisses guide, clears composer input, and sends non
   assert.equal(dismissed, true)
   assert.equal(sent.length, 1)
 })
+
+test('mapHistoryVosToMessages suppresses duplicate AI bubble when content matches server card body', () => {
+  const mapped = helpers.mapHistoryVosToMessages([
+    {
+      messageId: 'card-msg-1',
+      senderType: 'ai',
+      messageType: 'text',
+      content: '正在生成深度报告，完成后可在这里查看。',
+      sendTime: '2026-11-26T12:56:11.000Z',
+      card: {
+        card_id: 'deep_report:task:t1',
+        card_kind: 'task',
+        source_kind: 'deep_report',
+        title: '深度报告',
+        body: '正在生成深度报告，完成后可在这里查看。',
+        task_id: 't1',
+        task_status: 'active',
+        progress_percent: 0,
+      },
+    },
+  ])
+  assert.equal(mapped.length, 1)
+  assert.equal(mapped[0].role, 'hub_card')
+  assert.equal(mapped.filter((m) => m.role === 'ai').length, 0)
+})

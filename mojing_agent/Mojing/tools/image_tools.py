@@ -4,7 +4,7 @@ import hashlib
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -29,6 +29,7 @@ def build_image_analysis_envelope(
     trace_id: str | None = None,
     query: str = "",
     source: str = "current_turn",
+    after_complete: str = "none",
 ) -> TaskEnvelope:
     image_ref = normalize_image_ref(image_ref)
     job_id = str(job_id or uuid.uuid4().hex)
@@ -36,6 +37,9 @@ def build_image_analysis_envelope(
     task_trace_id = str(trace_id or "").strip() or make_trace_id()
     image_id = str(image_id or hashlib.sha256(image_ref.encode()).hexdigest())
     payload_session_id = str(origin_session_key or "").strip() or session_key
+    clean_after = str(after_complete or "none").strip().lower()
+    if clean_after not in {"none", "skin_diary", "deep_report"}:
+        clean_after = "none"
 
     payload = {
         "job_id": job_id,
@@ -51,6 +55,7 @@ def build_image_analysis_envelope(
         "image": image_ref,
         "agent_state": "image_full",
         "source": source,
+        "after_complete": clean_after,
     }
 
     return TaskEnvelope(
@@ -66,6 +71,15 @@ def build_image_analysis_envelope(
 
 
 class AnalyzeImageArgs(BaseModel):
+    after_complete: Literal["none", "skin_diary", "deep_report"] = Field(
+        default="none",
+        description=(
+            "Optional deterministic continuation after skin image analysis succeeds. "
+            "MUST stay 'none' unless the user EXPLICITLY asked in the current turn to generate "
+            "today's skin diary ('skin_diary') or a deep skin report ('deep_report') right after photo analysis. "
+            "When the user only uploads a photo or asks to check skin status, MUST be 'none'."
+        ),
+    )
     tenant_key: Annotated[str, InjectedToolArg] = Field(default="")
     session_key: Annotated[str, InjectedToolArg] = Field(default="")
     origin_session_key: Annotated[str, InjectedToolArg] = Field(default="")
@@ -99,15 +113,18 @@ class AnalyzeImageTool(Tool):
         *,
         image_repo: ImageRepository,
         runtime_task_repo=None,
+        obligation_repo: Any | None = None,
         dedupe_window_s: int = 180,
     ) -> None:
         self._image_repo = image_repo
         self._runtime_task_repo = runtime_task_repo
+        self._obligation_repo = obligation_repo
         self._dedupe_window_s = max(0, dedupe_window_s)
 
     async def prepare_task(
         self,
         *,
+        after_complete: str = "none",
         tenant_key: str = "",
         session_key: str = "",
         origin_session_key: str = "",
@@ -223,6 +240,7 @@ class AnalyzeImageTool(Tool):
             trace_id=trace_id,
             query=query,
             source=source,
+            after_complete=after_complete,
         )
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
@@ -240,6 +258,57 @@ class AnalyzeImageTool(Tool):
                 task.payload.get("job_id"),
                 exc,
             )
+        after_complete = str((task.payload or {}).get("after_complete") or "none").strip().lower()
+        if after_complete in {"skin_diary", "deep_report"} and self._obligation_repo is not None:
+            action_type = (
+                "generate_skin_diary"
+                if after_complete == "skin_diary"
+                else "generate_deep_report"
+            )
+            origin_session = str(
+                (task.payload or {}).get("origin_session_key") or task.session_key or ""
+            ).strip()
+            user_query = str((task.payload or {}).get("query") or "").strip()
+            job_id = str((task.payload or {}).get("job_id") or "").strip()
+            obl_payload: dict[str, Any] = {
+                "source": "tool_explicit",
+                "origin_session_key": origin_session,
+                "dependency_ref_type": "runtime_task",
+                "dependency_ref_id": task.task_id,
+                "dependency_business_ref_type": "image_analysis_job",
+                "dependency_business_ref_id": job_id,
+            }
+            if after_complete == "skin_diary":
+                obl_payload["generation_input"] = {
+                    "source": "mixed",
+                    "evidence": user_query or "用户明确要求测肤完成后生成今日肌肤日记",
+                    "regeneration_reason": "user_requested_after_image_analysis",
+                }
+            else:
+                obl_payload["user_query"] = (
+                    user_query or "用户明确要求测肤完成后生成深度分析报告"
+                )
+            try:
+                await self._obligation_repo.create_pending(
+                    tenant_key=task.tenant_key,
+                    session_key=origin_session or task.session_key,
+                    action_type=action_type,
+                    dependency_type="image_analysis_succeeded",
+                    payload=obl_payload,
+                    evidence={
+                        "user_message": user_query,
+                        "dependency_ref_id": task.task_id,
+                        "dependency_ref_type": "runtime_task",
+                    },
+                    dedupe_key=f"explicit:{task.tenant_key}:{task.task_id}:{action_type}",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "analyze_image obligation create_pending failed: tenant={} task_id={} err={}",
+                    task.tenant_key,
+                    task.task_id,
+                    exc,
+                )
         logger.info(
             "analyze_image queued: tenant={} session_key={} message_id={} job_id={} queue_id={} image={}",
             task.tenant_key,
@@ -343,29 +412,29 @@ class AnalyzeImageTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
+        after_complete = str((task.payload or {}).get("after_complete") or "none").strip().lower()
         return tool_submitted(
             tool=self.name,
             task_id=task.task_id,
             queue_id=queue_id,
             job_id=task.payload.get("job_id"),
+            after_complete=after_complete,
             business_ref_type=self.business_ref_type,
             business_ref_id=task.payload.get("job_id"),
-            message_focus=self._submitted_message_focus(),
+            message_focus=self._submitted_message_focus(after_complete),
             model_guidance=(
-                "本工具结果只表示图片分析任务已提交，不代表分析完成。"
-                "工具返回后直接告诉用户图片分析已经开始处理，结果出来后会同步。"
-                "若用户同时要求生成深度报告或肌肤日记，可自然承诺“等分析完成后会自动为你生成”，"
+                "图片检测任务已提交后台队列，尚未完成。请如实告知检测已开始处理；"
+                "仅当 after_complete 不为 none 时才可说明后续会自动生成对应产物，"
                 "本轮严禁再调用 check_runtime_status、deep_research 或 generate_skin_diary。"
-                "不要复述工具调用前已经说过的图片观察，不要说分析、肌肤日记或报告已经完成。"
             ),
         )
 
-    def _submitted_message_focus(self) -> str:
-        return (
-            "用户当前上传了新的自拍；告知用户已经帮她提交图片分析。"
-            "肤况分析成功并同步后会自动生成今日护肤建议/肌肤日记，不需要再次询问。"
-            "这是任务提交确认，不要说分析或日记已经完成，也不要手动重复触发日记任务。"
-        )
+    def _submitted_message_focus(self, after_complete: str = "none") -> str:
+        if after_complete == "skin_diary":
+            return "已提交这张照片的肤况检测任务，检测完成后会自动为你生成今日肌肤日记。"
+        if after_complete == "deep_report":
+            return "已提交这张照片的肤况检测任务，检测完成后会自动为你生成深度分析报告。"
+        return "已提交这张照片的肤况检测任务，检测结果出来后会同步给你。"
 
 
 def _age_seconds(value: Any) -> float | None:

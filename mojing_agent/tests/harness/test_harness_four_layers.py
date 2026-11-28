@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import uuid
 
 import pytest
 from Mojing.llm.messages import AssistantMessage, UserMessage, ToolResultMessage
@@ -12,15 +11,6 @@ from Mojing.llm.messages import AssistantMessage, UserMessage, ToolResultMessage
 from Mojing.agent.router import RouteLane, classify_turn_intent
 from Mojing.context.compressor import ContextCompressor
 from Mojing.context.types import normalize_tool_arguments
-from Mojing.subagent.cabinet_hitl import (
-    build_cabinet_hitl_graph,
-)
-from Mojing.subagent.deep_report.pipeline import (
-    SimulatedWorkerCrashError,
-    build_deep_research_graph,
-)
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.types import Command
 
 
 # ---------------------------------------------------------------------------
@@ -66,65 +56,8 @@ async def test_core_compressor_preserves_tool_call_result_pairing():
 
 
 # ---------------------------------------------------------------------------
-# Layer 3: Boundary (Checkpoint crash/resume + HITL interrupt/resume + Injection/Tenant isolation)
+# Layer 3: Boundary (Injection/Tenant isolation)
 # ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_boundary_deep_research_checkpoint_resume():
-    """Simulate crash after Step 3 (reconcile), then resume from Step 4 (synthesize -> verify) without re-running 1..3."""
-    saver = InMemorySaver()
-    task_id = f"dr_test_{uuid.uuid4().hex[:8]}"
-    config = {"configurable": {"thread_id": f"deep_research:{task_id}"}}
-
-    app_crash = build_deep_research_graph(db=None, llm=None, checkpointer=saver, crash_before_step="synthesize")
-    with pytest.raises(SimulatedWorkerCrashError):
-        await app_crash.ainvoke(
-            {
-                "task_id": task_id,
-                "user_id": "00000000-0000-0000-0000-000000000001",
-                "topic": "屏障修护",
-                "user_md": "不能耐受高浓度酒精，晚间精简2步以内",
-                "retry_count": 0,
-                "executed_steps": [],
-            },
-            config=config,
-        )
-
-    snap = await app_crash.aget_state(config)
-    assert snap.next == ("synthesize",), f"Expected resume at synthesize, got {snap.next}"
-    assert snap.values["executed_steps"] == ["plan", "parallel_retrieve", "reconcile"]
-
-    app_resume = build_deep_research_graph(db=None, llm=None, checkpointer=saver, crash_before_step=None)
-    final_state = await app_resume.ainvoke(None, config=config)
-    assert final_state["critic_passed"] is True
-    assert final_state["executed_steps"] == ["plan", "parallel_retrieve", "reconcile", "synthesize", "verify"]
-    assert len(final_state["report_data"]["pageData"]["overview"]["radarDimensions"]) == 5
-
-
-@pytest.mark.asyncio
-async def test_boundary_cabinet_hitl_interrupt_and_resume():
-    """High-risk skincare cabinet write must pause at interrupt() and only commit on Command(resume=approved)."""
-    saver = InMemorySaver()
-    app = build_cabinet_hitl_graph(db=None, checkpointer=saver)
-    approval_id = f"hitl_{uuid.uuid4().hex[:8]}"
-    config = {"configurable": {"thread_id": f"cabinet_hitl:{approval_id}"}}
-
-    paused = await app.ainvoke(
-        {
-            "approval_id": approval_id,
-            "user_id": "00000000-0000-0000-0000-000000000001",
-            "brand": "TestBrand",
-            "product_name": "舒缓保湿乳",
-            "core_ingredients": ["积雪草", "B5"],
-        },
-        config=config,
-    )
-    assert "__interrupt__" in paused
-    assert paused["__interrupt__"][0].value["approval_id"] == approval_id
-
-    resumed = await app.ainvoke(Command(resume={"approved": True, "note": "用户确认入柜"}), config=config)
-    assert resumed["committed"] is True
-    assert resumed["approved"] is True
 
 
 def test_boundary_prompt_injection_data_isolation():

@@ -6,13 +6,10 @@ from typing import Any
 
 from loguru import logger
 
-from Mojing.agent.background.cold_path import ColdPathHook
 from Mojing.agent.background.cron_scheduler import CronScheduler
-from Mojing.agent.background.postprocess import PostprocessHook
 from Mojing.api.composition.agents import AgentBundle
 from Mojing.api.composition.infrastructure import InfrastructureBundle
 from Mojing.api.composition.sessions import SessionBundle
-from Mojing.dream import DreamExecutor
 from Mojing.journey.progression import JourneyProgressionService
 from Mojing.memory.memory_extract import make_memory_extract_executor
 from Mojing.runtime import SystemActivationRequest
@@ -31,18 +28,14 @@ from Mojing.runtime.executors import (
     make_cabinet_product_research_executor,
     make_deep_research_executor,
     make_image_analysis_executor,
-    make_obligation_extract_executor,
-    make_postprocess_executor,
     make_skin_diary_generation_executor,
     make_skin_profile_sync_executor,
-    make_structured_memory_executor,
 )
 from Mojing.runtime.hosting import ApplicationLifecycle, WorkerSpec, build_task_workers
 from Mojing.runtime.internal_recovery import InternalTaskRecoveryService
 from Mojing.runtime.kafka.wiring import attach_status_consumers
 from Mojing.runtime.outbox import OUTBOX_TASK_TYPES, OutboxDispatcher, OutboxPoller
 from Mojing.runtime.streams import MojingTaskStream
-from Mojing.subagent.dream import MojingDreamSubagentRunner
 
 
 @dataclass(slots=True)
@@ -138,50 +131,14 @@ def build_background(
                 exc,
             )
 
-    async def _run_daily_dream_maintenance() -> dict[str, int]:
-        pending = await infra.memory_ledger_repo.list_dream_pending(limit=100)
-        tenant_ids = sorted(
-            {
-                str(getattr(item, "tenant_key", "") or "").strip()
-                for item in pending
-                if getattr(item, "status", "") == "applied"
-                and getattr(item, "dream_status", "") == "pending"
-                and str(getattr(item, "tenant_key", "") or "").strip()
-            }
-        )
-        counts = {"scheduled": 0, "deferred": 0, "noop": 0, "total_tenants": len(tenant_ids)}
-        for tenant_id in tenant_ids:
-            status = await session_bundle.dream_wakeup.try_schedule_for_tenant(
-                tenant_key=tenant_id,
-                reason="daily_low_peak_dream_cron",
-            )
-            if status in counts:
-                counts[status] += 1
-        logger.info("Daily low-peak dream maintenance completed: {}", counts)
-        return counts
-
     cron_scheduler = CronScheduler(
         cron_repo=infra.cron_repo,
         session_store=session_bundle.sessions,
         activation_service=activation_service,
         runtime_task_repo=infra.runtime_task_repo,
-        dream_maintenance_fn=_run_daily_dream_maintenance,
-    )
-    postprocess_hook = PostprocessHook(
-        llm=infra.hook_llm, document_repo=infra.document_repo
-    )
-    cold_path_hook = ColdPathHook(
-        llm=infra.hook_llm,
-        obligation_repo=infra.obligation_repo,
-        cache_repo=infra.llm_cache_repo,
-        runtime_task_repo=infra.runtime_task_repo,
-    )
-    logger.info(
-        "PostrunHooks 初始化完成（postprocess / obligation_extract 已转为队列驱动）"
     )
 
-    postprocess_executors = {
-        "postprocess": make_postprocess_executor(postprocess_hook),
+    skin_profile_sync_executors = {
         "skin_profile_sync": make_skin_profile_sync_executor(
             skin_repo=infra.skin_profile_service,
             document_repo=infra.document_repo,
@@ -192,39 +149,17 @@ def build_background(
             runtime=infra.runtime,
             activation_service=activation_service,
             obligation_repo=infra.obligation_repo,
-            dream_wakeup=session_bundle.dream_wakeup,
         ),
-    }
-    obligation_extract_executors = {
-        "obligation_extract": make_obligation_extract_executor(
-            cold_path_hook,
-            runtime_task_repo=infra.runtime_task_repo,
-            obligation_repo=infra.obligation_repo,
-            runtime=infra.runtime,
-            skin_profile_repo=infra.skin_profile_service,
-            document_repo=infra.document_repo,
-        ),
-        "structured_memory": make_structured_memory_executor(
-            cold_path_hook,
-            runtime_task_repo=infra.runtime_task_repo,
-            obligation_repo=infra.obligation_repo,
-            runtime=infra.runtime,
-            skin_profile_repo=infra.skin_profile_service,
-            document_repo=infra.document_repo,
-        ),
-    }
-    for subagent in agents.subagents:
-        sub_postprocess_hook = subagent.make_postprocess_hook()
-        if sub_postprocess_hook is not None:
-            postprocess_executors[f"{subagent.name}_postprocess"] = (
-                make_postprocess_executor(sub_postprocess_hook)
-            )
-
-    legacy_postprocess_executors = {
-        **postprocess_executors,
-        **obligation_extract_executors,
     }
     submitters = infra.messaging.submitters
+
+    skincare_cabinet_coordinator = SkincareCabinetCompletionCoordinator(
+        runtime_task_repo=infra.runtime_task_repo,
+        skincare_cabinet_service=infra.skincare_cabinet_service,
+        runtime=infra.runtime,
+        obligation_repo=infra.obligation_repo,
+        document_repo=infra.document_repo,
+    )
 
     outbox_executors = {
         "image_analysis": make_image_analysis_executor(
@@ -245,6 +180,7 @@ def build_background(
             mq_submitter=submitters.skincare_cabinet,
             skincare_cabinet_service=infra.skincare_cabinet_service,
             runtime_task_repo=infra.runtime_task_repo,
+            completion_coordinator=skincare_cabinet_coordinator,
         ),
         "deep_research": make_deep_research_executor(
             submitter=submitters.deep_research,
@@ -255,7 +191,6 @@ def build_background(
             runtime=infra.runtime,
             document_repo=infra.document_repo,
             skin_profile_repo=infra.skin_profile_service,
-            dream_wakeup=session_bundle.dream_wakeup,
         ),
     }
     outbox_dispatcher = OutboxDispatcher(
@@ -274,14 +209,9 @@ def build_background(
 
     worker_specs = [
         WorkerSpec(
-            "worker-postprocess",
-            MojingTaskStream.POSTPROCESS,
-            legacy_postprocess_executors,
-        ),
-        WorkerSpec(
-            "worker-obligation-extract",
-            MojingTaskStream.OBLIGATION_EXTRACT,
-            obligation_extract_executors,
+            "worker-skin-profile-sync",
+            MojingTaskStream.SKIN_PROFILE_SYNC,
+            skin_profile_sync_executors,
         ),
         WorkerSpec(
             "worker-memory-extract",
@@ -290,11 +220,9 @@ def build_background(
                 "memory_extract": make_memory_extract_executor(
                     llm=infra.hook_llm,
                     db=infra.db,
-                    memory_ledger_store=infra.memory_ledger_repo,
                     runtime_task_repo=infra.runtime_task_repo,
                     document_repo=infra.document_repo,
                     skin_profile_repo=infra.skin_profile_service,
-                    dream_wakeup=session_bundle.dream_wakeup,
                 ),
             },
         ),
@@ -304,27 +232,6 @@ def build_background(
             {
                 "cabinet_product_record": make_cabinet_product_record_executor(
                     cabinet_repo=infra.skincare_cabinet_service,
-                ),
-            },
-        ),
-        WorkerSpec(
-            "worker-background",
-            MojingTaskStream.BACKGROUND,
-            {
-                "dream": DreamExecutor(
-                    store=infra.dream_repo,
-                    runner=MojingDreamSubagentRunner(
-                        db=infra.db,
-                        memory_ledger_repo=infra.memory_ledger_repo,
-                        session_repo=infra.session_repo,
-                        document_repo=infra.document_repo,
-                        runtime_task_repo=infra.runtime_task_repo,
-                        llm=infra.hook_llm,
-                        skin_profile_repo=infra.skin_profile_service,
-                        skin_diary_service=infra.skin_diary_service,
-                        skincare_cabinet_service=infra.skincare_cabinet_service,
-                        deep_research_service=infra.deep_research_service,
-                    ),
                 ),
             },
         ),
@@ -365,15 +272,8 @@ def build_background(
             runtime=infra.runtime,
             document_repo=infra.document_repo,
             skin_profile_repo=infra.skin_profile_service,
-            dream_wakeup=session_bundle.dream_wakeup,
         ),
-        skincare_cabinet_handler=SkincareCabinetCompletionCoordinator(
-            runtime_task_repo=infra.runtime_task_repo,
-            skincare_cabinet_service=infra.skincare_cabinet_service,
-            runtime=infra.runtime,
-            obligation_repo=infra.obligation_repo,
-            document_repo=infra.document_repo,
-        ),
+        skincare_cabinet_handler=skincare_cabinet_coordinator,
     )
     internal_recovery = InternalTaskRecoveryService(
         repo=infra.runtime_task_repo,

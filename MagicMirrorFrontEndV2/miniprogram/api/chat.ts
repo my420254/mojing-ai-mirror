@@ -702,14 +702,58 @@ export function normalizeUserLocation(value?: UserLocationReqVO | null): UserLoc
 }
 
 const USER_LOCATION_CACHE_TTL_MS = 10 * 60 * 1000
+const SEND_LOCATION_RACE_MS = 250
+const WEATHER_QUERY_RE = /(?:天气|气温|几度|紫外线|下雨|温度|防晒)/
+const NON_PLACE_SUFFIX_WORDS_RE =
+  /(?:超市|都市|城市|上市|夜市|早市|门市|集市|股市|楼市|黑市|闹市|省心|省事|省钱|省力|反省|省略)/g
+const EXPLICIT_MAJOR_CITY_RE =
+  /(?:北京|上海|广州|深圳|沈阳|大连|杭州|成都|武汉|南京|西安|重庆|天津|苏州|长沙|郑州|青岛|宁波|厦门|福州|济南|哈尔滨|长春|石家庄|太原|合肥|南昌|昆明|贵阳|南宁|海口|兰州|银川|西宁|乌鲁木齐|呼和浩特|拉萨|无锡|佛山|东莞|珠海|三亚|桂林|香港|澳门|台北)/
+const EXPLICIT_ADMIN_REGION_RE = /[一-龥]{2,5}(?:市|省|自治区)/
+
+export function hasExplicitWeatherLocation(text?: string | null): boolean {
+  const raw = String(text || '').trim()
+  if (!raw) return false
+  if (EXPLICIT_MAJOR_CITY_RE.test(raw)) return true
+  const scrubbed = raw.replace(NON_PLACE_SUFFIX_WORDS_RE, ' ')
+  return EXPLICIT_ADMIN_REGION_RE.test(scrubbed)
+}
+
 let cachedUserLocation: UserLocationReqVO | null | undefined
 let cachedUserLocationAt = 0
+let cachedGetSettingRef: unknown
 let pendingUserLocationPromise: Promise<UserLocationReqVO | undefined> | null = null
+
+export function resetCachedUserLocation(): void {
+  cachedUserLocation = undefined
+  cachedUserLocationAt = 0
+  cachedGetSettingRef = undefined
+}
+
+export function resetUnauthorizedLocationCache(): void {
+  if (cachedUserLocation === null) {
+    resetCachedUserLocation()
+  }
+}
 
 function getFreshCachedUserLocation(): UserLocationReqVO | null | undefined {
   if (cachedUserLocation === undefined) return undefined
   if (Date.now() - cachedUserLocationAt > USER_LOCATION_CACHE_TTL_MS) return undefined
+  if (
+    cachedUserLocation === null &&
+    typeof wx !== 'undefined' &&
+    cachedGetSettingRef !== undefined &&
+    wx.getSetting !== cachedGetSettingRef
+  ) {
+    return undefined
+  }
   return cachedUserLocation
+}
+
+export function maybeWarmWeatherLocationForInput(text?: string | null): void {
+  const clean = String(text || '').trim()
+  if (!clean || !WEATHER_QUERY_RE.test(clean) || hasExplicitWeatherLocation(clean)) return
+  if (getFreshCachedUserLocation() !== undefined) return
+  void getAuthorizedUserLocation()
 }
 
 /**仅在系统权限已授予 scope.userLocation 时静默读取当前位置；未授权或不支持时绝不弹窗讨要。 */
@@ -720,6 +764,7 @@ export function getAuthorizedUserLocation(): Promise<UserLocationReqVO | undefin
   if (pendingUserLocationPromise) {
     return pendingUserLocationPromise
   }
+  const settingFn = wx.getSetting
   const readLocation = () =>
     new Promise<UserLocationReqVO | undefined>((resolve) => {
       wx.getLocation({
@@ -732,27 +777,35 @@ export function getAuthorizedUserLocation(): Promise<UserLocationReqVO | undefin
           })
           cachedUserLocation = loc || null
           cachedUserLocationAt = Date.now()
+          cachedGetSettingRef = settingFn
           resolve(loc)
         },
         fail() {
           cachedUserLocation = null
           cachedUserLocationAt = Date.now()
+          cachedGetSettingRef = settingFn
           resolve(undefined)
         },
       })
     })
 
-  if (typeof wx.getSetting === 'function') {
+  if (typeof settingFn === 'function') {
     pendingUserLocationPromise = new Promise<UserLocationReqVO | undefined>((resolve) => {
-      wx.getSetting({
+      settingFn({
         success(res) {
           if (res?.authSetting?.['scope.userLocation'] === true) {
             void readLocation().then(resolve)
             return
           }
+          cachedUserLocation = null
+          cachedUserLocationAt = Date.now()
+          cachedGetSettingRef = settingFn
           resolve(undefined)
         },
         fail() {
+          cachedUserLocation = null
+          cachedUserLocationAt = Date.now()
+          cachedGetSettingRef = settingFn
           resolve(undefined)
         },
       })
@@ -983,18 +1036,18 @@ export const ChatApi = {
     }
     if (payload.userLocation === undefined && typeof wx !== 'undefined' && typeof wx.getLocation === 'function') {
       const text = String(payload.content || '').trim()
-      const isWeatherQuery = /(?:天气|气温|几度|紫外线|下雨|温度|防晒)/.test(text)
+      const isWeatherQuery = WEATHER_QUERY_RE.test(text)
+      if (!isWeatherQuery || hasExplicitWeatherLocation(text)) {
+        return ChatApi.sendMessageStream({ ...payload, userLocation: null }, handlers)
+      }
       const cachedLocation = getFreshCachedUserLocation()
       if (cachedLocation !== undefined) {
         return ChatApi.sendMessageStream({ ...payload, userLocation: cachedLocation ?? null }, handlers)
       }
-      if (!isWeatherQuery) {
-        return ChatApi.sendMessageStream({ ...payload, userLocation: null }, handlers)
-      }
-      // 仅在问及天气且尚未缓存定位时，静默检查已授权定位（最多等 1.5s），未授权绝不弹窗
+      // 仅在问及本地天气且尚未缓存定位时，静默检查已授权定位（最多等 250ms），未授权绝不弹窗
       return Promise.race([
         getAuthorizedUserLocation(),
-        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 1500)),
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), SEND_LOCATION_RACE_MS)),
       ]).then((loc) => ChatApi.sendMessageStream({ ...payload, userLocation: loc ?? null }, handlers))
     }
     const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId, onCard } = handlers

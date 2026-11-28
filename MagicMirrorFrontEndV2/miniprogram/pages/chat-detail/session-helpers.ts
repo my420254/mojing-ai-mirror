@@ -353,7 +353,15 @@ export function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
           hubResultCard: isResult ? timedCard : undefined,
           hubResultCollapsed: false,
         })
-        if (isUser || !content || content === '[图片]' || content === '[语音]') return
+        const normalizedContent = content.replace(/\s+/g, ' ').trim()
+        const normalizedBody = String(serverCard.body || '').replace(/\s+/g, ' ').trim()
+        if (
+          isUser
+          || !content
+          || content === '[图片]'
+          || content === '[语音]'
+          || (normalizedBody && normalizedContent === normalizedBody)
+        ) return
       } else if (isUser || !content || content === '[图片]' || content === '[语音]') {
         return
       }

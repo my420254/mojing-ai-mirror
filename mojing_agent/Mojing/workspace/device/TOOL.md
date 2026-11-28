@@ -18,7 +18,7 @@
 
 ## 护肤柜工具链
 
-- **产品瓶身图**：先 `load_skill("skincare_cabinet")`，按协议处理，结束时 `unload_skill("skincare_cabinet")`。
+- **产品瓶身图**：先 `load_skill("skincare_cabinet")` 按协议处理；用户切话题或结束时直接自然切换话题。
 - **`list_skincare_cabinet`**：回答依赖手边产品或处理疑似产品过敏时可直接只读查询（默认 `scope="in_cabinet"`），每次须基于真实结果回答。
 - **`mutate_skincare_cabinet`**：明确品牌和产品名后可先用 `list_skincare_cabinet(scope="all_researched")` 查重；用户明确要查资料才调用 `action="research_and_add"` 发起异步调研（`queued/submitted` 不等于完成或入柜）；仅在资料完成、拿到真实 `product_id` 且用户明确同意时调用 `action="confirm_record"` 正式入柜，不猜 `product_id`。
 
@@ -27,4 +27,4 @@
 - **`query_weather`**：仅在用户明确询问天气、温湿度、降水、穿衣或天气护肤影响时调用（无地点先问城市，拒绝提供则给通用建议不追问）；纯天气感叹不调用；查天气不联动日记、报告、护肤柜或提醒。
 - **`manage_reminder`**：仅在用户明确要提醒时按系统当前时间换算设置（`action="create"` / `"list"` / `"delete"`）；取消前先 `action="list"` 查任务；回复不暴露 `job_id`。
 - **`retrieve_evidence`**：用户问过往对话、历史建议或旧图证据时调用，查不到如实说明。
-- **`load_skill` / `unload_skill`**：激活场景规则时只说极短过渡句；用户切话题、拒绝或场景结束时先 `unload_skill` 再回答新问题。`device_connection_help` 仅用于魔镜硬件联网、配网、扫码、摄像头权限与断连排障。
+- **`load_skill`**：激活场景规则时只说极短过渡句；用户切话题、拒绝或场景结束时直接自然回答新问题。`device_connection_help` 仅用于魔镜硬件联网、配网、扫码、摄像头权限与断连排障。

@@ -7,7 +7,6 @@ import re
 from pathlib import Path
 
 from Mojing.storage.action_usage_repo import ActionUsageRepository
-from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 
 
@@ -67,31 +66,6 @@ def test_g_db_01_llm_cache_action_usage_tenant_state_use_redis() -> None:
     redis = _FakeRedis()
 
     async def _run() -> None:
-        llm_repo = LLMCacheRepository(None, redis_client=redis)
-        await llm_repo.upsert_prefix_cache(
-            provider="volcengine",
-            lane="main",
-            tenant_key="u-1",
-            session_key="main:u-1",
-            model="doubao",
-            thinking_type="disabled",
-            prompt_fingerprint="p1",
-            tools_fingerprint="t1",
-            response_id="resp-abc",
-            expire_at=9999999999,
-        )
-        rec = await llm_repo.get_prefix_cache(
-            provider="volcengine",
-            lane="main",
-            tenant_key="u-1",
-            session_key="main:u-1",
-            model="doubao",
-            thinking_type="disabled",
-            prompt_fingerprint="p1",
-            tools_fingerprint="t1",
-            now_ts=1000,
-        )
-        assert rec is not None and rec.response_id == "resp-abc"
 
         usage_repo = ActionUsageRepository(None, redis_client=redis)
         await usage_repo.incr_submitted("u-1", "device.capture")

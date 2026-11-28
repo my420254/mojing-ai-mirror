@@ -4,10 +4,10 @@ from Mojing.context.assembler import ContextBuilder
 from Mojing.tools.base import Tool, ToolResult
 
 SKILL_UNLOCK_TOOLS: dict[str, tuple[str, ...]] = {
-    "skincare_cabinet": ("mutate_skincare_cabinet", "analyze_image", "unload_skill"),
-    "deep_report.offer": ("deep_research", "analyze_image", "unload_skill"),
-    "skin_diary.offer_refresh": ("generate_skin_diary", "analyze_image", "unload_skill"),
-    "device_connection_help": ("device_command", "device_status", "unload_skill"),
+    "skincare_cabinet": ("mutate_skincare_cabinet", "analyze_image"),
+    "deep_report.offer": ("deep_research", "analyze_image"),
+    "skin_diary.offer_refresh": ("generate_skin_diary", "analyze_image"),
+    "device_connection_help": ("device_command", "device_status"),
 }
 
 
@@ -105,59 +105,4 @@ class LoadSkillTool(Tool):
             ok=True,
             persist_to_history=True,
             metadata={"skill_name": skill_name, "materialization": materialization},
-        )
-
-
-class UnloadSkillTool(Tool):
-
-    name = "unload_skill"
-
-    description = (
-        "当当前 scene 已完成、已不相关，或用户明显切到别的话题时，调用本工具退出已激活的 scene skill。"
-        "退出后，不要继续按该 skill 的流程推进。"
-    )
-
-    parameters = {
-        "type": "object",
-        "properties": {
-            "name": {
-                "type": "string",
-                "description": "The active scene skill name to unload.",
-            },
-        },
-        "required": ["name"],
-    }
-
-    needs_followup = False
-    tool_category = "runtime_governance"
-    read_only = False
-    should_defer = True
-    cacheable = False
-    dedupe_writes = False
-
-    def __init__(self) -> None:
-        self._context_builder: ContextBuilder | None = None
-
-    def set_context(
-        self, *, context_builder: ContextBuilder | None = None, **_: object
-    ) -> None:
-        self._context_builder = context_builder
-
-    async def execute(self, *, name: str) -> ToolResult:
-        if self._context_builder is None:
-            return ToolResult(
-                content="Error: context_builder is not available for unload_skill",
-                ok=False,
-            )
-        skill_name = str(name or "").strip()
-        if not skill_name:
-            return ToolResult(content="Error: skill name is required", ok=False)
-
-        self._context_builder.deactivate_skill(skill_name)
-
-        return ToolResult(
-            content=f"Deactivated scene skill '{skill_name}'.",
-            ok=True,
-            persist_to_history=False,
-            metadata={"skill_name": skill_name},
         )

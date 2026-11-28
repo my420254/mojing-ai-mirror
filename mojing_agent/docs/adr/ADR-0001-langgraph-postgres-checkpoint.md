@@ -1,6 +1,6 @@
 # ADR-0001: 主对话轻量自研编排、场景接待子智能体与外部生成引擎分离
 
-- **Status**: Accepted (Updated 2026-11-24)
+- **Status**: Partially Superseded by [ADR-0008](./ADR-0008-three-tier-memory-and-single-agent-convergence.md) (`SkinDiarySubagent` / `DeepReportSubagent` 已下线，主对话与 Outbox 挂单统一由单主 Agent 承接)
 - **Date**: 2026-11-18
 
 ## Context

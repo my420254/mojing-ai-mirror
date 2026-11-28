@@ -15,11 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from Mojing.agent.background.cold_path import (
-    TurnContext,
-    _cabinet_record_already_submitted,
-    _current_cabinet_research_dependency,
-)
 from Mojing.agent.turn_orchestrator import (
     _build_safe_failure_copy,
     _is_unsuccessful_outcome,
@@ -80,40 +75,68 @@ def test_active_prompts_and_providers_have_no_zombie_tool_names() -> None:
     assert not offenders, f"Found zombie tool references: {offenders}"
 
 
-def test_cold_path_recognizes_mutate_skincare_cabinet_confirm_and_research() -> None:
-    ctx_confirm = TurnContext(
-        tenant_key="u1",
-        session_key="s1",
-        user_message="入柜",
-        assistant_reply="已入柜",
-        tool_invocations=[
-            {
-                "tool_name": "mutate_skincare_cabinet",
-                "status": "submitted",
-                "input_json": {"action": "confirm_record", "product_id": "p1"},
-            }
-        ],
+def test_tools_context_workspace_skills_have_zero_zombie_assistant_or_coldpath_copy() -> None:
+    forbidden = (
+        "notify_skin_diary_chat",
+        "肌肤日记助手",
+        "深度报告助手",
+        "skin_diary_chat",
+        "deep_report_chat",
+        "ColdPath",
     )
-    assert _cabinet_record_already_submitted(ctx_confirm) is True
+    scan_dirs = (
+        ROOT / "Mojing/tools",
+        ROOT / "Mojing/context",
+        ROOT / "Mojing/workspace",
+        ROOT / "Mojing/skills",
+    )
+    offenders: list[str] = []
+    for base in scan_dirs:
+        for path in base.rglob("*"):
+            if path.suffix not in {".py", ".md"} or "__pycache__" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8")
+            for term in forbidden:
+                if term in text:
+                    offenders.append(f"{path.relative_to(ROOT)}:{term}")
+    assert not offenders, f"Found zombie copy references: {offenders}"
 
-    ctx_research = TurnContext(
-        tenant_key="u1",
-        session_key="s1",
-        user_message="调研完帮我入柜",
-        assistant_reply="好的，调研完成后帮你入柜",
-        tool_invocations=[
-            {
-                "tool_name": "mutate_skincare_cabinet",
-                "status": "submitted",
-                "runtime_task_id": "task_res_1",
-                "business_ref_type": "cabinet_product",
-                "business_ref_id": "prod_1",
-                "input_json": {"action": "research_and_add", "brand": "A", "product_name": "B"},
-            }
-        ],
+
+@pytest.mark.asyncio
+async def test_analyze_image_default_after_complete_none_creates_zero_obligations() -> None:
+    from Mojing.tools.image_tools import AnalyzeImageTool
+
+    obl_repo = SimpleNamespace(create_pending=AsyncMock())
+    img_repo = SimpleNamespace(
+        mark_queued=AsyncMock(),
+        create_job=AsyncMock(return_value={"job_id": "j_silent", "image_id": "img_silent"}),
+        find_latest_job=AsyncMock(return_value=None),
     )
-    dep = _current_cabinet_research_dependency(ctx_research)
-    assert dep.get("dependency_ref_id") == "task_res_1"
+    tool = AnalyzeImageTool(image_repo=img_repo, obligation_repo=obl_repo)
+    env = await tool.prepare_task(
+        tenant_key="u1",
+        session_key="main:s1",
+        media=["https://example.com/selfie.jpg"],
+        query="",
+    )
+    await tool.on_task_submitted(env, "outbox-1")
+    obl_repo.create_pending.assert_not_awaited()
+    res = tool.durable_result(env, "outbox-1")
+    assert "肌肤日记" not in res.content
+    assert "深度" not in res.content
+
+    env_explicit = await tool.prepare_task(
+        tenant_key="u1",
+        session_key="main:s1",
+        media=["https://example.com/selfie.jpg"],
+        query="测完帮我生成肌肤日记",
+        after_complete="skin_diary",
+    )
+    await tool.on_task_submitted(env_explicit, "outbox-2")
+    obl_repo.create_pending.assert_awaited_once()
+    call_kw = obl_repo.create_pending.await_args.kwargs
+    assert call_kw["action_type"] == "generate_skin_diary"
+    assert call_kw["dependency_type"] == "image_analysis_succeeded"
 
 
 # ---------------------------------------------------------------------------
@@ -505,7 +528,7 @@ async def test_skin_profile_sync_does_not_unconditionally_enqueue_skin_diary() -
     )
     task = TaskEnvelope(
         task_type=MojingTaskType.SKIN_PROFILE_SYNC,
-        stream=MojingTaskStream.POSTPROCESS,
+        stream=MojingTaskStream.SKIN_PROFILE_SYNC,
         tenant_key="u1",
         session_key="main:s1",
         payload={"tenant_key": "u1", "session_key": "main:s1", "source_task_id": "img_t1"},

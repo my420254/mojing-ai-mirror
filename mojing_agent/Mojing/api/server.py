@@ -221,25 +221,11 @@ app.include_router(task_actions_router)
 
 async def startup() -> None:
     install_health_access_filter()
+    app.state.draining = False
     container = await build_container()
     app.state.container = container
 
     await container.start()
-
-    lifecycle = getattr(container, "lifecycle", None)
-    cron_sched = getattr(lifecycle, "cron_scheduler", None)
-    cron_repo = getattr(cron_sched, "_repo", None)
-    if cron_repo is not None:
-        import inspect
-
-        from Mojing.agent.background.cron_scheduler import ensure_system_dream_cron_job
-        from Mojing.storage.cron_repo import CronRepository
-
-        if isinstance(cron_repo, CronRepository) or inspect.iscoroutinefunction(
-            getattr(cron_repo, "add", None)
-        ):
-            job_id = await ensure_system_dream_cron_job(cron_repo)
-            logger.info("System daily Dream cron job ensured: job_id={}", job_id)
 
     warmup_enabled = os.getenv(
         "MOJING_SEMANTIC_ROUTER_WARMUP_ON_STARTUP", "true"
@@ -389,7 +375,7 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
     lite_llm = getattr(container, "lite_llm", None)
     mini_llm = getattr(container, "mini_llm", None)
     hook_llm = getattr(container, "hook_llm", None)
-    chat_mini_llm = getattr(container, "_langgraph_mini_chat_model", None)
+    chat_mini_llm = getattr(container, "_cached_mini_chat_model", None)
     main_agent = getattr(container, "main_agent", None)
     models_to_warm: list[tuple[str, VolcengineChatModel]] = []
     seen_model_names: set[str] = set()
@@ -561,6 +547,23 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
 
 
 async def shutdown() -> None:
+    app.state.draining = True
+    drain_timeout_s = max(
+        0.0, float(os.getenv("MOJING_SHUTDOWN_DRAIN_SECONDS", "15") or "15")
+    )
+    limiter = getattr(app.state, "rate_limiter", None)
+    if limiter is not None and drain_timeout_s > 0:
+        deadline = asyncio.get_running_loop().time() + drain_timeout_s
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                inflight = int((limiter.get_metrics() or {}).get("current_inflight") or 0)
+            except Exception as exc:
+                logger.warning("Shutdown drain metric poll failed: {}", exc)
+                inflight = 0
+            if inflight <= 0:
+                break
+            await asyncio.sleep(0.05)
+
     warmup_task = getattr(app.state, "prefix_cache_warmup_task", None)
     if warmup_task is not None and not warmup_task.done():
         warmup_task.cancel()

@@ -6,6 +6,14 @@ import {
   isDeepReportTaskSuperseded,
   type DeepReportTabHighlights,
 } from '../../utils/deep-report-tab-view'
+import { externalTaskProgressTarget } from '../../utils/external-task-progress'
+import { localizeGenerationProgressMessage } from '../../utils/generation-progress-card'
+import {
+  GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+  GENERATION_PROGRESS_DISPLAY_SURFACE,
+  getGenerationProgressDisplayStorageKey,
+  readDeepReportDisplayProgress,
+} from '../../utils/generation-progress-display'
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { getSafeWindowInfo } from '../../utils/window-metrics'
@@ -73,13 +81,29 @@ Page({
       )
       const activeTask: ActiveProgressSummary | null =
         !isTaskSuperseded && task && (task.status === 'requested' || task.status === 'accepted' || task.status === 'progress')
-          ? {
-              taskId: task.taskId || '',
-              reportId: task.reportId || '',
-              progress: typeof task.progressPercent === 'number' ? task.progressPercent : 2,
-              stageName: task.currentTitle || task.stageName || '正在生成深度报告',
-              status: task.status || 'progress',
-            }
+          ? (() => {
+              const taskId = task.taskId || ''
+              const reportId = task.reportId || ''
+              const stageCode = task.stageCode || ''
+              const status = task.status || 'progress'
+              const rawPercent = typeof task.progressPercent === 'number' ? task.progressPercent : 2
+              const displayKey = getGenerationProgressDisplayStorageKey('deep-report', {
+                taskId,
+                reportId,
+                stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+                surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
+              })
+              const cachedProgress = readDeepReportDisplayProgress(displayKey)
+              const stageTarget = externalTaskProgressTarget('deep-report', stageCode, status)
+              const rawStage = task.currentTitle || task.stageName || ''
+              return {
+                taskId,
+                reportId,
+                progress: Math.max(rawPercent, cachedProgress, stageTarget),
+                stageName: localizeGenerationProgressMessage('deep-report', rawStage, '正在生成深度报告'),
+                status,
+              }
+            })()
           : null
 
       const detail = latest?.reportId

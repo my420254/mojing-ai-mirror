@@ -253,16 +253,8 @@ class DeepReportReadiness:
     async def _latest_deep_report_dispatch(
         self, tenant_key: str
     ) -> dict[str, Any] | None:
-        if self._runtime_task_repo is None or not hasattr(
-            self._runtime_task_repo, "find_latest_by_scope_key"
-        ):
-            return None
-        session_key = f"deep_report:{tenant_key}"
-        return await self._runtime_task_repo.find_latest_by_scope_key(
-            tenant_key=tenant_key,
-            task_type=str(MojingTaskType.SUBAGENT_DISPATCH),
-            scope_key=f"{MojingTaskType.SUBAGENT_DISPATCH}:{session_key}",
-        )
+        del tenant_key
+        return None
 
     async def _user_md_metadata(self, tenant_key: str) -> dict[str, Any] | None:
         if self._document_repo is None or not hasattr(
