@@ -67,7 +67,7 @@ jobs:
           cache: pip
           cache-dependency-path: mojing_agent/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt tiktoken pyyaml PyJWT && pip install --upgrade "langfuse>=5.0.0"
+        run: pip install -r requirements.txt tiktoken pyyaml PyJWT rank-bm25 && pip install --upgrade "langfuse>=5.0.0"
       - name: Tamper-proof & append-only checks
         run: |
           git diff --exit-code HEAD~1 -- eval/golden/ eval/reports/ || true
@@ -84,14 +84,13 @@ jobs:
           SKINCARE_CABINET_SERVICE_BASE_URL: ""
         run: |
           python - <<'EOF'
-          import asyncio, os
-          from Mojing.storage.postgres_database import PostgresDatabase, ensure_agent_schema
+          import asyncio, os, pathlib, asyncpg
 
           async def init():
-              db = PostgresDatabase(dsn=os.environ["AGENT_POSTGRES_DSN"])
-              await db.connect()
-              await ensure_agent_schema(db)
-              await db.close()
+              conn = await asyncpg.connect(os.environ["AGENT_POSTGRES_DSN"])
+              sql = pathlib.Path("sql/agent_schema_baseline.sql").read_text(encoding="utf-8")
+              await conn.execute(sql)
+              await conn.close()
 
           asyncio.run(init())
           EOF
@@ -136,14 +135,18 @@ jobs:
         env:
           AGENT_POSTGRES_DSN: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/mojing_ci
         run: |
-          pip install -q asyncpg loguru pydantic
-          PYTHONPATH=../mojing_agent python -c "import asyncio, os; from Mojing.storage.postgres_database import PostgresDatabase, ensure_agent_schema
+          pip install -q asyncpg
+          python - <<'EOF'
+          import asyncio, os, pathlib, asyncpg
+
           async def init():
-              db = PostgresDatabase(dsn=os.environ['AGENT_POSTGRES_DSN'])
-              await db.connect()
-              await ensure_agent_schema(db)
-              await db.close()
-          asyncio.run(init())"
+              conn = await asyncpg.connect(os.environ["AGENT_POSTGRES_DSN"])
+              sql = pathlib.Path("../mojing_agent/sql/agent_schema_baseline.sql").read_text(encoding="utf-8")
+              await conn.execute(sql)
+              await conn.close()
+
+          asyncio.run(init())
+          EOF
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
