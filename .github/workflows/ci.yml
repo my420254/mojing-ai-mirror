@@ -1,4 +1,4 @@
-name: Monorepo Fast CI Gate
+name: 单仓快速 CI 门禁
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
 
 jobs:
   changes:
+    name: 变更路径检测
     runs-on: ubuntu-latest
     outputs:
       agent: ${{ steps.filter.outputs.agent }}
@@ -30,6 +31,7 @@ jobs:
               - '.github/workflows/**'
 
   agent-ci:
+    name: AI Agent 单测与镜像校验
     needs: changes
     if: ${{ needs.changes.outputs.agent == 'true' || needs.changes.outputs.workflows == 'true' }}
     runs-on: ubuntu-latest
@@ -102,6 +104,7 @@ jobs:
         run: docker build -t mojing-agent:ci .
 
   backend-ci:
+    name: Go 后端迁移与并发竞态测试
     needs: changes
     if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.workflows == 'true' }}
     runs-on: ubuntu-latest
@@ -167,6 +170,7 @@ jobs:
         run: docker build -t mojing-backend:ci .
 
   miniprogram-ci:
+    name: 微信小程序类型检查与构建
     needs: changes
     if: ${{ needs.changes.outputs.miniprogram == 'true' || needs.changes.outputs.workflows == 'true' }}
     runs-on: ubuntu-latest

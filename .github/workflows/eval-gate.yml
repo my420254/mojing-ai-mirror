@@ -1,4 +1,4 @@
-name: Agent Live Eval & Release Gate
+name: Agent 线上回归评测与发布门禁
 
 on:
   workflow_dispatch:
@@ -8,6 +8,7 @@ on:
 
 jobs:
   eval-gate:
+    name: 回归集评测、Kappa 校准与发布门禁
     runs-on: ubuntu-latest
     defaults:
       run:
