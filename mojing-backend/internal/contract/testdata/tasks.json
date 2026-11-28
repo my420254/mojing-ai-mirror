@@ -219,6 +219,7 @@
               "task": {
                 "progress_percent": 40,
                 "retryable": false,
+                "stage": "searching_sources",
                 "status": "active",
                 "task_id": "ct-progress"
               },
@@ -453,6 +454,7 @@
               "task": {
                 "progress_percent": 40,
                 "retryable": false,
+                "stage": "searching_sources",
                 "status": "active",
                 "task_id": "ct-progress"
               },
@@ -630,6 +632,7 @@
             "task": {
               "progress_percent": 40,
               "retryable": false,
+              "stage": "searching_sources",
               "status": "active",
               "task_id": "ct-progress"
             },

@@ -107,4 +107,8 @@ func deepReportRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, obj{"data": obj{"reportId": id, "readStatus": 1}})
 	})
+	// 重新生成接口：handler.submitRegenerate 调用 POST /api/deep-report/generate。
+	mux.HandleFunc("POST /api/deep-report/generate", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, obj{"data": obj{"reportId": "dr-1", "status": "queued"}})
+	})
 }
