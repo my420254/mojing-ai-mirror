@@ -213,11 +213,16 @@ sequenceDiagram
 
 ## 第 4 章：持久化、Kafka 与消息推送（为什么先 PostgreSQL 再 Kafka / 推送？）
 
-### 4.1 真实架构真相：先 PostgreSQL 事务落库，还是先 Kafka？
+### 4.1 真实架构真相：Python 侧有 Outbox 调度，Go 侧负责消费落库与推送
 
-先说清楚两个真实情况：
-1. **同步/主业务流（发消息、创建任务、确认操作）**：Go 网关和 Python Agent 都是**先写入 PostgreSQL 作为唯一事实源（ACID 落库）**，再异步触发下游或推送。
-2. **异步结果回流（`cmd/mojing-worker` 消费 Kafka）**：外部耗时分析服务（测肤、入柜识别、深度报告、肌肤日记、硬件对话）把结果事件发进 Kafka，Go 的 `mojing-worker` 消费 Kafka 消息时，**也是先在一个 PostgreSQL 事务（`pgx.BeginFunc`）里完成幂等抢占 + 锁行更新 + 写入通知，等 PostgreSQL `COMMIT` 彻底成功后，才调用 Centrifugo 推送给小程序**。
+先看清两端各自的分工（很多人容易把两端混在一起）：
+1. **Python 端（`mojing_agent`）确实实现了 Transactional Outbox 模式（复用 `agent.agent_runtime_tasks` 表）**：
+   - 在 `Mojing/runtime/outbox.py` 与 `Mojing/api/composition/background.py` 中，针对 4 类外部耗时任务（`OUTBOX_TASK_TYPES`：`deep_research`、`image_analysis`、`skin_diary_generation`、`cabinet_product_research`），Agent **先把任务以 `status = 'queued'` 持久化写入 PostgreSQL（`agent.agent_runtime_tasks`）**，不单独建第二张表，而是直接把这张任务表当成 Outbox：
+     - **快路径（`dispatch_fast_path`）**：任务刚落库就异步立刻触发 `OutboxDispatcher`，通过 `claim_outbox_task` 抢占为 `sending`，再由对应的执行器通过 `mq_submitter` 投递给 Kafka / 上游引擎；
+     - **慢路径（`OutboxPoller`）**：后台定时扫表兜底，哪怕快路径丢失或 Pod 重启，也能把未发出的 `queued` 任务重新捞起来投递；若重试耗尽仍失败，则投递到对应死信队列（`skin_analysis.dlq` / `deep_research.dlq` / `skin_diary.dlq` / `skincare_cabinet.dlq`），打 Prometheus 指标 `mojing_outbox_dlq_total` 并生成用户失败提醒。
+   - **重要边界**：Python 的 Outbox **不是给 `mojing-backend` 直接扫表看的**（遵守 Single-Writer 边界），而是由 Python 自己投递给 Kafka / 上游引擎。
+2. **Go 端（`mojing-backend`）没有单独的 Outbox 表，因为它是“下游消费者”**：
+   - 上游分析引擎算完后，把结果事件发进 Kafka；Go 的 `cmd/mojing-worker` 消费 Kafka 消息时，**也是先在一个 PostgreSQL 事务（`pgx.BeginFunc`）里完成幂等抢占 + 锁行更新 + 写入通知，等 PostgreSQL `COMMIT` 彻底成功后，才调用 Centrifugo 推送给小程序**。
 
 #### 为什么必须“先 PostgreSQL 落库，再推送/通知”，而不能反过来？
 
