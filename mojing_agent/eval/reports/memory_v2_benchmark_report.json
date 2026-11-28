@@ -1,0 +1,105 @@
+{
+  "generated_at": "2026-11-22T15:46:52.775693+00:00",
+  "pool_size": 60,
+  "semantic_router_warmup": {
+    "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "threads": 4,
+    "warmup_ms": 5207.62,
+    "anchor_count": 174,
+    "cached": false
+  },
+  "retrieval": {
+    "paraphrase_15": {
+      "v1_bm25": {
+        "n": 15,
+        "recall_at_1": 0.8,
+        "recall_at_3": 0.8667,
+        "mrr_at_3": 0.8333,
+        "ndcg_at_3": 0.8421
+      },
+      "v2_hybrid": {
+        "n": 15,
+        "recall_at_1": 0.8,
+        "recall_at_3": 0.9333,
+        "mrr_at_3": 0.8667,
+        "ndcg_at_3": 0.8841
+      }
+    },
+    "lexical_10": {
+      "v1_bm25": {
+        "n": 10,
+        "recall_at_1": 1.0,
+        "recall_at_3": 1.0,
+        "mrr_at_3": 1.0,
+        "ndcg_at_3": 1.0
+      },
+      "v2_hybrid": {
+        "n": 10,
+        "recall_at_1": 1.0,
+        "recall_at_3": 1.0,
+        "mrr_at_3": 1.0,
+        "ndcg_at_3": 1.0
+      }
+    },
+    "overall_25": {
+      "v1_bm25": {
+        "n": 25,
+        "recall_at_1": 0.88,
+        "recall_at_3": 0.92,
+        "mrr_at_3": 0.9,
+        "ndcg_at_3": 0.9052
+      },
+      "v2_hybrid": {
+        "n": 25,
+        "recall_at_1": 0.88,
+        "recall_at_3": 0.96,
+        "mrr_at_3": 0.92,
+        "ndcg_at_3": 0.9305
+      }
+    },
+    "noise_rejection_5": {
+      "v1_false_injection_count": 5,
+      "v1_false_injection_rate": 1.0,
+      "v2_false_injection_count": 1,
+      "v2_false_injection_rate": 0.2
+    }
+  },
+  "bitemporal_8": {
+    "scenarios": 8,
+    "v1": {
+      "history_preserved_rate": 0.0,
+      "conflicted_blocked_rate": 0.0,
+      "active_truth_accuracy": 0.75
+    },
+    "v2": {
+      "history_preserved_rate": 1.0,
+      "conflicted_blocked_rate": 1.0,
+      "active_truth_accuracy": 1.0
+    }
+  },
+  "long_horizon_retention": {
+    "queries": 5,
+    "v1_20slot_recency_recall_at_3": 0.0,
+    "v2_100slot_ebbinghaus_recall_at_3": 1.0
+  },
+  "latency_cpu_ms": {
+    "v1_bm25_20slots_compute_only": {
+      "p50_ms": 1.425,
+      "p95_ms": 2.353,
+      "p99_ms": 2.481,
+      "mean_ms": 1.569
+    },
+    "v2_hybrid_100slots_route_vec_cached": {
+      "p50_ms": 4.355,
+      "p95_ms": 7.15,
+      "p99_ms": 7.942,
+      "mean_ms": 4.777
+    },
+    "v2_hybrid_100slots_cold_onnx_encode": {
+      "p50_ms": 14.512,
+      "p95_ms": 16.478,
+      "p99_ms": 19.345,
+      "mean_ms": 14.502
+    }
+  }
+}

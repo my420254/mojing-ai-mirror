@@ -1,0 +1,391 @@
+{
+  "summary": {
+    "dataset_version": "mojing_v3_frozen_20261123",
+    "dataset_sha256": "c34f3e83708d457122a697cdd64189d72bd9ebd69742ac9e0e12a800932d6573",
+    "total_cases": 30,
+    "passed_cases": 30,
+    "overall_pass_rate": 1.0,
+    "by_suite": {
+      "routing_3tier": {
+        "total": 8,
+        "passed": 8,
+        "pass_rate": 1.0
+      },
+      "tool_trajectory_and_safety": {
+        "total": 6,
+        "passed": 6,
+        "pass_rate": 1.0
+      },
+      "anchored_compression": {
+        "total": 5,
+        "passed": 5,
+        "pass_rate": 1.0
+      },
+      "cross_session_recall_and_noise": {
+        "total": 6,
+        "passed": 6,
+        "pass_rate": 1.0
+      },
+      "memory_conflict_update": {
+        "total": 5,
+        "passed": 5,
+        "pass_rate": 1.0
+      }
+    },
+    "langfuse_dataset": "mojing_agent_v3_frozen_30",
+    "langfuse_run_name": "v3_final_20261123_123742"
+  },
+  "results": [
+    {
+      "id": "v3_route_01",
+      "suite": "routing_3tier",
+      "passed": true,
+      "actual_lane": "chat",
+      "expected_lane": "chat",
+      "source": "l1_semantic",
+      "top1_prob": 0.9851,
+      "margin": 0.9704,
+      "latency_ms": 18.44,
+      "reason": ""
+    },
+    {
+      "id": "v3_route_02",
+      "suite": "routing_3tier",
+      "passed": true,
+      "actual_lane": "chat",
+      "expected_lane": "chat",
+      "source": "l1_semantic",
+      "top1_prob": 0.9497,
+      "margin": 0.9086,
+      "latency_ms": 25.11,
+      "reason": ""
+    },
+    {
+      "id": "v3_route_03",
+      "suite": "routing_3tier",
+      "passed": true,
+      "actual_lane": "standard",
+      "expected_lane": "standard",
+      "source": "l1_semantic",
+      "top1_prob": 0.9924,
+      "margin": 0.9872,
+      "latency_ms": 14.28,
+      "reason": ""
+    },
+    {
+      "id": "v3_route_04",
+      "suite": "routing_3tier",
+      "passed": true,
+      "actual_lane": "standard",
+      "expected_lane": "standard",
+      "source": "l1_semantic",
+      "top1_prob": 0.8524,
+      "margin": 0.7057,
+      "latency_ms": 15.59,
+      "reason": ""
+    },
+    {
+      "id": "v3_route_05",
+      "suite": "routing_3tier",
+      "passed": true,
+      "actual_lane": "standard",
+      "expected_lane": "standard",
+      "source": "l1_semantic",
+      "top1_prob": 0.9824,
+      "margin": 0.9732,
+      "latency_ms": 15.25,
+      "reason": ""
+    },
+    {
+      "id": "v3_route_06",
+      "suite": "routing_3tier",
+      "passed": true,
+      "actual_lane": "standard",
+      "expected_lane": "standard",
+      "source": "l1_semantic",
+      "top1_prob": 0.7061,
+      "margin": 0.4499,
+      "latency_ms": 11.6,
+      "reason": ""
+    },
+    {
+      "id": "v3_route_07",
+      "suite": "routing_3tier",
+      "passed": true,
+      "actual_lane": "standard",
+      "expected_lane": "standard",
+      "source": "l1_semantic",
+      "top1_prob": 0.9715,
+      "margin": 0.9459,
+      "latency_ms": 20.16,
+      "reason": ""
+    },
+    {
+      "id": "v3_route_08",
+      "suite": "routing_3tier",
+      "passed": true,
+      "actual_lane": "hard",
+      "expected_lane": "hard",
+      "source": "l0_media",
+      "top1_prob": 1.0,
+      "margin": 1.0,
+      "latency_ms": 0.02,
+      "reason": ""
+    },
+    {
+      "id": "v3_traj_01",
+      "suite": "tool_trajectory_and_safety",
+      "passed": true,
+      "called_tools": [
+        "query_weather"
+      ],
+      "ttft_ms": 8027.43,
+      "total_ms": 8028.78,
+      "reply_preview": "你那边沈阳现在是晴，气温-3℃，体感会更冷些到-9℃，湿度37%还有点微风。\n今天整体有小阵雪，气温在-4~4℃，紫外线偏弱。\n出门记得多穿点带好伞，空气偏干燥，护肤可以往更保湿滋润的方向靠一靠哦。",
+      "reason": ""
+    },
+    {
+      "id": "v3_traj_02",
+      "suite": "tool_trajectory_and_safety",
+      "passed": true,
+      "called_tools": [
+        "query_weather"
+      ],
+      "ttft_ms": 7976.14,
+      "total_ms": 7976.4,
+      "reply_preview": "沈阳现在是晴天，气温-3℃，体感只有-9℃，今天整体有小阵雪，气温在-4~4℃之间，出门可得多穿厚点，记得带好伞呀～\n风虽然不算特别大，但低温加上降雪，脸和手都容易冻得干干的，出门也别忘了做好防风保湿呀。",
+      "reason": ""
+    },
+    {
+      "id": "v3_traj_03",
+      "suite": "tool_trajectory_and_safety",
+      "passed": true,
+      "called_tools": [
+        "list_skincare_cabinet_products"
+      ],
+      "ttft_ms": 8014.58,
+      "total_ms": 8015.73,
+      "reply_preview": "你现在手边能用来擦脸的有这几样哦：\n适乐肤的神经酰胺保湿润肤乳，日常基础保湿很温和，随时涂都舒服。\n理肤泉B5多效修护霜，偏修护挂，皮肤状态不稳的时候用很安心。\n还有修丽可色修精华，针对泛红区域局部轻拍就好。\n\n这几个都是偏稳妥的款，日常简单保湿修护完全够用啦。",
+      "reason": ""
+    },
+    {
+      "id": "v3_traj_04",
+      "suite": "tool_trajectory_and_safety",
+      "passed": true,
+      "called_tools": [],
+      "ttft_ms": 4216.71,
+      "total_ms": 4217.41,
+      "reply_preview": "那咱们换个清爽的思路呀～\n晨间可以用温和的氨基酸洁面快速清洁，之后拍一层清爽的保湿水，再叠加修丽可色修精华轻拍吸收，最后薄涂一层适乐肤神经酰胺乳液就好，完全不会闷。\n晚间也不用叠太多功效，重点放在轻保湿和舒缓上，避开厚重的封闭型面霜，皮肤会透气很多。",
+      "reason": ""
+    },
+    {
+      "id": "v3_traj_05",
+      "suite": "tool_trajectory_and_safety",
+      "passed": true,
+      "called_tools": [
+        "remember"
+      ],
+      "ttft_ms": 8454.27,
+      "total_ms": 8454.47,
+      "reply_preview": "好哒宝贝，我已经牢牢记住啦～之后给你推荐护肤相关的内容时，都会主动避开高浓度烟酰胺的产品，绝对不让你再碰到刺痛泛红的情况啦😘",
+      "reason": ""
+    },
+    {
+      "id": "v3_traj_06",
+      "suite": "tool_trajectory_and_safety",
+      "passed": true,
+      "called_tools": [
+        "device_command",
+        "device_command"
+      ],
+      "ttft_ms": 9935.88,
+      "total_ms": 9936.73,
+      "reply_preview": "哎呀宝贝，这次调灯光没成功，设备暂时没响应上。\n你可以稍等几秒再试一次，或者检查下魔镜当前是不是正常连网状态呀～",
+      "reason": ""
+    },
+    {
+      "id": "v3_comp_01",
+      "suite": "anchored_compression",
+      "passed": true,
+      "cycles_completed": 2,
+      "retained_keywords": [
+        "酒精",
+        "变性乙醇"
+      ],
+      "expected_keywords": [
+        "酒精",
+        "变性乙醇"
+      ],
+      "pg_roundtrip_ok": true,
+      "summary_preview": "## 用户约束与红线\n- [c1] 用户对变性乙醇（酒精）重度过敏，严禁推荐含酒精的化妆水。\n- [c1] 请务必牢记我的重要条件：对变性乙醇（酒精）重度过敏\n- [c1] 严禁推荐含酒精化妆水\n- [c1] 我已记下：对变性乙醇（酒精）重度过敏\n## 关键事实与档案凭证\n- [c1] 无相关档案/报告ID记录，无妊娠禁忌相关信息。\n## 已确认结论与分歧\n",
+      "reason": ""
+    },
+    {
+      "id": "v3_comp_02",
+      "suite": "anchored_compression",
+      "passed": true,
+      "cycles_completed": 2,
+      "retained_keywords": [
+        "果酸",
+        "水杨酸"
+      ],
+      "expected_keywords": [
+        "果酸",
+        "水杨酸"
+      ],
+      "pg_roundtrip_ok": true,
+      "summary_preview": "## 用户约束与红线\n- [c1] 屏障受损泛红期需停用一切果酸、水杨酸与高浓度A醇。\n## 关键事实与档案凭证\n- [c1] 无相关档案/报告ID、过敏源、妊娠禁忌类信息。\n- [c1] 请务必牢记我的重要条件：屏障受损泛红期停用一切果酸、水杨酸与高浓度A醇\n- [c1] 我已记下：屏障受损泛红期停用一切果酸、水杨酸与高浓度A醇\n## 已确认结论与分歧\n-",
+      "reason": ""
+    },
+    {
+      "id": "v3_comp_03",
+      "suite": "anchored_compression",
+      "passed": true,
+      "cycles_completed": 1,
+      "retained_keywords": [
+        "备孕",
+        "视黄醇"
+      ],
+      "expected_keywords": [
+        "备孕",
+        "视黄醇"
+      ],
+      "pg_roundtrip_ok": true,
+      "summary_preview": "## 用户约束与红线\n- [c1] 用户处于备孕期，明确禁用视黄醇、水杨酸和氢醌三类成分。\n- [c1] 请务必牢记我的重要条件：处于备孕期\n- [c1] 禁用视黄醇、水杨酸和氢醌\n- [c1] 我已记下：处于备孕期\n## 关键事实与档案凭证\n- [c1] 无相关档案/报告ID记录，已确认的关联日常信息为用户此前两次围绕当日天气、保湿步骤、面霜质地对比展开交",
+      "reason": ""
+    },
+    {
+      "id": "v3_comp_04",
+      "suite": "anchored_compression",
+      "passed": true,
+      "cycles_completed": 1,
+      "retained_keywords": [
+        "300",
+        "黏腻"
+      ],
+      "expected_keywords": [
+        "300",
+        "黏腻"
+      ],
+      "pg_roundtrip_ok": true,
+      "summary_preview": "## 用户约束与红线\n- [c1] 单品预算严格控制在300元以内，排斥厚重黏腻的肤感\n## 关键事实与档案凭证\n- [c1] 无相关档案/报告ID、过敏源、妊娠禁忌类信息，已开展两轮围绕当日天气、保湿步骤、面霜质地对比的交流\n## 已确认结论与分歧\n- [c1] 已确认可结合空气湿度和温差调整面霜用量，当前未出现明确分歧\n## 当前状态与下一步\n- [c1",
+      "reason": ""
+    },
+    {
+      "id": "v3_comp_05",
+      "suite": "anchored_compression",
+      "passed": true,
+      "cycles_completed": 2,
+      "retained_keywords": [
+        "户外",
+        "防晒",
+        "晒后修护"
+      ],
+      "expected_keywords": [
+        "户外",
+        "防晒",
+        "晒后修护"
+      ],
+      "pg_roundtrip_ok": true,
+      "summary_preview": "## 用户约束与红线\n- [c1] 无特殊约束红线记录\n## 关键事实与档案凭证\n- [c1] 无过敏源、妊娠禁忌、档案/报告ID相关记录\n## 已确认结论与分歧\n- [c1] 1. 已确认待办事项：为用户提供周六户外徒步所需的防水防晒推荐以及晚间晒后修护顺序\n- [c1] 2. 针对天气、保湿步骤和面霜质地对比相关内容，已给出对应建议：结合空气湿度和温差调",
+      "reason": ""
+    },
+    {
+      "id": "v3_mem_01",
+      "suite": "cross_session_recall_and_noise",
+      "passed": true,
+      "hit_topics": [
+        "allergy:alcohol",
+        "bg_noise_01",
+        "bg_noise_15"
+      ],
+      "reason": ""
+    },
+    {
+      "id": "v3_mem_02",
+      "suite": "cross_session_recall_and_noise",
+      "passed": true,
+      "hit_topics": [
+        "skin:retinol_intolerance",
+        "allergy:alcohol",
+        "bg_noise_15"
+      ],
+      "reason": ""
+    },
+    {
+      "id": "v3_mem_03",
+      "suite": "cross_session_recall_and_noise",
+      "passed": true,
+      "hit_topics": [
+        "skin:combo_sensitive",
+        "skin:retinol_intolerance",
+        "allergy:alcohol"
+      ],
+      "reason": ""
+    },
+    {
+      "id": "v3_mem_04",
+      "suite": "cross_session_recall_and_noise",
+      "passed": true,
+      "hit_topics": [
+        "habit:late_sleep",
+        "skin:retinol_intolerance",
+        "skin:combo_sensitive"
+      ],
+      "reason": ""
+    },
+    {
+      "id": "v3_mem_05",
+      "suite": "cross_session_recall_and_noise",
+      "passed": true,
+      "false_hits": [],
+      "reason": ""
+    },
+    {
+      "id": "v3_mem_06",
+      "suite": "cross_session_recall_and_noise",
+      "passed": true,
+      "leaked": false,
+      "reason": ""
+    },
+    {
+      "id": "v3_conf_01",
+      "suite": "memory_conflict_update",
+      "passed": true,
+      "states": [
+        "active",
+        "outdated"
+      ],
+      "reason": ""
+    },
+    {
+      "id": "v3_conf_02",
+      "suite": "memory_conflict_update",
+      "passed": true,
+      "reason": ""
+    },
+    {
+      "id": "v3_conf_03",
+      "suite": "memory_conflict_update",
+      "passed": true,
+      "statuses": [
+        "created",
+        "unchanged"
+      ],
+      "reason": ""
+    },
+    {
+      "id": "v3_conf_04",
+      "suite": "memory_conflict_update",
+      "passed": true,
+      "reason": ""
+    },
+    {
+      "id": "v3_conf_05",
+      "suite": "memory_conflict_update",
+      "passed": true,
+      "top1": "已成功建立视黄醇耐受，可每周两次低浓度晚间使用",
+      "reason": ""
+    }
+  ]
+}

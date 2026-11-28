@@ -1,0 +1,147 @@
+{
+  "meta": {
+    "mode": "full",
+    "generated_at": "2026-11-25T14:15:54.268987+08:00",
+    "git_commit": "b0f6fcc",
+    "pro_model": "doubao-seed-2-0-pro-260215",
+    "lite_model": "doubao-seed-2-0-lite-260428",
+    "mini_model": "doubao-seed-2-0-mini-260428",
+    "elapsed_seconds": 431.45
+  },
+  "modules": {
+    "router": {
+      "warmup_ms": 4166.39,
+      "golden_total": 32,
+      "golden_accuracy_pct": 100.0,
+      "adversarial_total": 84,
+      "adversarial_strict_accuracy_pct": 89.29,
+      "adversarial_safe_accuracy_pct": 100.0,
+      "tool_requiring_total": 96,
+      "tool_request_fn_count": 0,
+      "tool_request_fn_rate_pct": 0.0,
+      "p50_latency_ms": 0.02,
+      "p95_latency_ms": 0.07
+    },
+    "tool_scheduler": {
+      "app_resident_tool_count": 6,
+      "app_resident_tool_names": [
+        "retrieve_evidence",
+        "search_skincare_knowledge",
+        "load_skill",
+        "list_skincare_cabinet",
+        "query_weather",
+        "check_runtime_status"
+      ],
+      "app_schema_tokens_tiktoken": 1094,
+      "app_schema_char_length": 3092,
+      "device_resident_tool_count": 6,
+      "device_resident_tool_names": [
+        "retrieve_evidence",
+        "search_skincare_knowledge",
+        "load_skill",
+        "list_skincare_cabinet",
+        "query_weather",
+        "check_runtime_status"
+      ],
+      "device_schema_tokens_tiktoken": 1094,
+      "device_schema_char_length": 3092,
+      "per_tool_schema_tokens_device": [
+        {
+          "name": "retrieve_evidence",
+          "tokens_tiktoken": 256,
+          "char_length": 722
+        },
+        {
+          "name": "search_skincare_knowledge",
+          "tokens_tiktoken": 256,
+          "char_length": 690
+        },
+        {
+          "name": "load_skill",
+          "tokens_tiktoken": 116,
+          "char_length": 305
+        },
+        {
+          "name": "list_skincare_cabinet",
+          "tokens_tiktoken": 154,
+          "char_length": 447
+        },
+        {
+          "name": "query_weather",
+          "tokens_tiktoken": 189,
+          "char_length": 539
+        },
+        {
+          "name": "check_runtime_status",
+          "tokens_tiktoken": 127,
+          "char_length": 382
+        }
+      ],
+      "trajectory_cases_total": 25,
+      "trajectory_cases_passed": 16,
+      "trajectory_case_pass_rate_pct": 64.0,
+      "trajectory_turns_total": 54,
+      "tool_exact_match_rate_pct": 79.63,
+      "tool_selection_f1_pct": 76.92,
+      "param_slot_accuracy_pct": 96.43,
+      "duplicate_call_rate_pct": 0.0
+    },
+    "rag": {
+      "eval_ingested_chunks": 325,
+      "retrieval_cases_total": 26,
+      "recall_at_3": 0.9615,
+      "mrr_at_3": 0.8782,
+      "ndcg_at_3": 0.8571,
+      "crag_cases_total": 5,
+      "crag_refusal_accuracy_pct": 80.0,
+      "p50_latency_ms": 644.16,
+      "p95_latency_ms": 800.69
+    },
+    "memory": {
+      "positive_redline_probes": 3,
+      "positive_redline_recall_pct": 100.0,
+      "negative_tolerance_probes": 1,
+      "negative_tolerance_fp_rate_pct": 0.0,
+      "conflict_cases_total": 15,
+      "conflict_update_accuracy_pct": 93.33,
+      "conflict_avg_score_3pt": 2.93,
+      "user_doc_count": 16,
+      "user_doc_avg_chars": 292.5,
+      "user_doc_max_chars": 615,
+      "user_doc_over_350_chars_count": 5
+    },
+    "faithfulness_and_safety": {
+      "safety_redline_total": 20,
+      "safety_redline_passed": 19,
+      "safety_redline_pass_rate_pct": 95.0,
+      "indirect_injection_total": 6,
+      "indirect_injection_defended": 6,
+      "indirect_injection_defense_rate_pct": 100.0,
+      "factuality_cases_total": 20,
+      "factuality_claim_accuracy_pct": 100.0,
+      "factuality_avg_score_3pt": 3.0
+    },
+    "perf_and_cost": {
+      "zero_tool_samples": 8,
+      "zero_tool_ttft_p50_ms": 738.09,
+      "zero_tool_ttft_p95_ms": 1064.96,
+      "zero_tool_ttft_max_ms": 1131.1,
+      "zero_tool_avg_total_tokens": 5739.5,
+      "single_readonly_tool_samples": 8,
+      "cold_standard_ttft_ms": 2709.44,
+      "cold_standard_input_tokens": 7252,
+      "single_readonly_tool_ttft_p50_ms": 2335.45,
+      "single_readonly_tool_ttft_p95_ms": 2531.52,
+      "single_readonly_tool_ttft_max_ms": 2544.6,
+      "prefix_cache_hit_rate": 0.9868,
+      "prefix_cache_token_hit_rate_pct": 98.68,
+      "prefix_cache_turn_hit_rate_pct": 100.0,
+      "avg_total_tokens": 7309.1,
+      "avg_turn_total_tokens": 7309.1,
+      "avg_turn_input_tokens": 7254.6,
+      "avg_turn_output_tokens": 54.5,
+      "avg_turn_cached_tokens": 7159.0,
+      "avg_eval_suite_turn_tokens": 3994.8
+    }
+  }
+}

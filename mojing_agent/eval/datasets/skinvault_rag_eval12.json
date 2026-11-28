@@ -1,0 +1,14 @@
+[
+  {"id": "sv_01", "query": "烟酰胺和果酸或水杨酸一起用会怎么样", "expected_keywords": ["烟酰胺", "烟酸", "有机酸"]},
+  {"id": "sv_02", "query": "怀孕期间可以用水杨酸或A醇吗", "expected_keywords": ["妊娠", "孕妇", "禁用"]},
+  {"id": "sv_03", "query": "玻色因是怎么促进抗老修护的", "expected_keywords": ["玻色因", "糖胺聚糖", "基底膜"]},
+  {"id": "sv_04", "query": "神经酰胺修复皮肤屏障的比例是多少", "expected_keywords": ["神经酰胺", "3:1:1", "胆固醇"]},
+  {"id": "sv_05", "query": "物理防晒和化学防晒怎么选，敏感肌用哪种", "expected_keywords": ["防晒", "UVA", "UVB"]},
+  {"id": "sv_06", "query": "玫瑰痤疮和炎性痘印可以用壬二酸吗", "expected_keywords": ["壬二酸", "玫瑰痤疮"]},
+  {"id": "sv_07", "query": "早C晚A护肤怎么搭配不容易翻车", "expected_keywords": ["早C晚A", "搭配"]},
+  {"id": "sv_08", "query": "黑绷带面霜的核心成分和浓度是什么", "expected_keywords": ["黑绷带", "玻色因"]},
+  {"id": "sv_09", "query": "适乐肤C乳主要有什么修护成分", "expected_keywords": ["适乐肤", "神经酰胺"]},
+  {"id": "sv_10", "query": "辛酰水杨酸LHA和普通水杨酸有什么区别", "expected_keywords": ["LHA", "水杨酸"]},
+  {"id": "sv_11", "query": "视黄醇怎么建立耐受阶梯", "expected_keywords": ["视黄醇", "耐受"]},
+  {"id": "sv_12", "query": "户外暴晒选什么防晒方案", "expected_keywords": ["防晒", "暴晒"]}
+]

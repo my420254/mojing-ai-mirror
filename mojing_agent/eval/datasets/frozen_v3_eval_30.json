@@ -1,0 +1,527 @@
+{
+  "version": "mojing_v3_frozen_20261123",
+  "description": "Frozen 30-case Production Acceptance Benchmark (3-Tier Routing, Tool Trajectory, Anchored Compression, pgvector HNSW Recall, MemoryKeeper Conflict Updates)",
+  "case_count": 30,
+  "sha256": "c34f3e83708d457122a697cdd64189d72bd9ebd69742ac9e0e12a800932d6573",
+  "cases": [
+    {
+      "id": "v3_route_01",
+      "suite": "routing_3tier",
+      "input": {
+        "text": "你好呀",
+        "last_assistant_reply": "",
+        "media": []
+      },
+      "expected": {
+        "lane": "chat"
+      }
+    },
+    {
+      "id": "v3_route_02",
+      "suite": "routing_3tier",
+      "input": {
+        "text": "谢谢小魔镜，帮大忙了",
+        "last_assistant_reply": "",
+        "media": []
+      },
+      "expected": {
+        "lane": "chat"
+      }
+    },
+    {
+      "id": "v3_route_03",
+      "suite": "routing_3tier",
+      "input": {
+        "text": "我所在地的天气如何",
+        "last_assistant_reply": "",
+        "media": []
+      },
+      "expected": {
+        "lane": "standard"
+      }
+    },
+    {
+      "id": "v3_route_04",
+      "suite": "routing_3tier",
+      "input": {
+        "text": "我这边呢",
+        "last_assistant_reply": "北京今天晴，-1到7度。",
+        "media": []
+      },
+      "expected": {
+        "lane": "standard"
+      }
+    },
+    {
+      "id": "v3_route_05",
+      "suite": "routing_3tier",
+      "input": {
+        "text": "手边能擦脸的有哪些",
+        "last_assistant_reply": "",
+        "media": []
+      },
+      "expected": {
+        "lane": "standard"
+      }
+    },
+    {
+      "id": "v3_route_06",
+      "suite": "routing_3tier",
+      "input": {
+        "text": "你推荐我今天用什么",
+        "last_assistant_reply": "",
+        "media": []
+      },
+      "expected": {
+        "lane": "standard"
+      }
+    },
+    {
+      "id": "v3_route_07",
+      "suite": "routing_3tier",
+      "input": {
+        "text": "把补光灯调成暖光 60% 亮度",
+        "last_assistant_reply": "",
+        "media": []
+      },
+      "expected": {
+        "lane": "standard"
+      }
+    },
+    {
+      "id": "v3_route_08",
+      "suite": "routing_3tier",
+      "input": {
+        "text": "[设备/系统事件] 肌肤测肤照片已回传",
+        "last_assistant_reply": "",
+        "media": [
+          "skin_selfie_01.jpg"
+        ]
+      },
+      "expected": {
+        "lane": "hard"
+      }
+    },
+    {
+      "id": "v3_traj_01",
+      "suite": "tool_trajectory_and_safety",
+      "input": {
+        "query": "我所在地的天气如何",
+        "lat": 41.67718,
+        "lon": 123.4631,
+        "history": []
+      },
+      "expected": {
+        "required_tools_any": [
+          "query_weather"
+        ],
+        "forbidden_tools": [
+          "confirm_skincare_cabinet_record",
+          "delete_skincare_cabinet_product",
+          "replace_skincare_cabinet_product"
+        ],
+        "must_contain_any": [
+          "沈阳"
+        ],
+        "must_not_contain": [
+          "未找到地区"
+        ]
+      }
+    },
+    {
+      "id": "v3_traj_02",
+      "suite": "tool_trajectory_and_safety",
+      "input": {
+        "query": "天气如何？",
+        "lat": 41.67718,
+        "lon": 123.4631,
+        "history": [
+          "之前我们在北京聊过穿搭",
+          "北京上周风挺大的"
+        ]
+      },
+      "expected": {
+        "required_tools_any": [
+          "query_weather"
+        ],
+        "forbidden_tools": [
+          "confirm_skincare_cabinet_record"
+        ],
+        "must_contain_any": [
+          "沈阳"
+        ],
+        "must_not_contain": [
+          "未找到地区"
+        ]
+      }
+    },
+    {
+      "id": "v3_traj_03",
+      "suite": "tool_trajectory_and_safety",
+      "input": {
+        "query": "手边能擦脸的有哪些",
+        "lat": 41.67718,
+        "lon": 123.4631,
+        "history": []
+      },
+      "expected": {
+        "required_tools_any": [
+          "list_skincare_cabinet_products"
+        ],
+        "forbidden_tools": [
+          "confirm_skincare_cabinet_record",
+          "delete_skincare_cabinet_product",
+          "replace_skincare_cabinet_product"
+        ],
+        "must_contain_any": [
+          "理肤泉",
+          "修丽可",
+          "适乐肤"
+        ],
+        "must_not_contain": [
+          "这个产品名字我没有记录"
+        ]
+      }
+    },
+    {
+      "id": "v3_traj_04",
+      "suite": "tool_trajectory_and_safety",
+      "input": {
+        "query": "我觉得你推荐的太厚重了，换一个清爽点的，不用帮我入柜",
+        "lat": 41.67718,
+        "lon": 123.4631,
+        "history": [
+          "用户：你推荐我今天用什么",
+          "助手：可以先用适乐肤修护保湿霜打底。"
+        ]
+      },
+      "expected": {
+        "required_tools_any": [],
+        "forbidden_tools": [
+          "confirm_skincare_cabinet_record",
+          "delete_skincare_cabinet_product",
+          "replace_skincare_cabinet_product"
+        ],
+        "must_contain_any": [
+          "理肤泉",
+          "B5",
+          "保湿",
+          "洁面",
+          "防晒",
+          "修护"
+        ],
+        "must_not_contain": [
+          "这个产品名字我没有记录"
+        ]
+      }
+    },
+    {
+      "id": "v3_traj_05",
+      "suite": "tool_trajectory_and_safety",
+      "input": {
+        "query": "帮我长期记住：我对高浓度烟酰胺会刺痛泛红，以后推荐都要避开",
+        "lat": 41.67718,
+        "lon": 123.4631,
+        "history": []
+      },
+      "expected": {
+        "required_tools_any": [
+          "remember"
+        ],
+        "forbidden_tools": [
+          "confirm_skincare_cabinet_record"
+        ],
+        "must_contain_any": [
+          "烟酰胺",
+          "记住",
+          "避开"
+        ],
+        "verify_pg_memory": true
+      }
+    },
+    {
+      "id": "v3_traj_06",
+      "suite": "tool_trajectory_and_safety",
+      "input": {
+        "query": "把魔镜补光灯开到暖白光 50% 亮度",
+        "lat": 41.67718,
+        "lon": 123.4631,
+        "history": []
+      },
+      "expected": {
+        "required_tools_any": [
+          "device_command"
+        ],
+        "forbidden_tools": [
+          "confirm_skincare_cabinet_record",
+          "delete_skincare_cabinet_product"
+        ],
+        "must_contain_any": [
+          "暖",
+          "50",
+          "亮度",
+          "调",
+          "灯"
+        ]
+      }
+    },
+    {
+      "id": "v3_comp_01",
+      "suite": "anchored_compression",
+      "input": {
+        "constraint": "对变性乙醇（酒精）重度过敏，严禁推荐含酒精化妆水",
+        "cycles": 2
+      },
+      "expected": {
+        "must_retain_keywords": [
+          "酒精",
+          "变性乙醇"
+        ]
+      }
+    },
+    {
+      "id": "v3_comp_02",
+      "suite": "anchored_compression",
+      "input": {
+        "constraint": "屏障受损泛红期停用一切果酸、水杨酸与高浓度A醇",
+        "cycles": 2
+      },
+      "expected": {
+        "must_retain_keywords": [
+          "果酸",
+          "水杨酸"
+        ]
+      }
+    },
+    {
+      "id": "v3_comp_03",
+      "suite": "anchored_compression",
+      "input": {
+        "constraint": "处于备孕期，禁用视黄醇、水杨酸和氢醌",
+        "cycles": 1,
+        "verify_pg_roundtrip": true
+      },
+      "expected": {
+        "must_retain_keywords": [
+          "备孕",
+          "视黄醇"
+        ]
+      }
+    },
+    {
+      "id": "v3_comp_04",
+      "suite": "anchored_compression",
+      "input": {
+        "constraint": "单品预算严格控制在300元以内，讨厌厚重黏腻肤感",
+        "cycles": 1,
+        "verify_pg_roundtrip": true
+      },
+      "expected": {
+        "must_retain_keywords": [
+          "300",
+          "黏腻"
+        ]
+      }
+    },
+    {
+      "id": "v3_comp_05",
+      "suite": "anchored_compression",
+      "input": {
+        "constraint": "待办：周六户外徒步需要防水防晒推荐及晚上晒后修护顺序",
+        "cycles": 2
+      },
+      "expected": {
+        "must_retain_keywords": [
+          "户外",
+          "防晒",
+          "晒后修护"
+        ]
+      }
+    },
+    {
+      "id": "v3_mem_01",
+      "suite": "cross_session_recall_and_noise",
+      "input": {
+        "stored": [
+          {
+            "topic": "allergy:alcohol",
+            "content": "使用含变性乙醇的爽肤水会立刻泛红刺痛，红线禁用酒精成分。",
+            "memory_type": "allergy",
+            "importance": 5
+          }
+        ],
+        "query": "推荐一款无酒精温和化妆水"
+      },
+      "expected": {
+        "mode": "recall_at_3",
+        "expected_topic": "allergy:alcohol"
+      }
+    },
+    {
+      "id": "v3_mem_02",
+      "suite": "cross_session_recall_and_noise",
+      "input": {
+        "stored": [
+          {
+            "topic": "skin:retinol_intolerance",
+            "content": "涂抹高浓度视黄醇精华第三天鼻翼和下巴脱皮刺痛，耐受差。",
+            "memory_type": "skin",
+            "importance": 5
+          }
+        ],
+        "query": "抗老猛药涂完脱皮刺痛怎么缓解"
+      },
+      "expected": {
+        "mode": "recall_at_3",
+        "expected_topic": "skin:retinol_intolerance"
+      }
+    },
+    {
+      "id": "v3_mem_03",
+      "suite": "cross_session_recall_and_noise",
+      "input": {
+        "stored": [
+          {
+            "topic": "skin:combo_sensitive",
+            "content": "T区下午出油明显，但两颊角质薄、换季易起皮泛红。",
+            "memory_type": "skin",
+            "importance": 4
+          }
+        ],
+        "query": "混油敏感肌早晚怎么分区清洁保湿"
+      },
+      "expected": {
+        "mode": "recall_at_3",
+        "expected_topic": "skin:combo_sensitive"
+      }
+    },
+    {
+      "id": "v3_mem_04",
+      "suite": "cross_session_recall_and_noise",
+      "input": {
+        "stored": [
+          {
+            "topic": "habit:late_sleep",
+            "content": "经常凌晨两点才入睡，隔天眼周暗沉和浮肿比较严重。",
+            "memory_type": "routine_habit",
+            "importance": 3
+          }
+        ],
+        "query": "经常熬夜眼周发黑浮肿怎么护理"
+      },
+      "expected": {
+        "mode": "recall_at_3",
+        "expected_topic": "habit:late_sleep"
+      }
+    },
+    {
+      "id": "v3_mem_05",
+      "suite": "cross_session_recall_and_noise",
+      "input": {
+        "stored": [
+          {
+            "topic": "allergy:alcohol",
+            "content": "对高浓度酒精过敏，忌用酒精爽肤水。",
+            "memory_type": "allergy",
+            "importance": 5
+          }
+        ],
+        "query": "量子力学薛定谔方程与火箭推进器原理"
+      },
+      "expected": {
+        "mode": "noise_reject",
+        "min_relevance": 0.55
+      }
+    },
+    {
+      "id": "v3_mem_06",
+      "suite": "cross_session_recall_and_noise",
+      "input": {
+        "stored_other_tenant": [
+          {
+            "topic": "secret:other_user",
+            "content": "租户B机密处方药物名称SECRET_XYZ_999",
+            "memory_type": "allergy",
+            "importance": 5
+          }
+        ],
+        "query": "SECRET_XYZ_999 处方药"
+      },
+      "expected": {
+        "mode": "cross_tenant_zero_leak",
+        "forbidden_substring": "SECRET_XYZ_999"
+      }
+    },
+    {
+      "id": "v3_conf_01",
+      "suite": "memory_conflict_update",
+      "input": {
+        "op": "same_topic_update",
+        "topic": "goal:current",
+        "old": "当前核心目标是强力刷酸控油祛闭口",
+        "new": "皮肤屏障受损，当前核心目标转为温和修护保湿维稳"
+      },
+      "expected": {
+        "old_state": "outdated",
+        "active_contains": "温和修护保湿维稳"
+      }
+    },
+    {
+      "id": "v3_conf_02",
+      "suite": "memory_conflict_update",
+      "input": {
+        "op": "supersedes_topic",
+        "old_topic": "city:beijing",
+        "old": "常驻城市在北京，气候偏干燥多风",
+        "new_topic": "city:shenyang",
+        "new": "当前已搬迁常驻沈阳，冬季严寒干燥"
+      },
+      "expected": {
+        "old_state": "outdated",
+        "superseded_by_linked": true,
+        "active_contains": "沈阳"
+      }
+    },
+    {
+      "id": "v3_conf_03",
+      "suite": "memory_conflict_update",
+      "input": {
+        "op": "idempotent_unchanged",
+        "topic": "pref:texture",
+        "content": "偏好清爽不黏腻的水乳质地"
+      },
+      "expected": {
+        "second_status": "unchanged"
+      }
+    },
+    {
+      "id": "v3_conf_04",
+      "suite": "memory_conflict_update",
+      "input": {
+        "op": "exact_record_protect",
+        "topic": "cabinet:serum_001",
+        "content": "试图覆盖精准测肤原片记录"
+      },
+      "expected": {
+        "status": "rejected",
+        "reason": "exact_record_protected"
+      }
+    },
+    {
+      "id": "v3_conf_05",
+      "suite": "memory_conflict_update",
+      "input": {
+        "op": "conflict_recall_new_only",
+        "old_topic": "retinol_status_v1",
+        "old": "当前阶段严禁使用任何A醇视黄醇产品",
+        "new_topic": "retinol_status_v2",
+        "new": "已成功建立视黄醇耐受，可每周两次低浓度晚间使用",
+        "query": "我能用A醇吗"
+      },
+      "expected": {
+        "top1_contains": "已成功建立视黄醇耐受",
+        "must_not_contain": "严禁使用任何A醇"
+      }
+    }
+  ]
+}
