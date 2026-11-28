@@ -1,0 +1,32 @@
+/**
+ * 包内静态 UI 资源（对话 / Tab / 会话顶栏等）
+ *
+ * 勿使用 `https://www.figma.com/api/mcp/asset/...`：该地址为 Figma MCP 临时资源，易过期，
+ * 且微信真机预览常无法加载，导致 `<image>` 空白。
+ */
+
+/** 自定义 Tab：精灵服务 / 我的（设置入口同 profile） */
+export const TAB_BAR_PROFILE_ICON = '/assets/images/profile_menu_settings.svg'
+
+/** chat-detail 顶栏与设备弹层（与列表一致） */
+export const CHAT_DETAIL_REPORT_IMAGE = '/assets/images/profile_menu_report.svg'
+export const CHAT_DETAIL_DEVICE_IMAGE = '/assets/images/profile_menu_device.svg'
+export const CHAT_DETAIL_DEVICE_SHEET_SPARK_ICON = '/assets/images/device_detail_stat_magic.svg'
+export const CHAT_DETAIL_DEVICE_SHEET_GEAR_ICON = '/assets/images/profile_menu_settings.svg'
+
+/** 设备详情页中部主图（Figma 新手期 UI 1365:5613 智能魔镜产品图，包内 PNG） */
+export const DEVICE_DETAIL_MIRROR_HERO = '/assets/images/device_detail_mirror_hero.png'
+
+// ─── Skin Diary 静态资源 ───
+// 状态图标（本地 SVG，Figma 节点 104-266 对齐）
+export const SKIN_DIARY_ICON_CONCERN = '/assets/images/skin-diary/icon_concern.svg'
+export const SKIN_DIARY_ICON_FLUCTUATING = '/assets/images/skin-diary/icon_fluctuating.svg'
+export const SKIN_DIARY_ICON_STABLE = '/assets/images/skin-diary/icon_stable.svg'
+export const SKIN_DIARY_CHAR_IMPROVING = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/char_improving.png'
+export const SKIN_DIARY_CHAR_EXCELLENT = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/char_excellent.png'
+
+// Story 2.2：蜿蜒路径背景图（S 形曲线 + 驿站圆圈 + 皇冠，Figma 节点 104-266 导出）
+export const SKIN_DIARY_WINDING_PATH = '/assets/images/skin-diary/winding_path.svg'
+// Story 2.2：终点皇冠图标
+export const SKIN_DIARY_CROWN_ICON = '/assets/images/skin-diary/crown.svg'
+export const SKIN_DIARY_SPRITE_ELF = '/assets/images/skin-diary/sprite_elf.png'

@@ -1,0 +1,98 @@
+<view class="report-tab">
+  <view class="report-tab__status" style="height: {{statusBarHeight}}px;"></view>
+
+  <view class="report-tab__header">
+    <text class="report-tab__title">深度报告</text>
+  </view>
+
+  <view class="report-tab__body">
+    <view wx:if="{{!loggedIn}}" class="report-tab__card report-tab__card--empty">
+      <text class="report-tab__card-title">登录后查看深度肌肤报告</text>
+      <text class="report-tab__card-sub">包含五维肤质评估、成分配方解读与成长追踪趋势。</text>
+      <button class="report-tab__cta" bindtap="handleGoLogin">去登录</button>
+    </view>
+
+    <view wx:elif="{{loading}}" class="report-tab__card report-tab__card--empty">
+      <text class="report-tab__card-sub">正在同步深度报告状态…</text>
+    </view>
+
+    <view wx:elif="{{error}}" class="report-tab__card report-tab__card--empty">
+      <text class="report-tab__card-title">暂时无法加载报告</text>
+      <text class="report-tab__card-sub">{{error}}</text>
+      <view class="report-tab__actions">
+        <button class="report-tab__cta" bindtap="handleRetry">重新加载</button>
+        <button class="report-tab__ghost" bindtap="handleOpenHistory">历史列表</button>
+      </view>
+    </view>
+
+    <block wx:else>
+      <view wx:if="{{activeTask}}" class="report-tab__card report-tab__card--progress" bindtap="handleOpenProgress">
+        <view class="report-tab__badge">生成中 · {{activeTask.progress}}%</view>
+        <text class="report-tab__card-title">{{activeTask.stageName}}</text>
+        <text class="report-tab__card-sub">点击查看实时生成阶段与进度详情</text>
+        <button class="report-tab__cta" catchtap="handleOpenProgress">查看实时进度</button>
+      </view>
+
+      <view wx:if="{{latestReport}}" class="report-tab__card report-tab__card--latest" bindtap="handleOpenLatestReport">
+        <view class="report-tab__card-top">
+          <view class="report-tab__badge report-tab__badge--ready">最新深度报告</view>
+          <view wx:if="{{latestReport.highlights.overallScore}}" class="report-tab__score-pill">
+            <text class="report-tab__score-num">{{latestReport.highlights.overallScore}}</text>
+            <text class="report-tab__score-unit">分</text>
+          </view>
+        </view>
+        <text class="report-tab__card-title">{{latestReport.title}}</text>
+        <text wx:if="{{latestReport.highlights.skinType}}" class="report-tab__skin-type">肤质画像：{{latestReport.highlights.skinType}}</text>
+        <text class="report-tab__card-sub">{{latestReport.preview}}</text>
+
+        <view wx:if="{{latestReport.highlights.signalTags.length}}" class="report-tab__tags">
+          <text wx:for="{{latestReport.highlights.signalTags}}" wx:key="*this" class="report-tab__tag">{{item}}</text>
+        </view>
+
+        <view wx:if="{{latestReport.highlights.radarDimensions.length}}" class="report-tab__radar">
+          <view wx:for="{{latestReport.highlights.radarDimensions}}" wx:key="name" class="report-tab__radar-row">
+            <text class="report-tab__radar-name">{{item.name}}</text>
+            <view class="report-tab__radar-track">
+              <view class="report-tab__radar-fill" style="width: {{item.percent}}%;"></view>
+            </view>
+            <text class="report-tab__radar-val">{{item.score}}</text>
+          </view>
+        </view>
+
+        <text wx:if="{{latestReport.formattedTime}}" class="report-tab__card-time">生成于 {{latestReport.formattedTime}}</text>
+        <view class="report-tab__actions">
+          <button class="report-tab__cta" catchtap="handleOpenLatestReport">查看完整报告</button>
+          <button class="report-tab__ghost" catchtap="handleOpenHistory">历史列表</button>
+        </view>
+      </view>
+
+      <view wx:if="{{latestReport}}" class="report-tab__card report-tab__card--chapters" bindtap="handleOpenLatestReport">
+        <text class="report-tab__section-title">报告完整维度</text>
+        <view class="report-tab__chapter-grid">
+          <view class="report-tab__chapter-item">
+            <text class="report-tab__chapter-name">五维概览</text>
+            <text class="report-tab__chapter-desc">肤质评分与维度雷达</text>
+          </view>
+          <view class="report-tab__chapter-item">
+            <text class="report-tab__chapter-name">深层破译</text>
+            <text class="report-tab__chapter-desc">局部信号与成因解析</text>
+          </view>
+          <view class="report-tab__chapter-item">
+            <text class="report-tab__chapter-name">魔法秘典</text>
+            <text class="report-tab__chapter-desc">成分搭配与护肤方案</text>
+          </view>
+          <view class="report-tab__chapter-item">
+            <text class="report-tab__chapter-name">成长追踪</text>
+            <text class="report-tab__chapter-desc">多期对比与变化趋势</text>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{!activeTask && !latestReport}}" class="report-tab__card report-tab__card--empty">
+        <text class="report-tab__card-title">还没有深度报告</text>
+        <text class="report-tab__card-sub">回到魔镜精灵发送清晰正脸自拍并说“生成深度报告”，完成后即可在此随时查阅。</text>
+        <button class="report-tab__cta" bindtap="handleGoAgent">去和魔镜精灵生成</button>
+      </view>
+    </block>
+  </view>
+</view>
