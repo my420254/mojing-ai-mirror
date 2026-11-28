@@ -5,6 +5,8 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
+from loguru import logger
+
 from Mojing.llm.base import LLMProvider
 from Mojing.llm.messages import (
     AssistantMessage,

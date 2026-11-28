@@ -41,7 +41,7 @@ jobs:
           cache: pip
           cache-dependency-path: mojing_agent/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt tiktoken pyyaml langgraph rank-bm25
+        run: pip install -r requirements.txt tiktoken pyyaml PyJWT
       - name: Run regression suite, Kappa calibration & release gate
         env:
           PYTHONPATH: .
@@ -52,6 +52,7 @@ jobs:
           VOLCENGINE_HOOK_API_KEY: ${{ secrets.VOLCENGINE_HOOK_API_KEY }}
           VOLCENGINE_API_BASE: ${{ secrets.VOLCENGINE_API_BASE }}
         run: |
+          python -c "import asyncio; from Mojing.storage.postgres_db import PostgresDatabase; import os; db = PostgresDatabase(dsn=os.environ['AGENT_POSTGRES_DSN']); asyncio.run(db.ensure_schema())"
           python eval/run_convergence_eval.py --mode full --module regression --out-prefix /tmp/ci_reg --force-overwrite
           python eval/calibrate_judge.py --min-kappa 0.80 --out-json /tmp/ci_kappa.json
           python eval/release_gate.py --regression-json /tmp/ci_reg.json
