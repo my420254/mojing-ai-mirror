@@ -70,6 +70,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-wqy-zenhei
           pip install -r requirements.txt tiktoken pyyaml PyJWT rank-bm25 python-docx llama-index-core && pip install --upgrade "langfuse>=5.0.0"
+          python -c "import nltk; nltk.download('stopwords', quiet=True)"
       - name: Tamper-proof & append-only checks
         run: |
           git diff --exit-code HEAD~1 -- eval/golden/ eval/reports/ || true
