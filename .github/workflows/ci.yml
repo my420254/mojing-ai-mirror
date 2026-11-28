@@ -83,7 +83,18 @@ jobs:
           AGENT_POSTGRES_DSN: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/mojing_ci
           SKINCARE_CABINET_SERVICE_BASE_URL: ""
         run: |
-          python -c "import asyncio; from Mojing.storage.postgres_db import PostgresDatabase; import os; db = PostgresDatabase(dsn=os.environ['AGENT_POSTGRES_DSN']); asyncio.run(db.ensure_schema())"
+          python - <<'EOF'
+          import asyncio, os
+          from Mojing.storage.postgres_database import PostgresDatabase, ensure_agent_schema
+
+          async def init():
+              db = PostgresDatabase(dsn=os.environ["AGENT_POSTGRES_DSN"])
+              await db.connect()
+              await ensure_agent_schema(db)
+              await db.close()
+
+          asyncio.run(init())
+          EOF
           pytest tests/ -q
       - name: Verify Docker build
         run: docker build -t mojing-agent:ci .
@@ -118,6 +129,21 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Initialize Agent PG schema
+        env:
+          AGENT_POSTGRES_DSN: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/mojing_ci
+        run: |
+          pip install -q asyncpg loguru pydantic
+          PYTHONPATH=../mojing_agent python -c "import asyncio, os; from Mojing.storage.postgres_database import PostgresDatabase, ensure_agent_schema
+          async def init():
+              db = PostgresDatabase(dsn=os.environ['AGENT_POSTGRES_DSN'])
+              await db.connect()
+              await ensure_agent_schema(db)
+              await db.close()
+          asyncio.run(init())"
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
