@@ -941,6 +941,7 @@ sequenceDiagram
 - **业界标准叫 Rolling Summary（滚动对话摘要）**：对话太长时，把即将滑出窗口的旧消息压成一段摘要，防止彻底失忆。
 - **普通做法**压成一团自由文本（大模型容易把用户提过的红线顺手总结丢掉）；
 - **魔镜的升级做法**规定摘要必须固定整理成 4 个段落（`用户约束与红线`、`关键事实与档案凭证`、`已确认结论与分歧`、`当前状态与下一步`），所以叫“四段式压缩摘要”。
+- **它存在哪里？（别和 `agent_memory_entries` 混了）**：它**不是**存成 `agent_memory_entries` 里的长期记忆行，而是作为**当前这一段会话（Session）的滚动锚定状态**保存在 `ContextCompressor._anchor_states`（随会话状态持久化），只服务于当前会话接续；与此同时，同一批被滑出窗口的 `dropped_messages` 会另外异步触发 `memory_extract`，把跨会话有用的事实单独抽进 `agent_memory_entries`。
 
 #### 3. 为什么还要标 `conflicted`（冲突）和 `archived`（归档）？举具体例子！
 
