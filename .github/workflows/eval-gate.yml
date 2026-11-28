@@ -12,6 +12,27 @@ jobs:
     defaults:
       run:
         working-directory: mojing_agent
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: mojing_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,11 +41,15 @@ jobs:
           cache: pip
           cache-dependency-path: mojing_agent/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt tiktoken pyyaml
+        run: pip install -r requirements.txt tiktoken pyyaml langgraph rank-bm25
       - name: Run regression suite, Kappa calibration & release gate
         env:
           PYTHONPATH: .
+          AGENT_POSTGRES_DSN: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/mojing_ci
+          REDIS_URL: redis://127.0.0.1:6379/0
           VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
+          VOLCENGINE_MAIN_API_KEY: ${{ secrets.VOLCENGINE_MAIN_API_KEY }}
+          VOLCENGINE_HOOK_API_KEY: ${{ secrets.VOLCENGINE_HOOK_API_KEY }}
           VOLCENGINE_API_BASE: ${{ secrets.VOLCENGINE_API_BASE }}
         run: |
           python eval/run_convergence_eval.py --mode full --module regression --out-prefix /tmp/ci_reg --force-overwrite

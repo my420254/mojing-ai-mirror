@@ -67,7 +67,7 @@ jobs:
           cache: pip
           cache-dependency-path: mojing_agent/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt tiktoken pyyaml
+        run: pip install -r requirements.txt tiktoken pyyaml langgraph rank-bm25
       - name: Tamper-proof & append-only checks
         run: |
           git diff --exit-code HEAD~1 -- eval/golden/ eval/reports/ || true
@@ -80,6 +80,8 @@ jobs:
         env:
           PYTHONPATH: .
           REDIS_URL: redis://127.0.0.1:6379/0
+          AGENT_POSTGRES_DSN: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/mojing_ci
+          SKINCARE_CABINET_SERVICE_BASE_URL: ""
         run: pytest tests/ -q
       - name: Verify Docker build
         run: docker build -t mojing-agent:ci .
@@ -91,14 +93,40 @@ jobs:
     defaults:
       run:
         working-directory: mojing-backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: mojing_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
           cache-dependency-path: mojing-backend/go.sum
-      - name: Vet & race tests
+      - name: Run migrations & vet/race tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/mojing_ci?sslmode=disable
+          MOJING_TEST_DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/mojing_ci?sslmode=disable
+          REDIS_ADDR: 127.0.0.1:6379
         run: |
+          go run ./cmd/mojing-migrate
           go vet ./...
           go test -race -count=1 ./...
       - name: Verify Docker build
