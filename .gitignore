@@ -1,0 +1,33 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python / Agent
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+mojing_agent/script/run/
+
+# Node / WeChat Miniprogram
+node_modules/
+MagicMirrorFrontEndV2/dist/
+MagicMirrorFrontEndV2/miniprogram/miniprogram_npm/
+
+# Go / Backend
+mojing-backend/bin/
+mojing-backend/*.out
+
+# Local media fixtures / external repos / runtime artifacts
+人脸照片/
+virtual-mirror/
+*.log
+*.pid
+*.bak
+.DS_Store
