@@ -15,9 +15,10 @@ from types import SimpleNamespace
 def test_g_data_01_zero_cross_boundary_writes_in_mojing() -> None:
     from script import arch_watchdog
 
+    agent_root = Path(__file__).resolve().parents[2]
     report = arch_watchdog.scan_target(
-        Path("/home/yang/mojing/mojing_agent/Mojing"),
-        base_dir=Path("/home/yang/mojing"),
+        agent_root / "Mojing",
+        base_dir=agent_root.parent,
     )
     cross_writes = [
         v for v in report.violations if v.rule == arch_watchdog.RULE_CROSS_BOUNDARY_WRITE

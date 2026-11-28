@@ -4,7 +4,7 @@ import asyncio
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -91,13 +91,17 @@ class TestRouterPrefixCacheAndProvidersBoundaries(unittest.IsolatedAsyncioTestCa
         self.assertNotIn("上海市上海市", secs[0].content)
 
         # Coordinates fallback resolves city into prompt while emitting privacy-safe placeholder (not raw lat,lon)
-        latlon_secs = await provider.collect_dynamic_context(
-            ContextBuildContext(
-                session_key="main:u1",
-                tenant_key="u1",
-                metadata={"authorized_location": {"latitude": 31.2304, "longitude": 121.4737}},
+        with patch(
+            "Mojing.services.weather._reverse_geocode_city",
+            new=AsyncMock(return_value="上海"),
+        ):
+            latlon_secs = await provider.collect_dynamic_context(
+                ContextBuildContext(
+                    session_key="main:u1",
+                    tenant_key="u1",
+                    metadata={"authorized_location": {"latitude": 31.2304, "longitude": 121.4737}},
+                )
             )
-        )
         self.assertIn("current", latlon_secs[0].content)
         self.assertIn("上海", latlon_secs[0].content)
         self.assertNotIn("31.2304", latlon_secs[0].content)
