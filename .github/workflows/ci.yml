@@ -67,7 +67,9 @@ jobs:
           cache: pip
           cache-dependency-path: mojing_agent/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt tiktoken pyyaml PyJWT rank-bm25 && pip install --upgrade "langfuse>=5.0.0"
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-wqy-zenhei
+          pip install -r requirements.txt tiktoken pyyaml PyJWT rank-bm25 python-docx llama-index-core && pip install --upgrade "langfuse>=5.0.0"
       - name: Tamper-proof & append-only checks
         run: |
           git diff --exit-code HEAD~1 -- eval/golden/ eval/reports/ || true
@@ -88,8 +90,8 @@ jobs:
 
           async def init():
               conn = await asyncpg.connect(os.environ["AGENT_POSTGRES_DSN"])
-              sql = pathlib.Path("sql/agent_schema_baseline.sql").read_text(encoding="utf-8")
-              await conn.execute(sql)
+              await conn.execute(pathlib.Path("sql/agent_schema_baseline.sql").read_text(encoding="utf-8"))
+              await conn.execute(pathlib.Path("../mojing-backend/migrations/000001_hotgo_baseline.up.sql").read_text(encoding="utf-8"))
               await conn.close()
 
           asyncio.run(init())
@@ -159,7 +161,7 @@ jobs:
         run: |
           go run ./cmd/mojing-migrate up
           go vet ./...
-          go test -race -count=1 ./...
+          go test -race -count=1 -p 1 ./...
       - name: Verify Docker build
         run: docker build -t mojing-backend:ci .
 

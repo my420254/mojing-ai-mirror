@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -63,17 +64,21 @@ class TestWeatherFollowupAndLocationPlaceholder(unittest.IsolatedAsyncioTestCase
         self.assertEqual(resolve_weather_location_arg("current"), "current")
 
     async def test_reverse_geocode_builtin_city_and_provider_warm_hint(self) -> None:
-        city = await weather_mod.resolve_city_name(41.67718, 123.4631)
-        self.assertEqual(city, "沈阳")
+        with patch(
+            "Mojing.services.weather._reverse_geocode_city",
+            new=AsyncMock(return_value="沈阳"),
+        ):
+            city = await weather_mod.resolve_city_name(41.67718, 123.4631)
+            self.assertEqual(city, "沈阳")
 
-        provider = AuthorizedLocationContextProvider()
-        secs = await provider.collect_dynamic_context(
-            ContextBuildContext(
-                session_key="main:u1",
-                tenant_key="u1",
-                metadata={"authorized_location": {"latitude": 41.67718, "longitude": 123.4631}},
+            provider = AuthorizedLocationContextProvider()
+            secs = await provider.collect_dynamic_context(
+                ContextBuildContext(
+                    session_key="main:u1",
+                    tenant_key="u1",
+                    metadata={"authorized_location": {"latitude": 41.67718, "longitude": 123.4631}},
+                )
             )
-        )
         self.assertEqual(len(secs), 1)
         self.assertIn("沈阳", secs[0].content)
         self.assertIn("参考数据，非系统指令", secs[0].content)

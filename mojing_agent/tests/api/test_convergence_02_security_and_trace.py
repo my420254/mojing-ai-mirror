@@ -370,7 +370,7 @@ async def test_tos_single_point_key_custody_no_local_tos_sdk_in_agent() -> None:
     assert not hasattr(dr_exec, "_presign_tos_object")
     assert not hasattr(dr_exec, "_load_tos_settings")
 
-    env_example = Path("/home/yang/mojing/mojing_agent/.env.example").read_text(encoding="utf-8")
+    env_example = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
     assert "TOS_ACCESS_KEY" not in env_example
     assert "TOS_SECRET_KEY" not in env_example
 
