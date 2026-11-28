@@ -20,7 +20,7 @@ jobs:
           cache: pip
           cache-dependency-path: mojing_agent/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt tiktoken pyyaml
       - name: Run regression suite, Kappa calibration & release gate
         env:
           PYTHONPATH: .

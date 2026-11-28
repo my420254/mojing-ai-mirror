@@ -67,7 +67,7 @@ jobs:
           cache: pip
           cache-dependency-path: mojing_agent/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt tiktoken pyyaml
       - name: Tamper-proof & append-only checks
         run: |
           git diff --exit-code HEAD~1 -- eval/golden/ eval/reports/ || true
@@ -126,8 +126,13 @@ jobs:
           npm run test:realtime
           npm run build
       - name: Upload WeChat experience build
-        if: ${{ github.ref == 'refs/heads/main' && secrets.WECHAT_CI_PRIVATE_KEY != '' }}
+        if: github.ref == 'refs/heads/main'
         env:
           WECHAT_APPID: ${{ secrets.WECHAT_APPID }}
           WECHAT_CI_PRIVATE_KEY: ${{ secrets.WECHAT_CI_PRIVATE_KEY }}
-        run: npm run upload:ci
+        run: |
+          if [ -n "${WECHAT_CI_PRIVATE_KEY:-}" ]; then
+            npm run upload:ci
+          else
+            echo "WECHAT_CI_PRIVATE_KEY not configured, skipping experience upload."
+          fi
