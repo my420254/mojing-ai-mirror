@@ -846,3 +846,79 @@ flowchart LR
    - **答法**：不仅在文档上约定 Single-Writer，我们还写了静态检查脚本 `script/run_arch_watchdog.sh` 接入 CI 门禁，直接扫描代码里的 SQL/表名写入操作，谁敢跨 Schema 写表，代码根本合不进 `main`。
 10. **盲区 10：怎么防止评测“自欺欺人”（改测试集迎合代码）？**
     - **答法**：我们在 `.github/workflows/ci.yml` 里加了防篡改门禁：检查 `eval/golden/` 与 `eval/reports/` 变更，并运行 `verify_regression_append_only()` 校验回归集只增不减；同时本地/CI 跑完会强制卡 `release_gate.py`（回归 100%、幻觉 0%、安全 100%、Kappa ≥ 0.80）。
+
+---
+
+## 第 14 章：核心概念终极澄清——工作记忆 vs 长期记忆、“用户红线”归属与多任务持久化备忘录
+
+### 14.1 彻底分清：工作记忆 vs 长期记忆，“用户红线 / 画像”到底算哪一层？
+
+很多人容易把“工作记忆”和“长期记忆”搞晕，根本原因在于把 **“存在哪里（存储寿命）”** 和 **“这一轮送进大模型的内容（工作区）”** 混为一谈。
+
+用一句话先定调：**魔镜在运行时呈现为“桌面工作记忆 + 硬盘长期记忆”，其中用户的“个人画像与个人红线（`USER.md`）”在存储上属于长期记忆，但每轮对话都会被直接抄一份贴到工作记忆桌面上。**
+
+下面这张对照表直接把所有东西按源码归位：
+
+| 层级 | 真实包含的内容 | 存储寿命与特点 | 对应源码 / 数据表 |
+| :--- | :--- | :--- | :--- |
+| **工作记忆（Working Memory）**<br>*只在当前这一轮推理时生效的“桌面内存”* | 1. **系统提示词与平台通用红线**：人设、工具规范、通用医疗合规红线（如“流脓水疱必须就医”）<br>2. **本轮临时上下文**：`SKILL.md`、金丝雀防泄漏、当前时间、定位占位符<br>3. **最近对话窗口 + 压缩摘要**：最近十几轮 `messages` 与四段式摘要<br>4. **本轮临时抄进来的用户档案与召回记忆** | 这一轮聊完即重构；受 `12,000` Token 总预算严格限制 | `ContextAssembler`<br>`ContextCompressor`<br>`compliance.md` / `Agent.md` / `SOUL.md` |
+| **长期记忆（Long-Term Memory）**<br>*断电、跨天、换会话都不会丢的“硬盘数据库”* | **① 热档案（`USER.md`）**：用户个人画像（肤质、预算）+ **用户个人红线**（过敏成分、孕哺期、医美恢复期，带 `expires_at` 保质期）<br>**② 长期事实记忆（`agent_memory_entries`）**：提炼后的带标签记忆条目（**并不是用户说过的所有废话！**）<br>**③ 长期文档库（RAG）**：用户上传的斑贴报告/化验单 + 专业成分百科 | 永久持久化在 PostgreSQL；其中 `USER.md` 每轮免检索直接注入桌面，事实记忆按需召回 Top 20 | `agent.agent_documents`（`USER.md`）<br>`agent.agent_memory_entries`<br>`agent.personal_rag_chunks`<br>`agent.skinvault_rag_chunks` |
+
+#### 所以“用户红线”到底属于啥？（彻底不晕的区分法）
+- **平台通用红线**（例如：所有人都适用的“破溃渗液不能推荐护肤品，必须建议就医”）→ 写在 `compliance.md` 和代码规则（`acute_medical_redline`）里，属于**系统规则（工作记忆的一部分）**。
+- **用户个人红线**（例如：“张三对水杨酸严重过敏”、“李四正处于孕哺期”）→ **本质上属于长期记忆**（持久化存在 `USER.md` 和 `agent_memory_entries` 里，带 `expires_at` 有效期），只不过因为它太致命、不能靠向量检索碰运气，所以**每轮都会直接加载贴进工作记忆里**！
+
+---
+
+### 14.2 长期记忆里到底贴了哪些标签？（`memory_type` 与 `state` 真实全集）
+
+首先纠正一个误解：**长期记忆不是“把用户说过的所有话全存下来”**（废话不会入库），而是只存经 `RememberTool` 或窗口淘汰 `memory_extract` 提炼后的高价值条目。
+
+根据 `Mojing/memory/memory_extract.py`、`Mojing/memory/keeper.py`、`Mojing/storage/memory_repo.py` 与 `Mojing/workspace/compression_memory.md`，库里真实使用的 **`memory_type` 标签只有以下 4 种**：
+
+| `memory_type` 标签 | 真实含义与存储内容 | 写入来源 |
+| :--- | :--- | :--- |
+| **`"chitchat"`** | **日常生活承接类**：她最近在经历什么、情绪与态度、双方约定、下次怎么接/不要重复 | `memory_extract` 后台提取（默认兜底类型） |
+| **`"skin"`** | **皮肤问题追踪类**：`severity_timeline` 压缩时间线、用户/系统归因、周期影响因素、护理建议（需过 `verify_skin_memory` 校验） | `memory_extract` 后台提取 |
+| **`"preference"`** | **用户显式偏好与禁忌**：预算偏好、质地喜好、护肤习惯、个人红线等 | `RememberTool` / `MemoryKeeper.store_fact` 默认类型 |
+| **`"record"`** | **精确产品与数值记录**：`product_model:`、`product_mention:`、`cabinet:`、`product_id:` 前缀条目；**召回时无条件强置顶**，绝不被压缩摘要覆盖 | `retain_exact_records` / `MemoryKeeper.retain_exact_facts` |
+
+同时，每条记忆还带有一个**生命周期状态标签（`state`）**：`active`（有效，只有它参与召回）、`outdated`（被新事实覆盖）、`conflicted`（存在冲突）、`archived`（已归档）。
+
+---
+
+### 14.3 为什么不把 Todo JSON 塞进 Prompt，却能搞定“先分析照片，再出深度报告和肌肤日记”？
+
+在实时对话上下文里，魔镜刻意**没有**引入给大模型自己维护的 `Todo List JSON`（避免每轮白白烧几百个 Token 拖慢 TTFT，也避免模型忘了更新清单）。
+
+但面对用户一次性下达多个**有前后依赖关系的异步任务**（例如：*“帮我分析这张照片，之后再出深度报告和肌肤日记”*），魔镜通过数据库层的 **持久化待办契约表 `agent.agent_obligations` + 依赖事件驱动派发** 来搞定：
+
+1. **先提交前置任务，同时把后续任务记进“持久化备忘录”**：
+   - 系统通过 Readiness 门禁（`SkinDiaryGenerationGate` / `DeepReportReadiness`）识别出深度报告与肌肤日记依赖最新测肤结果；
+   - 于是先提交 `image_analysis`；
+   - 同时调用 `ObligationRepository.create_pending()`（`Mojing/storage/obligation_repo.py`），将“生成深度报告”和“生成肌肤日记”以 `status = 'pending'` 写入 `agent.agent_obligations` 表，标明 **`dependency_type`**（依赖照片分析完成）和防重 `dedupe_key`。
+2. **前置任务一完成，事件自动唤醒接力派发**：
+   - 当后台收到 `image_analysis` 完成事件时，触发 `dispatch_obligations_for_dependency()`（`Mojing/runtime/obligations/dispatcher.py`）；
+   - 捞出所有挂在该依赖下的 `pending` 待办，通过 `build_obligation_runtime_task()`（`Mojing/runtime/obligations/actions.py`）生成确定性 `task_id = f"obl_{obligation_id}"` 的 `RuntimeTask` 自动入队执行。
+   - **效果**：平时对话零 Token 负担；哪怕照片分析跑了 2 分钟、用户早退出了小程序，后续的深度报告和肌肤日记依然会在后台 100% 准时接力完成！
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as 用户
+    participant Agent as 主对话Agent
+    participant OblDB as PG(agent.agent_obligations)
+    participant ImgTask as 照片分析任务(image_analysis)
+    participant Disp as dispatch_obligations_for_dependency
+    participant RT as agent.agent_runtime_tasks
+
+    User->>Agent: "帮我分析照片，之后出深度报告和肌肤日记"
+    Agent->>ImgTask: 提交前置任务 image_analysis
+    Agent->>OblDB: create_pending("deep_report", dep="image_analysis")
+    Agent->>OblDB: create_pending("skin_diary", dep="image_analysis")
+    Agent-->>User: 秒回: "好的，先帮您分析照片，完成后自动继续生成报告与日记"
+    Note over ImgTask,Disp: 后台耗时分析完成后触发依赖回调
+    ImgTask-->>Disp: image_analysis 已完成
+    Disp->>OblDB: 查询该依赖下所有 pending 待办
+    Disp->>RT: build_obligation_runtime_task 派发深度报告与肌肤日记
+```
