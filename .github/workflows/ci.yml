@@ -94,7 +94,8 @@ jobs:
           async def init():
               conn = await asyncpg.connect(os.environ["AGENT_POSTGRES_DSN"])
               await conn.execute(pathlib.Path("sql/agent_schema_baseline.sql").read_text(encoding="utf-8"))
-              await conn.execute(pathlib.Path("../mojing-backend/migrations/000001_hotgo_baseline.up.sql").read_text(encoding="utf-8"))
+              for mig in sorted(pathlib.Path("../mojing-backend/migrations").glob("*.up.sql")):
+                  await conn.execute(mig.read_text(encoding="utf-8"))
               await conn.close()
 
           asyncio.run(init())
