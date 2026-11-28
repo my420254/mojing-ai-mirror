@@ -1,0 +1,438 @@
+[
+  {
+    "name": "list without token",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/products",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794541146,
+      "traceID": "01a1d2fc-d35f-7cbd-9ca7-11c8a11f8bf6"
+    }
+  },
+  {
+    "name": "list",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/products",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "list": [
+          {
+            "id": "p-1",
+            "brand": "理肤泉",
+            "productName": "B5修复霜",
+            "spec": "40ml",
+            "category": "修护",
+            "usageStatus": "using",
+            "usageStatusSource": "user_confirmed",
+            "identityStatus": "confirmed",
+            "inCabinet": true,
+            "backupQuantity": 1,
+            "version": 1,
+            "efficacyTags": [
+              "修护"
+            ],
+            "coreIngredients": [
+              "B5"
+            ],
+            "commercialImg": "https://cdn.example/p1.jpg"
+          },
+          {
+            "id": "p-2",
+            "brand": "无分类",
+            "productName": "X",
+            "category": "",
+            "usageStatus": "",
+            "inCabinet": true,
+            "backupQuantity": null,
+            "version": 1
+          }
+        ],
+        "total": 2
+      },
+      "message": "操作成功",
+      "timestamp": 1794541146,
+      "traceID": "01a1d2fc-d361-712b-966a-afb4bfe898dd"
+    }
+  },
+  {
+    "name": "list limit too large",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/products?limit=500",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "limit必须小于或等于100",
+      "timestamp": 1794541146,
+      "traceID": "01a1d2fc-d370-739b-8527-90709e03eb8e"
+    }
+  },
+  {
+    "name": "count",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/products/count",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "count": 2
+      },
+      "message": "操作成功",
+      "timestamp": 1794541146,
+      "traceID": "01a1d2fc-d373-79e1-97b0-b8e21468f158"
+    }
+  },
+  {
+    "name": "detail",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/products/p-1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "id": "p-1",
+        "brand": "理肤泉",
+        "productName": "B5修复霜",
+        "spec": "40ml",
+        "category": "修护",
+        "usageStatus": "using",
+        "usageStatusSource": "user_confirmed",
+        "identityStatus": "confirmed",
+        "inCabinet": true,
+        "backupQuantity": 1,
+        "version": 1,
+        "efficacyTags": [
+          "修护"
+        ],
+        "coreIngredients": [
+          "B5"
+        ],
+        "commercialImg": "https://cdn.example/p1.jpg"
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d378-7491-9fcb-cf4f16983f8d"
+    }
+  },
+  {
+    "name": "detail missing",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/products/nope",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "产品不存在或已删除",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d37c-7d4f-b4e5-770463a1ad24"
+    }
+  },
+  {
+    "name": "create",
+    "method": "POST",
+    "path": "/api/mojing/skincare-cabinet/products",
+    "token": "a",
+    "body": "{\"brand\":\"A\",\"productName\":\"水乳\"}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "id": "p-1",
+        "brand": "理肤泉",
+        "productName": "B5修复霜",
+        "spec": "40ml",
+        "category": "修护",
+        "usageStatus": "using",
+        "usageStatusSource": "user_confirmed",
+        "identityStatus": "confirmed",
+        "inCabinet": true,
+        "backupQuantity": 1,
+        "version": 1,
+        "efficacyTags": [
+          "修护"
+        ],
+        "coreIngredients": [
+          "B5"
+        ],
+        "commercialImg": "https://cdn.example/p1.jpg"
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d381-739c-854c-ed44739d65c4"
+    }
+  },
+  {
+    "name": "create conflict",
+    "method": "POST",
+    "path": "/api/mojing/skincare-cabinet/products",
+    "token": "a",
+    "body": "{\"brand\":\"dup\",\"productName\":\"x\"}",
+    "status": 200,
+    "response": {
+      "code": 53,
+      "message": "该品牌产品已存在，请在全部产品中修改库存或确认录入",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d385-72d5-8c77-2adcd418a1b3"
+    }
+  },
+  {
+    "name": "update needs version",
+    "method": "PATCH",
+    "path": "/api/mojing/skincare-cabinet/products/p-1",
+    "token": "a",
+    "body": "{\"apiVersion\":2,\"productName\":\"新\"}",
+    "status": 200,
+    "response": {
+      "code": 53,
+      "message": "请刷新产品后再编辑",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d38a-73f5-9e4f-408eb79ba39e"
+    }
+  },
+  {
+    "name": "update v2",
+    "method": "PATCH",
+    "path": "/api/mojing/skincare-cabinet/products/p-1",
+    "token": "a",
+    "body": "{\"expectedVersion\":1,\"productName\":\"新\"}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "id": "p-1",
+        "brand": "理肤泉",
+        "productName": "B5修复霜",
+        "spec": "40ml",
+        "category": "修护",
+        "usageStatus": "using",
+        "usageStatusSource": "user_confirmed",
+        "identityStatus": "confirmed",
+        "inCabinet": true,
+        "backupQuantity": 1,
+        "version": 1,
+        "efficacyTags": [
+          "修护"
+        ],
+        "coreIngredients": [
+          "B5"
+        ],
+        "commercialImg": "https://cdn.example/p1.jpg"
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d38d-7878-af55-643067fca38a"
+    }
+  },
+  {
+    "name": "confirm",
+    "method": "POST",
+    "path": "/api/mojing/skincare-cabinet/products/p-1/confirm",
+    "token": "a",
+    "body": "{\"usageStatus\":\"using\"}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "id": "p-1",
+        "brand": "理肤泉",
+        "productName": "B5修复霜",
+        "spec": "40ml",
+        "category": "修护",
+        "usageStatus": "using",
+        "usageStatusSource": "user_confirmed",
+        "identityStatus": "confirmed",
+        "inCabinet": true,
+        "backupQuantity": 1,
+        "version": 1,
+        "efficacyTags": [
+          "修护"
+        ],
+        "coreIngredients": [
+          "B5"
+        ],
+        "commercialImg": "https://cdn.example/p1.jpg"
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d393-7465-8779-9f83f3a8e757"
+    }
+  },
+  {
+    "name": "delete",
+    "method": "DELETE",
+    "path": "/api/mojing/skincare-cabinet/products/p-1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "deleted": true
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d398-7434-9655-5d56450d4a66"
+    }
+  },
+  {
+    "name": "categories",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/categories",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "list": [
+          {
+            "category": "修护",
+            "count": 1
+          },
+          {
+            "category": "其他",
+            "count": 1
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d39c-7405-8e58-dcb79c5aae1b"
+    }
+  },
+  {
+    "name": "today",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/today?date=2026-11-13",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "businessDate": "2026-11-13",
+        "timezone": "Asia/Shanghai",
+        "planStatus": "ready",
+        "diaryId": "d-1",
+        "planVersion": 2,
+        "diaryStateLabel": "",
+        "morning": [
+          {
+            "stepId": "step-1",
+            "stepOrder": 1,
+            "stepTitle": "洁面",
+            "cabinetProductId": "p-1",
+            "productVersionAtGeneration": 1,
+            "product": {
+              "id": "p-1",
+              "brand": "理肤泉",
+              "productName": "B5修复霜",
+              "spec": "40ml",
+              "category": "修护",
+              "usageStatus": "using",
+              "usageStatusSource": "user_confirmed",
+              "identityStatus": "confirmed",
+              "inCabinet": true,
+              "backupQuantity": 1,
+              "version": 1,
+              "efficacyTags": [
+                "修护"
+              ],
+              "coreIngredients": [
+                "B5"
+              ],
+              "commercialImg": "https://cdn.example/p1.jpg"
+            },
+            "availability": "available",
+            "changeStatus": "unchanged"
+          }
+        ],
+        "evening": [],
+        "hasPlacement": true,
+        "requiresReview": false,
+        "generation": {
+          "status": "idle"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d3a2-72c4-adc8-d71a0e4a8e8a"
+    }
+  },
+  {
+    "name": "today no plan",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/today?date=2099-01-01",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "businessDate": "2099-01-01",
+        "timezone": "Asia/Shanghai",
+        "planStatus": "no_plan",
+        "diaryStateLabel": "",
+        "morning": [],
+        "evening": [],
+        "hasPlacement": false,
+        "requiresReview": false,
+        "generation": {
+          "status": "idle"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d3a9-7c93-ac7b-6f870e63bbbe"
+    }
+  },
+  {
+    "name": "research",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/research/task-1/product",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "id": "p-1",
+        "brand": "理肤泉",
+        "productName": "B5修复霜",
+        "spec": "40ml",
+        "category": "修护",
+        "usageStatus": "using",
+        "usageStatusSource": "user_confirmed",
+        "identityStatus": "confirmed",
+        "inCabinet": true,
+        "backupQuantity": 1,
+        "version": 1,
+        "efficacyTags": [
+          "修护"
+        ],
+        "coreIngredients": [
+          "B5"
+        ],
+        "commercialImg": "https://cdn.example/p1.jpg"
+      },
+      "message": "操作成功",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d3ad-7ddb-bc3e-ad0461049bc4"
+    }
+  },
+  {
+    "name": "research missing",
+    "method": "GET",
+    "path": "/api/mojing/skincare-cabinet/research/nope/product",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "产品资料暂未同步",
+      "timestamp": 1794541147,
+      "traceID": "01a1d2fc-d3b2-7caa-ae21-d5fd631c10eb"
+    }
+  }
+]

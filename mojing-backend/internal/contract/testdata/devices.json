@@ -1,0 +1,237 @@
+[
+  {
+    "name": "my without token",
+    "method": "GET",
+    "path": "/api/mojing/devices/my",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a207-70a0-a273-83944503ba09"
+    }
+  },
+  {
+    "name": "my empty",
+    "method": "GET",
+    "path": "/api/mojing/devices/my",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "devices": []
+      },
+      "message": "操作成功",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a208-7134-abb1-b72866511d46"
+    }
+  },
+  {
+    "name": "my other user",
+    "method": "GET",
+    "path": "/api/mojing/devices/my",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "devices": []
+      },
+      "message": "操作成功",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a213-702f-90bf-848749e4b1c1"
+    }
+  },
+  {
+    "name": "pairing without token",
+    "method": "POST",
+    "path": "/api/mojing/device-pairing/sessions",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a21a-74f4-98e0-75bec9c7f322"
+    }
+  },
+  {
+    "name": "pairing invalid operation",
+    "method": "POST",
+    "path": "/api/mojing/device-pairing/sessions",
+    "token": "a",
+    "body": "{\"operation_type\":\"nope\"}",
+    "status": 200,
+    "response": {
+      "code": 53,
+      "message": "PAIRING_OPERATION_INVALID",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a21b-7a83-9669-25c924b122f1"
+    }
+  },
+  {
+    "name": "pairing reconfigure missing device",
+    "method": "POST",
+    "path": "/api/mojing/device-pairing/sessions",
+    "token": "a",
+    "body": "{\"operation_type\":\"reconfigure\"}",
+    "status": 200,
+    "response": {
+      "code": 53,
+      "message": "DEVICE_ID_REQUIRED",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a21f-70e5-b4af-821447eeadb4"
+    }
+  },
+  {
+    "name": "pairing reconfigure unbound",
+    "method": "POST",
+    "path": "/api/mojing/device-pairing/sessions",
+    "token": "a",
+    "body": "{\"operation_type\":\"reconfigure\",\"device_id\":\"00000000-0000-4000-8000-0000000000d1\"}",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEVICE_NOT_BOUND",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a222-77ab-a385-d8ee90da9111"
+    }
+  },
+  {
+    "name": "pairing create without phone",
+    "method": "POST",
+    "path": "/api/mojing/device-pairing/sessions",
+    "token": "b",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "USER_PHONE_REQUIRED",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a227-7ea6-aa3e-e1e67eeabbe8"
+    }
+  },
+  {
+    "name": "pairing create",
+    "method": "POST",
+    "path": "/api/mojing/device-pairing/sessions",
+    "token": "a",
+    "body": "{\"device_hint\":\"mirror\"}",
+    "ignore": [
+      "pairing_session_id",
+      "pairing_token",
+      "expires_at"
+    ],
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "device_id": "",
+        "device_sn": "",
+        "expires_at": "2026-11-13T04:54:46.898572Z",
+        "operation_type": "initial",
+        "pairing_session_id": "cd11c979-972a-48de-b1d9-88133ffef1f6",
+        "pairing_token": "pair_faf49a7d68a92d80b0a3213df9d920b7d203162db961f472",
+        "status": "pending",
+        "user_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "message": "操作成功",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a22c-772b-bf22-fdb1c1438d0e"
+    }
+  },
+  {
+    "name": "pairing status missing",
+    "method": "GET",
+    "path": "/api/mojing/device-pairing/sessions/00000000-0000-4000-8000-0000000000d2",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "PAIRING_SESSION_NOT_FOUND",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a23a-7b59-860e-514c22330ece"
+    }
+  },
+  {
+    "name": "bind without token",
+    "method": "POST",
+    "path": "/api/mojing/devices/00000000-0000-4000-8000-0000000000d1/bind",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a243-7a21-9041-b968e003f305"
+    }
+  },
+  {
+    "name": "bind missing device",
+    "method": "POST",
+    "path": "/api/mojing/devices/00000000-0000-4000-8000-0000000000d1/bind",
+    "token": "a",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEVICE_NOT_FOUND",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a244-7ee6-8453-aa9f56ef9b9a"
+    }
+  },
+  {
+    "name": "snapshot unbound",
+    "method": "GET",
+    "path": "/api/mojing/devices/00000000-0000-4000-8000-0000000000d1/snapshot",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEVICE_NOT_BOUND",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a24b-76a9-8df0-85114e2bd8dc"
+    }
+  },
+  {
+    "name": "command unbound",
+    "method": "POST",
+    "path": "/api/mojing/devices/00000000-0000-4000-8000-0000000000d1/commands",
+    "token": "a",
+    "body": "{\"command_id\":\"c1\",\"command\":\"set_volume\",\"data\":{\"volume\":1}}",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEVICE_NOT_BOUND",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a24f-7bc5-a72f-edda2f2f5a97"
+    }
+  },
+  {
+    "name": "set default unbound",
+    "method": "POST",
+    "path": "/api/mojing/devices/00000000-0000-4000-8000-0000000000d1/default",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEVICE_NOT_BOUND",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a255-7134-9009-6550e3f8948c"
+    }
+  },
+  {
+    "name": "unbind missing",
+    "method": "DELETE",
+    "path": "/api/mojing/devices/00000000-0000-4000-8000-0000000000d1/bind",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "DEVICE_NOT_BOUND",
+      "timestamp": 1794543886,
+      "traceID": "01a1d326-a25a-74db-84de-f6d2fb8be811"
+    }
+  }
+]

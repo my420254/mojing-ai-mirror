@@ -1,0 +1,689 @@
+[
+  {
+    "name": "by-request without token",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/by-request?task_id=sd-task-1\u0026session_id=s\u0026message_id=m",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0bf-7b4b-a8bb-2a85d07f7612"
+    }
+  },
+  {
+    "name": "by-request missing message",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/by-request?task_id=sd-task-1\u0026session_id=s",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "message_id不能为空",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0c1-7812-a85c-a623a87f1a6c"
+    }
+  },
+  {
+    "name": "by-request render view",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/by-request?task_id=sd-task-1\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "contentId": "sc-rv-1",
+        "id": "rv-1",
+        "state": "concern",
+        "stateLabel": "今日有情况！",
+        "summary": "皮肤整体稳定",
+        "isYesterday": true,
+        "analyzedAt": "2026-11-01 08:00:00",
+        "chips": [
+          {
+            "label": "水润",
+            "tone": "good"
+          }
+        ],
+        "morningSteps": [
+          {
+            "step": "洁面"
+          },
+          {
+            "step": "防晒"
+          }
+        ],
+        "eveningSteps": [
+          {
+            "step": "修护"
+          }
+        ],
+        "sourceImageUrls": [
+          "https://cdn.example/stable/photo-1.jpg",
+          "https://bucket.tos-cn-beijing.volces.com/skin/a/deleted.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+          "https://bucket.tos-cn-beijing.volces.com/skin/b/photo-9.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+          "https://plain.example/x.jpg",
+          "42"
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0ca-70c3-b358-bac1ad4d0ad7"
+    }
+  },
+  {
+    "name": "by-request legacy fallback",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/by-request?task_id=sd-task-legacy\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "contentId": "sd-legacy",
+        "id": "sd-legacy",
+        "state": "improving",
+        "stateLabel": "解锁好皮肤！",
+        "summary": "旧版摘要",
+        "isYesterday": false,
+        "analyzedAt": "2026-10-30 09:30:00",
+        "chips": [
+          {
+            "label": "改善"
+          }
+        ],
+        "morningSteps": [],
+        "eveningSteps": [],
+        "sourceImageUrls": [
+          "https://cdn.example/stable/photo-1.jpg"
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0d4-78a4-8e0a-c4444ffb0dd9"
+    }
+  },
+  {
+    "name": "by-request gone on both",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/by-request?task_id=sd-task-gone\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_DIARY_NOT_FOUND",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0dc-745f-b0d0-771ccd5c155a"
+    }
+  },
+  {
+    "name": "by-request upstream 500",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/by-request?task_id=sd-task-500\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "SKIN_DIARY_BAD_STATUS: status 500",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0e2-773a-a5ab-06813a5c7f66"
+    }
+  },
+  {
+    "name": "by-request empty",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/by-request?task_id=other\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_DIARY_CONTENT_NOT_FOUND",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0e7-7c01-92b3-deafd3f1d672"
+    }
+  },
+  {
+    "name": "by-request other user",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/by-request?task_id=sd-task-1\u0026session_id=s\u0026message_id=m",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_DIARY_CONTENT_NOT_FOUND",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0ed-7ca3-8707-7056d4d2b282"
+    }
+  },
+  {
+    "name": "latest without token",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/latest",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0f6-7219-b71e-c0173c0f76a2"
+    }
+  },
+  {
+    "name": "latest",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/latest",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "contentId": "sc-rv-1",
+        "id": "rv-1",
+        "state": "excellent",
+        "stateLabel": "皮肤状态太棒啦！",
+        "summary": "皮肤整体稳定",
+        "isYesterday": true,
+        "analyzedAt": "2026-11-01 08:00:00",
+        "chips": [
+          {
+            "label": "水润",
+            "tone": "good"
+          }
+        ],
+        "morningSteps": [
+          {
+            "step": "洁面"
+          },
+          {
+            "step": "防晒"
+          }
+        ],
+        "eveningSteps": [
+          {
+            "step": "修护"
+          }
+        ],
+        "sourceImageUrls": [
+          "https://cdn.example/stable/photo-1.jpg",
+          "https://bucket.tos-cn-beijing.volces.com/skin/a/deleted.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+          "https://bucket.tos-cn-beijing.volces.com/skin/b/photo-9.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+          "https://plain.example/x.jpg",
+          "42"
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0f7-7402-aaa2-fab7a2091d50"
+    }
+  },
+  {
+    "name": "latest when none",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/latest",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {},
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d0ff-7bb4-b457-43b4547e48eb"
+    }
+  },
+  {
+    "name": "history without token",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/history",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d104-7809-8f87-01cbb0963cfb"
+    }
+  },
+  {
+    "name": "history default page",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/history",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "list": [
+          {
+            "contentId": "sc-rv-1",
+            "id": "rv-1",
+            "state": "excellent",
+            "stateLabel": "皮肤状态太棒啦！",
+            "summary": "皮肤整体稳定",
+            "isYesterday": true,
+            "analyzedAt": "2026-11-01 08:00:00",
+            "chips": [
+              {
+                "label": "水润",
+                "tone": "good"
+              }
+            ],
+            "morningSteps": [
+              {
+                "step": "洁面"
+              },
+              {
+                "step": "防晒"
+              }
+            ],
+            "eveningSteps": [
+              {
+                "step": "修护"
+              }
+            ],
+            "sourceImageUrls": [
+              "https://cdn.example/stable/photo-1.jpg",
+              "https://bucket.tos-cn-beijing.volces.com/skin/a/deleted.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+              "https://bucket.tos-cn-beijing.volces.com/skin/b/photo-9.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+              "https://plain.example/x.jpg",
+              "42"
+            ]
+          },
+          {
+            "contentId": "sc-rv-page",
+            "id": "rv-page",
+            "state": "stable",
+            "stateLabel": "今日状态稳定！",
+            "summary": "limit=20 offset=0",
+            "isYesterday": true,
+            "analyzedAt": "2026-11-01 08:00:00",
+            "chips": [
+              {
+                "label": "水润",
+                "tone": "good"
+              }
+            ],
+            "morningSteps": [
+              {
+                "step": "洁面"
+              },
+              {
+                "step": "防晒"
+              }
+            ],
+            "eveningSteps": [
+              {
+                "step": "修护"
+              }
+            ],
+            "sourceImageUrls": [
+              "https://cdn.example/stable/photo-1.jpg",
+              "https://bucket.tos-cn-beijing.volces.com/skin/a/deleted.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+              "https://bucket.tos-cn-beijing.volces.com/skin/b/photo-9.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+              "https://plain.example/x.jpg",
+              "42"
+            ]
+          }
+        ],
+        "total": 7
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d105-7ca8-8aff-986082872c5c"
+    }
+  },
+  {
+    "name": "history page 2 size 2",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/history?pageNo=2\u0026pageSize=2",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "list": [
+          {
+            "contentId": "sc-rv-1",
+            "id": "rv-1",
+            "state": "excellent",
+            "stateLabel": "皮肤状态太棒啦！",
+            "summary": "皮肤整体稳定",
+            "isYesterday": true,
+            "analyzedAt": "2026-11-01 08:00:00",
+            "chips": [
+              {
+                "label": "水润",
+                "tone": "good"
+              }
+            ],
+            "morningSteps": [
+              {
+                "step": "洁面"
+              },
+              {
+                "step": "防晒"
+              }
+            ],
+            "eveningSteps": [
+              {
+                "step": "修护"
+              }
+            ],
+            "sourceImageUrls": [
+              "https://cdn.example/stable/photo-1.jpg",
+              "https://bucket.tos-cn-beijing.volces.com/skin/a/deleted.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+              "https://bucket.tos-cn-beijing.volces.com/skin/b/photo-9.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+              "https://plain.example/x.jpg",
+              "42"
+            ]
+          },
+          {
+            "contentId": "sc-rv-page",
+            "id": "rv-page",
+            "state": "stable",
+            "stateLabel": "今日状态稳定！",
+            "summary": "limit=2 offset=2",
+            "isYesterday": true,
+            "analyzedAt": "2026-11-01 08:00:00",
+            "chips": [
+              {
+                "label": "水润",
+                "tone": "good"
+              }
+            ],
+            "morningSteps": [
+              {
+                "step": "洁面"
+              },
+              {
+                "step": "防晒"
+              }
+            ],
+            "eveningSteps": [
+              {
+                "step": "修护"
+              }
+            ],
+            "sourceImageUrls": [
+              "https://cdn.example/stable/photo-1.jpg",
+              "https://bucket.tos-cn-beijing.volces.com/skin/a/deleted.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+              "https://bucket.tos-cn-beijing.volces.com/skin/b/photo-9.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+              "https://plain.example/x.jpg",
+              "42"
+            ]
+          }
+        ],
+        "total": 7
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d10c-7627-adec-3a8dac2d8004"
+    }
+  },
+  {
+    "name": "history pageSize too large",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/history?pageNo=-3\u0026pageSize=500",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "pageNo最小只能为1",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d113-7589-a653-e66988acddae"
+    }
+  },
+  {
+    "name": "history pageNo non-numeric",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/history?pageNo=abc\u0026pageSize=",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "请求参数格式错误",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d116-756c-b575-601bfe22d89a"
+    }
+  },
+  {
+    "name": "history legacy fallback",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/history?pageSize=5",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "list": [
+          {
+            "contentId": "sd-legacy",
+            "id": "sd-legacy",
+            "state": "improving",
+            "stateLabel": "解锁好皮肤！",
+            "summary": "旧版摘要",
+            "isYesterday": false,
+            "analyzedAt": "2026-10-30 09:30:00",
+            "chips": [
+              {
+                "label": "改善"
+              }
+            ],
+            "morningSteps": [],
+            "eveningSteps": [],
+            "sourceImageUrls": [
+              "https://bucket.tos-cn-beijing.volces.com/skin/a/photo-1.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600"
+            ]
+          }
+        ],
+        "total": 1
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d119-797e-9ddc-f648ba2de40a"
+    }
+  },
+  {
+    "name": "detail without token",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/rv-1",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d120-7aeb-9af8-0de8269a4c98"
+    }
+  },
+  {
+    "name": "detail wrapped render view",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/rv-1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "contentId": "sc-rv-1",
+        "id": "rv-1",
+        "state": "fluctuating",
+        "stateLabel": "今日出现波动～",
+        "summary": "皮肤整体稳定",
+        "isYesterday": true,
+        "analyzedAt": "2026-11-01 08:00:00",
+        "chips": [
+          {
+            "label": "水润",
+            "tone": "good"
+          }
+        ],
+        "morningSteps": [
+          {
+            "step": "洁面"
+          },
+          {
+            "step": "防晒"
+          }
+        ],
+        "eveningSteps": [
+          {
+            "step": "修护"
+          }
+        ],
+        "sourceImageUrls": [
+          "https://cdn.example/stable/photo-1.jpg",
+          "https://bucket.tos-cn-beijing.volces.com/skin/a/deleted.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+          "https://bucket.tos-cn-beijing.volces.com/skin/b/photo-9.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+          "https://plain.example/x.jpg",
+          "42"
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d122-733d-9bbd-461daa7f2ce6"
+    }
+  },
+  {
+    "name": "detail top-level render view",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/sd-top",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "contentId": "sc-sd-top",
+        "id": "sd-top",
+        "state": "stable",
+        "stateLabel": "今日状态稳定！",
+        "summary": "皮肤整体稳定",
+        "isYesterday": true,
+        "analyzedAt": "2026-11-01 08:00:00",
+        "chips": [
+          {
+            "label": "水润",
+            "tone": "good"
+          }
+        ],
+        "morningSteps": [
+          {
+            "step": "洁面"
+          },
+          {
+            "step": "防晒"
+          }
+        ],
+        "eveningSteps": [
+          {
+            "step": "修护"
+          }
+        ],
+        "sourceImageUrls": [
+          "https://cdn.example/stable/photo-1.jpg",
+          "https://bucket.tos-cn-beijing.volces.com/skin/a/deleted.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+          "https://bucket.tos-cn-beijing.volces.com/skin/b/photo-9.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256\u0026X-Tos-Signature=abc\u0026X-Tos-Expires=3600",
+          "https://plain.example/x.jpg",
+          "42"
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d127-7ac4-84fb-192cfa9e994d"
+    }
+  },
+  {
+    "name": "detail legacy fallback",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/sd-legacy",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "contentId": "sd-legacy",
+        "id": "sd-legacy",
+        "state": "improving",
+        "stateLabel": "解锁好皮肤！",
+        "summary": "旧版摘要",
+        "isYesterday": false,
+        "analyzedAt": "2026-10-30 09:30:00",
+        "chips": [
+          {
+            "label": "改善"
+          }
+        ],
+        "morningSteps": [],
+        "eveningSteps": [],
+        "sourceImageUrls": [
+          "https://cdn.example/stable/photo-1.jpg"
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d12c-79b1-99c2-da1b4fd71f97"
+    }
+  },
+  {
+    "name": "detail wrong type",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/sd-wrong",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_DIARY_CONTENT_NOT_FOUND",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d131-7a98-b4d3-7c6684b71581"
+    }
+  },
+  {
+    "name": "detail upstream 502",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/sd-502",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "SKIN_DIARY_BAD_STATUS: status 502",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d135-78da-8315-4f1d713b57b0"
+    }
+  },
+  {
+    "name": "detail unknown",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/nope",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_DIARY_CONTENT_NOT_FOUND",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d13b-731b-bb4e-b90aa20abeda"
+    }
+  },
+  {
+    "name": "detail blank id",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/%20",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "diary_id不能为空",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d13f-7a68-baaa-0ce28e63ca5c"
+    }
+  },
+  {
+    "name": "detail other user",
+    "method": "GET",
+    "path": "/api/mojing/skin-diaries/rv-1",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_DIARY_CONTENT_NOT_FOUND",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d142-7c5c-92a4-e8bbf9c84f2e"
+    }
+  }
+]

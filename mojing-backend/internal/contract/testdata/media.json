@@ -1,0 +1,94 @@
+[
+  {
+    "name": "create without token",
+    "method": "POST",
+    "path": "/api/mojing/media/assets",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a36a-7b16-8f51-4c4547e113f8"
+    }
+  },
+  {
+    "name": "create unconfigured",
+    "method": "POST",
+    "path": "/api/mojing/media/assets",
+    "token": "a",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "MEDIA_STORAGE_UNCONFIGURED",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a36c-7af1-a763-79a45f14a34a"
+    }
+  },
+  {
+    "name": "create unbound device",
+    "method": "POST",
+    "path": "/api/mojing/media/assets",
+    "token": "a",
+    "body": "{\"device_id\":\"00000000-0000-4000-8000-0000000000d1\"}",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEVICE_NOT_BOUND",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a373-7aeb-870e-9259618e9fb3"
+    }
+  },
+  {
+    "name": "upload without file",
+    "method": "POST",
+    "path": "/api/mojing/media/assets/upload",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 53,
+      "message": "MEDIA_FILE_REQUIRED",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a377-7856-9383-c772a9ebb020"
+    }
+  },
+  {
+    "name": "get missing",
+    "method": "GET",
+    "path": "/api/mojing/media/assets/00000000-0000-4000-8000-0000000000aa",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "MEDIA_NOT_FOUND",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a37a-7193-ad87-13163cd6f639"
+    }
+  },
+  {
+    "name": "get without token",
+    "method": "GET",
+    "path": "/api/mojing/media/assets/00000000-0000-4000-8000-0000000000aa",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a37e-7778-8de8-6987d74374ad"
+    }
+  },
+  {
+    "name": "complete missing",
+    "method": "POST",
+    "path": "/api/mojing/media/assets/00000000-0000-4000-8000-0000000000aa/complete",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "MEDIA_NOT_FOUND",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a37f-7e77-a193-7e5cb20f6109"
+    }
+  }
+]

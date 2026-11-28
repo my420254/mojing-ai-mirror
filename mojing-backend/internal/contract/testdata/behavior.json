@@ -1,0 +1,127 @@
+[
+  {
+    "name": "batch without token",
+    "method": "POST",
+    "path": "/api/v1/app-events/batch",
+    "body": "{\"events\":[]}",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a31f-7f12-8b3b-2e7eaa9a1666"
+    }
+  },
+  {
+    "name": "batch bad json",
+    "method": "POST",
+    "path": "/api/v1/app-events/batch",
+    "token": "a",
+    "body": "not-json",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "请求参数格式错误",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a321-72f9-9f9a-c4704e4aa7b7"
+    }
+  },
+  {
+    "name": "batch empty",
+    "method": "POST",
+    "path": "/api/v1/app-events/batch",
+    "token": "a",
+    "body": "{\"events\":[]}",
+    "status": 200,
+    "response": {
+      "code": 53,
+      "message": "BEHAVIOR_EVENT_BATCH_EMPTY",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a329-78e9-9aba-479799e38d1d"
+    }
+  },
+  {
+    "name": "batch invalid",
+    "method": "POST",
+    "path": "/api/v1/app-events/batch",
+    "token": "a",
+    "body": "{\"events\":[{\"schema_version\":1,\"event_id\":\"evt_contract_bad\",\"mini_session_id\":\"sess1\",\"page_id\":\"page.home\",\"event_type\":\"action\",\"trigger_id\":\"home.tap\",\"occurred_at\":1735689600000,\"app_version\":\"1.0.0\"}]}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "accepted_count": 0,
+        "duplicate_count": 0,
+        "rejected": [
+          {
+            "event_id": "evt_contract_bad",
+            "reason": "page_view_id_required"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a32d-7af6-91c0-7223bfe79543"
+    }
+  },
+  {
+    "name": "batch accepted",
+    "method": "POST",
+    "path": "/api/v1/app-events/batch",
+    "token": "a",
+    "body": "{\"events\":[{\"schema_version\":1,\"event_id\":\"evt_contract_1\",\"mini_session_id\":\"sess1\",\"page_view_id\":\"pv1\",\"page_id\":\"page.home\",\"event_type\":\"action\",\"trigger_id\":\"home.tap\",\"occurred_at\":1735689600000,\"app_version\":\"1.0.0\"}]}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "accepted_count": 1,
+        "duplicate_count": 0
+      },
+      "message": "操作成功",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a331-7742-a64c-4ddab4e1ec11"
+    }
+  },
+  {
+    "name": "batch duplicate",
+    "method": "POST",
+    "path": "/api/v1/app-events/batch",
+    "token": "a",
+    "body": "{\"events\":[{\"schema_version\":1,\"event_id\":\"evt_contract_1\",\"mini_session_id\":\"sess1\",\"page_view_id\":\"pv1\",\"page_id\":\"page.home\",\"event_type\":\"action\",\"trigger_id\":\"home.tap\",\"occurred_at\":1735689600000,\"app_version\":\"1.0.0\"}]}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "accepted_count": 0,
+        "duplicate_count": 1
+      },
+      "message": "操作成功",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a33f-76f4-b7f4-f58c3a54b592"
+    }
+  },
+  {
+    "name": "batch mixed",
+    "method": "POST",
+    "path": "/api/v1/app-events/batch",
+    "token": "a",
+    "body": "{\"events\":[{\"schema_version\":1,\"event_id\":\"evt_contract_bad\",\"mini_session_id\":\"sess1\",\"page_id\":\"page.home\",\"event_type\":\"action\",\"trigger_id\":\"home.tap\",\"occurred_at\":1735689600000,\"app_version\":\"1.0.0\"},{\"schema_version\":1,\"event_id\":\"evt_contract_2\",\"mini_session_id\":\"sess1\",\"page_view_id\":\"pv1\",\"page_id\":\"page.home\",\"event_type\":\"enter\",\"trigger_id\":\"home.enter\",\"occurred_at\":1735689600000,\"app_version\":\"1.0.0\"}]}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "accepted_count": 1,
+        "duplicate_count": 0,
+        "rejected": [
+          {
+            "event_id": "evt_contract_bad",
+            "reason": "page_view_id_required"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a345-75c1-8931-8146e1d44f8c"
+    }
+  }
+]

@@ -1,0 +1,73 @@
+# Laptop configuration for mojing-backend and mojing-worker. Same layout as the
+# HotGo YAML, but only the sections these two processes read.
+#
+# Rules: every address is on this machine, and no secret is written here.
+# Secret fields are env://NAME references filled from .env (see .env.example).
+# Model APIs are called by mojing_agent, not by these processes.
+
+queue:
+  kafka:
+    address: "127.0.0.1:9092,127.0.0.1:9093,127.0.0.1:9094"
+    securityProtocol: "PLAINTEXT"
+
+mojing:
+  runtime:
+    auth:
+      agentProjectionTokenRef: "env://MOJING_AGENT_PROJECTION_TOKEN"
+    postgres:
+      host: "127.0.0.1"
+      port: "15432"
+      user: "gczn2025"
+      password: "env://MOJING_PG_PASSWORD"
+      database: "Mojing"
+      sslMode: "disable"
+    redis:
+      address: "127.0.0.1:6379"
+      db: "0"
+      password: "env://MOJING_REDIS_PASSWORD"
+
+  agent:
+    baseUrl: "http://127.0.0.1:8003"
+
+  mq:
+    enabled: true
+    driver: "kafka"
+    skinAnalysis:
+      topic: "skin_analysis"
+      eventPrefix: "skin_analysis."
+      consumerGroup: "hotgo-consumer-local"
+      retryMaxAttempts: 3
+    skinVault:
+      topic: "skincare_cabinet"
+      eventPrefix: "skincare_cabinet."
+      consumerGroup: "hotgo-skinvault-consumer-local"
+      retryMaxAttempts: 3
+    deepResearch:
+      topic: "deep_research"
+      eventPrefix: "deep_research."
+      consumerGroup: "hotgo-deepresearch-consumer-local"
+      retryMaxAttempts: 3
+    skinDiary:
+      topic: "skin_diary"
+      eventPrefix: "skin_diary."
+      consumerGroup: "hotgo-skindiary-consumer-local"
+      retryMaxAttempts: 3
+    hardwareDialogue:
+      topic: "hardware_dialogue"
+      consumerGroup: "hotgo-hardware-dialogue-consumer-local"
+      retryMaxAttempts: 3
+
+  # Health probes for the external services. None of them runs on this
+  # machine, so the probes are off; task timeouts and silent retries do not
+  # depend on them. Set MOJING_EXTERNAL_<SERVICE>_BASE_URL to enable one.
+  externalServices: {}
+
+  # No Centrifugo runs locally, so pushes are logged instead of sent. To use
+  # a local one: MOJING_CENTRIFUGE_ENABLED=true, MOJING_CENTRIFUGE_API_URL and
+  # MOJING_CENTRIFUGE_API_KEY.
+  centrifuge:
+    enabled: true
+    apiUrl: "http://127.0.0.1:8015/api"
+    apiKey: "mojing-local-centrifuge-api-key"
+    tokenHmacSecretRef: "mojing-local-centrifuge-hmac-secret"
+    publishTimeoutSeconds: 3

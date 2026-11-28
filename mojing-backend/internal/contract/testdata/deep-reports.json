@@ -1,0 +1,361 @@
+[
+  {
+    "name": "list without token",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75bb-79a8-8baa-8f2fdd27ecc5"
+    }
+  },
+  {
+    "name": "list",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "reports": [
+          {
+            "reportId": "dr-1",
+            "summary": "整体稳定",
+            "createTime": "2026-11-01 08:00:00",
+            "overallScore": 82,
+            "signalNames": [
+              "泛红"
+            ],
+            "skinImageUrl": "https://cdn.example/stable/photo-1.jpg"
+          }
+        ],
+        "limit": 20,
+        "offset": 0,
+        "total": 1
+      },
+      "message": "操作成功",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75bc-7c95-9c96-95cf5ee663e0"
+    }
+  },
+  {
+    "name": "list limit too large",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports?limit=500",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "limit必须小于或等于100",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75cc-7797-8efc-13a6aa24d7b7"
+    }
+  },
+  {
+    "name": "list other user empty",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "reports": [],
+        "limit": 20,
+        "offset": 0,
+        "total": 0
+      },
+      "message": "操作成功",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75cf-79d9-80bf-920fc644fc8c"
+    }
+  },
+  {
+    "name": "list upstream 503",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports?limit=1\u0026offset=99",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "深度报告系统维护中，请稍后重试",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75d6-72ab-a112-a54a826cd43d"
+    }
+  },
+  {
+    "name": "detail without token",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/dr-1",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75d9-78a0-bef2-fa4f29f14cd2"
+    }
+  },
+  {
+    "name": "detail",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/dr-1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "reportId": "dr-1",
+        "summary": "整体稳定",
+        "content": "正文[^1]\n\n[^1]: 参考 | https://example.com/a",
+        "createTime": "2026-11-01 08:00:00",
+        "hasOverview": true,
+        "markdownBody": "正文[[1]](#ref-1)",
+        "references": [
+          {
+            "index": 1,
+            "title": "参考",
+            "url": "https://example.com/a"
+          }
+        ],
+        "pageData": {
+          "decode": {
+            "signals": [
+              {
+                "name": "泛红",
+                "type": "inflammatory"
+              }
+            ]
+          },
+          "overview": {
+            "hasDeepOverview": true,
+            "radarDimensions": [
+              {
+                "level": "稳定",
+                "name": "屏障",
+                "score": 65,
+                "status": "稳定",
+                "statusType": "stable"
+              }
+            ]
+          },
+          "secret": {
+            "tip": "保湿"
+          },
+          "track": {
+            "image_analysis_task_id": "sa-task-1"
+          }
+        }
+      },
+      "message": "操作成功",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75da-7cee-9d6f-0051ed130aea"
+    }
+  },
+  {
+    "name": "detail incomplete overview",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/dr-incomplete",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "reportId": "dr-incomplete",
+        "summary": "未完整",
+        "hasOverview": false,
+        "references": [],
+        "pageData": {
+          "decode": {
+            "signals": [
+              {
+                "label": "毛孔粗大",
+                "name": "毛孔",
+                "type": "structural"
+              }
+            ]
+          },
+          "overview": {
+            "hasDeepOverview": false,
+            "introText": "本次深层分析已完成，五维概览指标暂未完整生成，可先查看“深层破译”和“魔法秘典”。",
+            "radarDimensions": [],
+            "signal": {
+              "count": 1,
+              "footer": "本次共识别出1个重点肌肤信号，可前往深层破译查看完整分析。",
+              "tags": [
+                "毛孔"
+              ]
+            }
+          },
+          "secret": {},
+          "track": {}
+        }
+      },
+      "message": "操作成功",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75e0-7090-afe9-eff61e3abeb9"
+    }
+  },
+  {
+    "name": "detail blank id",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/%20",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "report_id不能为空",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75e4-73c7-86f4-ab6e045dabd5"
+    }
+  },
+  {
+    "name": "detail unknown",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/nope",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEEP_REPORT_NOT_FOUND",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75e7-717e-aa89-237d0659bdcb"
+    }
+  },
+  {
+    "name": "detail other user",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/dr-1",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEEP_REPORT_NOT_FOUND",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75eb-7244-afb7-94c1212b3d41"
+    }
+  },
+  {
+    "name": "detail upstream 502",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/dr-502",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "深度报告系统维护中，请稍后重试",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75ee-7466-b328-14b4407cdb50"
+    }
+  },
+  {
+    "name": "mark-read",
+    "method": "POST",
+    "path": "/api/mojing/deep-reports/dr-1/read",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "reportId": "dr-1",
+        "readStatus": 1
+      },
+      "message": "操作成功",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75f1-75f1-b126-a516e324eafc"
+    }
+  },
+  {
+    "name": "mark-read unknown",
+    "method": "POST",
+    "path": "/api/mojing/deep-reports/nope/read",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEEP_REPORT_NOT_FOUND",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75f5-7790-87c8-2934b020655e"
+    }
+  },
+  {
+    "name": "growth",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/dr-1/growth-chart",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "points": [
+          {
+            "reportId": "dr-1",
+            "createTime": "2026-11-01 08:00:00",
+            "radarDimensions": [
+              {
+                "level": "稳定",
+                "name": "屏障",
+                "score": 65,
+                "status": "稳定",
+                "statusType": "stable"
+              }
+            ]
+          }
+        ],
+        "dayNumber": 3,
+        "isFirstReport": false,
+        "firstDeepReportTime": "2026-10-01 08:00:00"
+      },
+      "message": "操作成功",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75f8-7dc5-b127-99285c0bcec5"
+    }
+  },
+  {
+    "name": "growth unknown",
+    "method": "GET",
+    "path": "/api/mojing/deep-reports/nope/growth-chart",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEEP_REPORT_NOT_FOUND",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-75fe-7073-9fbd-1bb7eda6ad35"
+    }
+  },
+  {
+    "name": "regenerate",
+    "method": "POST",
+    "path": "/api/mojing/deep-reports/dr-1/regenerate",
+    "token": "a",
+    "body": "{\"focusTags\":[\"补水\"]}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "reportId": "dr-1",
+        "status": "queued"
+      },
+      "message": "操作成功",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-7601-7c03-ac6a-0c3d63d6ebd8"
+    }
+  },
+  {
+    "name": "regenerate unknown",
+    "method": "POST",
+    "path": "/api/mojing/deep-reports/nope/regenerate",
+    "token": "a",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "DEEP_REPORT_NOT_FOUND",
+      "timestamp": 1794538763,
+      "traceID": "01a1d2d8-7607-77c9-8e29-cb2ea6a0d322"
+    }
+  }
+]
