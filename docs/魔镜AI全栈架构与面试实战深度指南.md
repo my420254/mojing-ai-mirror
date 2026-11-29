@@ -979,3 +979,45 @@ sequenceDiagram
      2. **只读工具并发扇出**：`MojingSessionLoop` 遇到多个 `_PARALLEL_READ_ONLY_TOOLS`（如同时查天气 + 查护肤柜 + 查知识库）时，用 `asyncio.gather(...)` 并发执行，按原始调用顺序收集成 `ToolResultEvent` 列表返回（而写工具则过 `_ToolConcurrencyGate` 写优先独占锁，从根上避免并发写冲突）；
      3. **记忆检索双路扇出**：`AgentMemory.as_section` 并发拉取“精确置顶记录 `list_exact_records()`”与“向量+显著性混合召回 `retrieve()`”，随后显式拼接为完整上下文段落。
    - **架构优势**：因为每个异步协程只返回自己的局部返回值（Return Value），由父协程统一收集后合并进上下文，**天然不存在多协程乱改同一块共享状态字典的覆盖冲突**，同时享受和 Fan-out / Fan-in 完全一样的并发加速效果！
+
+---
+
+## 第 16 章：火山方舟 L1/L2 前缀缓存对接细节，以及“为什么不用 LangGraph”的实在话
+
+### 16.1 `VolcengineChatModel` 的 L1 内存 + L2 持久化前缀缓存到底怎么对接的？
+
+很多同学听“L1 / L2 前缀缓存”觉得很玄乎，其实原理特别直白，在 `Mojing/llm/volcengine_chat_model.py` 里就是这么 4 步：
+
+1. **先搞懂火山方舟服务端在干嘛**：  
+   每次对话系统提示词（`Agent.md + SOUL.md + TOOL.md + compliance.md`）有好几千字，且所有用户共用。如果每次都原封不动发给大模型，云端每次都要重新算一遍这几千字的注意力矩阵（Prefill）。  
+   火山方舟提供 `responses.create(..., caching={"type": "enabled", "prefix": True}, prompt_cache_key=...)` 接口：你先发一次这几千字的稳定前缀，火山云在服务端算好并缓存，然后**给你返回一个 `response_id`**（默认 TTL `3600` 秒）。之后你发用户提问时，只要带上这个 `response_id`，火山云就跳过前缀重算，首字速度起飞、输入成本还大幅降低。
+2. **L1 内存缓存（`self._prefix_cache` 字典）**：  
+   拿回来的 `response_id` 包装成 `PrefixCacheEntry(response_id, expire_at, prefix_hash)`，直接存在当前 Python 进程的**内存字典**里（加 `self._prefix_lock` 锁，用 `_ensure_singleflight_prefix_warmup` 防止并发重复预热）。下次请求来了直接内存查字典，命中记为 `hit_l1`。
+3. **L2 持久化接口（`self.cache_repo`）**：  
+   如果配置了 `cache_repo`（`get_prefix_cache` / `upsert_prefix_cache`），当 L1 内存没命中（比如进程刚重启）时，会去 `cache_repo` 捞取之前存的 `response_id`（先按 `(tenant_key, session_key)` 查，没查到再按全局共享键 `("__mojing_stable_prompt__", "__shared__")` 查），捞到后回填进 L1 内存（命中记为 `hit_l2`）。  
+   *(注：早期迁移清理表 `000004_prune_dead_tables.up.sql` 已下线了 `agent_llm_prefix_caches` 这张 PG 表，目前主链路默认靠 L1 内存字典 + 火山方舟侧 `prompt_cache_key` 粘性生效，L2 `cache_repo` 作为可插拔扩展口保留在模型层代码中。)*
+
+---
+
+### 16.2 不吹不黑：LangGraph 强在哪里？到底“重”在哪里？魔镜为什么不用它？
+
+#### 1. 先客观肯定 LangGraph 真正好用的地方（不能贬低）
+- **图状态机 + 持久化 `Checkpointer`（断点续跑）**：像**采枢（CaiShu）**那种 B 端采购系统，下单到一半需要弹窗等员工点“同意/修改”（HITL `interrupt_on`），甚至隔半天再 `Command(resume=...)` 接着跑，LangGraph 把整张图的状态自动存进 PG 再精确恢复，自己手写非常麻烦。
+- **内置标准 `State + Reducer`**：如果有多节点 Fan-out/Fan-in 并行写同一个状态字段，用 `Annotated` 声明归约器很省心。
+
+#### 2. 那到底说“LangGraph 封装重”重在哪里？（具体表现形式，不说空话）
+对于**魔镜（Mojing）**这种 C 端实时对话和桌面硬件语音场景，硬套 LangGraph 会有 **3 个实打实的痛点**：
+
+1. **痛点 1：每步都要走 Pregel Superstep 调度与全量 State 序列化**  
+   哪怕只是一句普通的“查一下北京今天天气”，在 LangGraph 里经过 `__start__ → model → tools → model → __end__`，每一步跨节点都要经过 Channel 通道传递和 `Checkpointer` 状态读写（尤其是 `messages` 越来越长时）。对 B 端审批无所谓，但对要求 **≤ 800ms / 1500ms TTFT** 的 C 端语音/小程序对话，这是纯额外开销。
+2. **痛点 2：对火山方舟 `previous_response_id` 这种专有前缀缓存机制支持别扭**  
+   LangGraph 默认按标准 OpenAI `chat/completions`（每次传完整 `messages` 数组）来驱动 `model` 节点；而火山方舟的前缀缓存要走 `responses.create`、传 `previous_response_id`、区分共享前缀 `__mojing_stable_prompt__` 与动态尾段。硬塞进 LangGraph 标准节点，不仅插槽别扭，还是得自己重写模型适配器。
+3. **痛点 3：高频细粒度控制不如自己写的 `while` 循环直观**  
+   在魔镜 `MojingSessionLoop` 里，我们做了几个极其贴合业务的动作：
+   - **Durable 一跳秒回**：提交测肤/深度报告任务后返回 `action="submitted"`，当场跳过第二轮 LLM 直接吐出引导文案结束本轮；
+   - **轮内动态改工具与硬熔断**：第 0 轮 `asyncio.gather` 并发拉所有上下文并缓存快照、Token 超 `24,576` 下轮立即收窄为只读工具、末轮强制 `tool_choice="none"`、出口 `verify_turn_factuality` 抓幻觉。  
+   这些逻辑在自研 `while iteration < 7:` 循环里几十行就写得明明白白，放到 LangGraph 里反而要拆成一堆条件边和钩子，徒增心智负担。
+
+#### 3. 魔镜“轻在哪里”与真实门禁标准
+- **轻在哪里**：底层只用 `langchain_core` 的标准协议件（`BaseChatModel`、`BaseTool`、`trim_messages`、`AIMessage/HumanMessage/ToolMessage`），上层循环就是一个纯异步 Python 类 `MojingSessionLoop`（零图编译、零 Superstep 序列化开销），配合 `CHAT` 通道直接旁路掉工具和 RAG；
+- **门禁与验证**：魔镜给轻量通道设定的 TTFT SLA 为 **`<= 800ms`**，主通道为 **`<= 1500ms`**，发布门禁 `release_gate.py` 卡整体 P95 TTFT **`<= 2500ms`**，目前仓库 415 项单测与云端 CI 回归门禁均全绿通过。
