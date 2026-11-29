@@ -1118,3 +1118,29 @@ sequenceDiagram
 3. **高并发流量削峰与独立扩缩容**：突发流量来袭时，Go 网关在最外层用几 MB 内存就能通过 Redis Lua 限流把恶意/超额流量挡死；业务增长时，网关层和重计算 AI 推理层可以**各自独立扩容实例**，不用为了多抗 1000 个登录请求去扩昂贵的 AI 容器。
 4. **守住业务总账与协议稳定性**：AI 侧 Prompt 和工具每周都在高频试错迭代，而 Go 网关守住了鉴权、`AppJSON` 契约、设备绑定关系、Kafka 事务落库这些**绝对不能乱动的稳定底座**。
 5. **研发语言各展所长**：Go 负责“高并发、强事务、稳如老狗的控制面”，Python 负责“快迭代、重算法、强生态的智能推理面”，通过内网 HTTP/SSE 与 Kafka/PostgreSQL 清晰解耦。
+
+---
+
+### 17.4 为什么魔镜不用 LangChain `Middleware`？—— 实测核实与魔镜“钩子 + 结构化输出”真实模块
+
+#### 1. 先核实清楚一个关键事实：`langchain.agents.middleware` 到底能不能脱离 LangGraph 跑？
+直接核查 `langchain` v1 源码（`langchain/agents/factory.py` 第 30–36 行、841 行、1237 行）可以确认：
+- `AgentMiddleware` 类本身只是个定义钩子签名（`before_model` / `after_model` / `wrap_tool_call` / `after_agent`）的 Python 基类；
+- **但 LangChain 官方用来驱动执行这些 `Middleware` 的唯一工厂函数 `create_agent(...)`，底层直接引入了 `langgraph.graph.state.StateGraph`、`ToolNode`、`Command`、`Send`，编译返回的直接就是 LangGraph 的 `CompiledStateGraph`！**
+- 换句话说：**在 LangChain v1 里，“用官方 Middleware 体系”在工程上就等价于“引入 LangGraph 运行时来编排”。** 魔镜既然为了压榨首字延迟（TTFT）和直连火山方舟 `previous_response_id` 刻意放弃了 LangGraph（只保留极轻的 `langchain_core` 协议件），自然不会去套绑定在 `CompiledStateGraph` 上的 `create_agent` Middleware。
+
+#### 2. 不用 LangChain Middleware，魔镜把同样 4 类横切能力做在了哪几个自研模块里？
+
+| 通用 Middleware 横切能力 | 魔镜真实自研模块与实现方式 |
+| :--- | :--- |
+| **1. 日志追踪与全链路观测** | • **Go 端 `internal/httpx`**：自动生成 UUIDv7 `X-Trace-Id` 贯穿全链路，`slog-gin` 分级打访问日志，`ginmetrics` 上报 Prometheus。<br>• **Python 端 `Mojing/infra/llm_obs.py` & Langfuse**：记录每个 Turn 的 `intent_router`、`TTFT`、Prefix Cache 命中（`hit_l1`/`hit_l2`）与 Token 账本。 |
+| **2. 提示词变换、工具动态裁剪与输出改写** | • **`ContextBuilder`（`Mojing/context/assembler.py`）**：按 `12,000` 总预算与 7 级优先级动态裁剪上下文，第 0 轮快照复用。<br>• **`ToolExposureState` + `LoadSkillTool`**：按需解锁 `SKILL_UNLOCK_TOOLS` 里的隐藏工具，动态改变后续迭代的工具 Schema。<br>• **`verify_turn_factuality`（`turn_orchestrator.py`）**：出口对比真实工具结果，拦截并改写“工具失败却声称成功”的幻觉回复。 |
+| **3. 重试、降级兜底与提前终止** | • **`ToolExecutionRuntime`（`Mojing/tools/execution_runtime.py`）**：只读工具超时用 `tenacity` 重试 1 次；写工具超时立刻在账本标记 `uncertain_after_timeout` 绝不重试。<br>• **`MojingSessionLoop`**：Durable 长任务提交返回 `action="submitted"` 后**跳过二轮 LLM 一跳秒回提前终止**；Token 超 `24,576` 降级为只读；连续 2 轮全重复熔断。 |
+| **4. 速率限制、安全护栏与防泄漏** | • **Go 端 `internal/ratelimit/limiter.go`**：Redis ZSet Lua 精确滑动窗口限流 + INCR 防爆破。<br>• **Python 端 `ToolLifecycle.before_tool` + `TurnDuplicateToolCallGate`**：单轮 `<=8` 次、单工具 `<=2` 次、`[A,B,A,B]` 4 步乒乓振荡拦截。<br>• **`StreamSafetyGate` + `safety/untrusted.py`**：流式实时拦截 `MOJING-CANARY-*` 暗桩防泄漏，工具/文档输出强制套 `<<<UNTRUSTED>>>` 围栏。 |
+
+#### 3. 魔镜里的“结构化输出（Structured Output）”到底是怎么落地的？
+
+魔镜遵循 **“对人说话用流式自然语言，对程序干活/后台打分才用结构化输出”** 的工程原则：
+1. **面向用户的主回复不用结构化输出**：因为全量 JSON 结构化输出必须等完整 JSON 闭合才能解析，会让用户干等，直接毁掉 SSE 打字机首字延迟；主回复一律走 `astream()` 逐 Token 吐字。
+2. **工具调用入参全量 Pydantic 强约束**：所有工具（如 `RememberArgs`、`MutateSkincareCabinetArgs`、`DeepResearchArgs`、`QueryWeatherArgs`）均继承 `pydantic.BaseModel`，经 `ToolExecutionRuntime._json_schema_errors` 与 `validate_params` 强校验后再执行。
+3. **后台记忆提炼与线上/离线评测裁判强结构化**：`Mojing/memory/memory_extract.py` 强制输出 `memory_actions` JSON 数组并由 `extract_json_object` 解析落库；`eval/rubrics.py` 的 5 分制与二元 CoT 裁判强制输出固定结构化字段（`evidence`、`reasoning`、`failure_taxonomy`、`safety_pass`、`verdict`），供 `release_gate.py` 自动判定放行。
