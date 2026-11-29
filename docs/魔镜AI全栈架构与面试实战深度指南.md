@@ -948,3 +948,34 @@ sequenceDiagram
 | **`outdated`** | **被新事实正常覆盖** | **例子**：上个月用户说“我在用 A 面霜”，这周说“A 面霜用完换成 B 乳液了”。这是正常时间演进，旧记录直接标 `outdated` | 不参与 |
 | **`conflicted`** | **前后矛盾待澄清** | **例子**：上周二用户说“我耐受很好，天天刷 10% 烟酰胺”，周四突然说“我一用烟酰胺就刺痛发红过敏”（或两条不同来源记录打架）。此时系统不能随便猜哪个对，先标 `conflicted` 暂停采信，等 `resolve_conflict` 核实后再生效 | 不参与 |
 | **`archived`** | **容量满后的冷归档** | **例子**：代码里限制每个用户的活跃记忆槽位上限（如 100 条），超出上限时按**艾宾浩斯保持率最低**挑出最冷门、最久没访问的旧记忆（如“去年双十一想买某款面膜”），改为 `archived`。不物理 `DELETE` 是为了保留审计底账和可追溯性 | 不参与 |
+
+---
+
+## 第 15 章：借鉴 LangGraph“公共黑板（State）”与“扇出/扇入”思想——不用框架如何在魔镜自研实现？
+
+前面第 1~14 章已经讲过，魔镜主对话（`mojing_agent`）为了压榨极限首字延迟（TTFT ≤ 800ms），刻意没有引入 LangGraph 框架。但**不引入框架，不代表不能吸收它最核心的工程思想**——事实上，魔镜用纯 Python + PostgreSQL 把 LangGraph 最精华的 **“公共黑板（State）四类结构化字段”** 和 **“Fan-out / Fan-in 并发归约”** 全都自研落地了。
+
+### 15.1 类比对照：LangGraph `State` 黑板四类字段 vs 魔镜自研落地
+
+| 公共黑板字段分类 | LangGraph 典型写法 | 魔镜（不用 LangGraph）的真实自研实现 |
+| :--- | :--- | :--- |
+| **1. 任务规划与进度（Plan & Step）** | `plan: list[str]`<br>`current_step: int` | **数据库持久化契约表 `agent.agent_obligations`**：针对“先分析照片，再出深度报告和肌肤日记”等有先后依赖的任务，用 PG 记录 `pending` 待办与 `dependency_type`，由事件驱动唤醒接力 |
+| **2. 中间产物与业务数据（Intermediate Artifacts）** | `retrieved_docs: list[str]`<br>`sql_result: dict` | **`context_metadata["_turn_provider_snapshot"]` + `turn_outcomes`**：第 0 轮并发拉取的所有动态上下文快照缓存在内存字典供后续 ReAct 轮次复用；每轮工具真实返回值记录在 `turn_outcomes` 供出口 `verify_turn_factuality` 核对 |
+| **3. 反思纠错与熔断控制（Guardrail & Retry）** | `error_msg: str`<br>`retry_count: int` | **`MojingSessionLoop` 状态变量 + `TurnDuplicateToolCallGate`**：维护 `iteration`（上限 7）、`tool_call_counts`（单工具上限 2）、`consecutive_dupe_turns`（连续重复 2 轮熔断）、`force_closing_step` 与 4 步乒乓振荡历史窗口 |
+| **4. 用户上下文与路由信号（Context & Routing）** | `user_profile: dict`<br>`next_agent: str` | **`RouteDecision` + `ContextBuildContext`**：`router.py` / `semantic_router.py` 产出 `CHAT / STANDARD / HARD` 路由信号；`USER.md`、授权定位占位符 `current` 与 `ToolExposureState` 决定本轮注入哪些档案与工具 |
+
+---
+
+### 15.2 类比对照：LangGraph `Fan-out / Fan-in + Reducer` vs 魔镜 `asyncio.gather` 显式归约
+
+在并发提速与状态冲突解决上，两者解决的是**同一个问题（多个独立 I/O 任务不能串行干等，且并发汇总不能互相覆盖丢数据）**，只是实现机制不同：
+
+1. **LangGraph 的做法（框架级声明式归约）**：
+   - 在图里从 `START` 扇出（Fan-out）多个并行节点，在同一个 Pregel Superstep 里并发执行；
+   - 为了防止多节点写同一个 `State` 键触发 `InvalidUpdateError` 或覆盖丢失，必须用 `Annotated[list[str], operator.add]` 声明 **Reducer（归约器）**，由框架在扇入（Fan-in）前自动合并。
+2. **魔镜的自研做法（原生 `asyncio.gather` 显式扇出扇入）**：
+   - 魔镜在三个关键路径都使用了**无共享可变状态的纯函数式扇出扇入**：
+     1. **所有上下文 Provider 并发扇出**：`ContextBuilder.build_runtime_items` 用单次 `asyncio.gather(...)` 同时并发拉取时间、定位、天气、护肤柜、记忆、`USER.md` 与注意力包，再按固定优先级预算合并拼装；
+     2. **只读工具并发扇出**：`MojingSessionLoop` 遇到多个 `_PARALLEL_READ_ONLY_TOOLS`（如同时查天气 + 查护肤柜 + 查知识库）时，用 `asyncio.gather(...)` 并发执行，按原始调用顺序收集成 `ToolResultEvent` 列表返回（而写工具则过 `_ToolConcurrencyGate` 写优先独占锁，从根上避免并发写冲突）；
+     3. **记忆检索双路扇出**：`AgentMemory.as_section` 并发拉取“精确置顶记录 `list_exact_records()`”与“向量+显著性混合召回 `retrieve()`”，随后显式拼接为完整上下文段落。
+   - **架构优势**：因为每个异步协程只返回自己的局部返回值（Return Value），由父协程统一收集后合并进上下文，**天然不存在多协程乱改同一块共享状态字典的覆盖冲突**，同时享受和 Fan-out / Fan-in 完全一样的并发加速效果！
