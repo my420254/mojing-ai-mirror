@@ -1024,47 +1024,97 @@ sequenceDiagram
 
 ---
 
-## 第 17 章：自研 Agent 运行时硬核清单，以及“为什么 SSE 也要经过 Go 网关”
+## 第 17 章：自研 Agent 运行时全解、SSE 全流程及 Go / Python 拆分成两端的硬核逻辑
 
-### 17.1 别说空话：魔镜“自研 Agent 运行时”到底自研了哪 7 个实打实的模块？
+### 17.1 别说空话：魔镜“自研 Agent 运行时”到底自研了哪 7 个核心模块？
 
-标准教科书里的 ReAct 只是 10 行 `while` 循环（模型 → 调工具 → 模型）。魔镜没有直接用 LangGraph，而是在 `Mojing/runtime/`、`Mojing/tools/`、`Mojing/agent/` 与 `Mojing/context/` 里实打实自研了一整套工业级 Agent 运行时：
+标准教科书里的 ReAct 只是 10 行 `while` 循环（模型 → 调工具 → 模型）。魔镜没有使用 LangGraph，而是在 `Mojing/runtime/`、`Mojing/tools/`、`Mojing/agent/` 与 `Mojing/context/` 里逐层自研了 **7 大生产级运行时模块**，每一块都对应一个线上真实痛点：
 
-| 自研模块（真实文件） | 标准 ReAct 没有的能力 | 为什么必须自研？解决什么真实问题？ |
-| :--- | :--- | :--- |
-| **1. `MojingSessionLoop` 增强循环**<br>(`Mojing/runtime/session_loop.py`) | ① **只读工具并发**（`_PARALLEL_READ_ONLY_TOOLS` 走 `asyncio.gather`）<br>② **Durable 长任务一跳秒回**（`action="submitted"` 直接结束本轮，跳过二轮 LLM）<br>③ **`24,576` Token 硬预算降级**（超预算收窄为只读工具）<br>④ **末轮强制 `tool_choice="none"` 收口** + 急性医疗红线动态注入 | 标准 ReAct 串行调工具太慢、长任务提交后还要再等一次 LLM 废话总结、没有 Token 熔断容易失控 |
-| **2. 并发读写锁与写超时禁重试**<br>(`Mojing/tools/registry.py`、`execution_runtime.py`) | ① `_ToolConcurrencyGate`（`asyncio.Condition` **写优先读写锁**）<br>② **写工具超时绝不重试**（标为 `uncertain_after_timeout` 阻断重放），只读工具 `tenacity` 重试 1 次<br>③ 写幂等账本 `claim_write_state` | 防止读写打架、防止写饥饿、防止写工具超时盲目重试导致重复入柜/重复扣配额 |
-| **3. 4 步乒乓振荡拦截 + 出口事实核查**<br>(`harness/tool_gates.py`、`turn_orchestrator.py`) | ① 单轮最多 `8` 次、单工具最多 `2` 次、`[A,B,A,B]` 4 步乒乓振荡拦截<br>② 出口 `verify_turn_factuality` 拿真实工具成败核对回复文本 | 拦截模型在两个工具间鬼打墙死循环；彻底堵死“工具失败但大模型嘴硬说成功”的欺骗性幻觉 |
-| **4. 渐进式 Skill 解锁**<br>(`tools/builtin/skill.py`) | 默认隐藏高危/重型工具（`should_defer=True`），调用 `load_skill` 后按 `SKILL_UNLOCK_TOOLS` 动态改写 `ToolExposureState` 解锁 | 减少首轮工具 Schema Token 占用，避免小模型工具看花眼产生参数幻觉 |
-| **5. Outbox + 依赖待办接力**<br>(`runtime/outbox.py`、`runtime/obligations/`) | ① `agent.agent_runtime_tasks` 快路径 `OutboxDispatcher` + 慢路径 `OutboxPoller` + DLQ<br>② `agent.agent_obligations` 持久化前置依赖，照片分析一完成自动唤醒深度报告与肌肤日记 | 解决“先分析照片，再出深度报告和肌肤日记”的跨分钟异步串联，不靠 Prompt 记账 |
-| **6. 火山方舟 Prefix Cache + 轮内快照**<br>(`volcengine_chat_model.py`、`assembler.py`) | `VolcengineChatModel` 对接 `responses.create` 与 `L1 内存` 缓存 + Singleflight 预热；第 0 轮并发拉全量 Provider 并在 `_turn_provider_snapshot` 复用 | 把几千字系统前缀的云端预填充复用起来，不让 ReAct 第 1~6 轮重复查库和算前缀 |
-| **7. 防注入围栏 + 金丝雀流式阀门**<br>(`safety/untrusted.py`、`StreamSafetyGate`) | `<<<UNTRUSTED>>>` 围栏转义 + `MOJING-CANARY-*` 流中实时拦截与事后清洗 | 防止个人上传文档或工具返回值里的恶意指令诱导模型泄密或越权 |
+1. **`MojingSessionLoop` 增强 ReAct 循环（`Mojing/runtime/session_loop.py`）**
+   - **只读工具并行执行**：遇到多个只读工具（如同时查天气 + 查护肤柜 + 查个人知识库，位于 `_PARALLEL_READ_ONLY_TOOLS` 或 `tool.read_only=True`），自动用 `asyncio.gather` 并发跑，把 3 倍串行耗时压成 1 倍。
+   - **Durable 长任务“一跳秒回”**：当调用测肤、深度报告等耗时异步工具返回 `ok=True, action="submitted"` 且携带 `message_focus` 时，Loop **直接吐出引导文本并结束本轮**，省掉再等一次云端 LLM 总结“我已经帮您提交了”的整轮延迟。
+   - **单轮硬预算自动降级**：`max_iterations=7` 防死循环；累计消耗超过 `_TURN_TOKEN_HARD_BUDGET = 24_576` 时自动注入降级提示，并把可用工具收窄为**仅限只读工具**；走到最后一轮时强制 `tool_choice="none"` 收口给出结论；同时实时检测流脓/水疱/呼吸困难等急性医疗词注入强制就医红线。
 
----
+2. **写优先读写锁 + 写工具“超时绝不重试”账本（`Mojing/tools/registry.py` & `execution_runtime.py`）**
+   - **为什么加读写锁**：同一个会话里，如果一个协程在往护肤柜加产品，另一个协程同时在读护肤柜列表，就会读到半截脏数据。`_ToolConcurrencyGate` 基于 `asyncio.Condition` 实现**写优先读写锁**：读工具可以并发（`_active_safe += 1`），但只要有写工具在排队（`_waiting_unsafe > 0`），新读工具必须排队让行，写工具独占执行，既防脏读又防写饥饿。
+   - **为什么写工具超时绝不重试**：只读工具超时允许 `tenacity` 重试 1 次；但写工具（比如入柜、扣配额）在 `asyncio.wait_for` 超时时，**你根本不知道对方到底写成功没有**！盲目重试会重复写入。因此超时后立刻在幂等账本里标为 `uncertain_after_timeout`（返回 `WRITE_TOOL_TIMEOUT_NO_RETRY`），并用 `idemp_key = f"{tenant_key}:{session_key}:{msg_id}:{tool.name}:{sha256_sig}"` 阻断后续重放。
 
-### 17.2 为什么 SSE 不让 Python 直接发给前端，非要经过 Go？大模型吐出来的数据还需要限流吗？
+3. **4 步乒乓振荡拦截 + 出口事实性核查（`harness/tool_gates.py` & `turn_orchestrator.py`）**
+   - **防死循环与乒乓振荡**：`TurnDuplicateToolCallGate` 限制单轮最多 `8` 次调用、单工具最多 `2` 次；独创 **4 步振荡检测器**（`window = history[-3:] + [fp]`，检测 `[A, B, A, B]` 来回横跳），发现振荡当场拦截 `ping_pong_tool_oscillation`，连续两轮全重复直接熔断退出。
+   - **出口事实核查（`verify_turn_factuality`）**：拿到 `DoneEvent` 准备输出给用户前，用确定性代码拿本轮工具的真实成败状态（`turn_outcomes`）去核对模型生成的文本——一旦发现“后台工具报错失败了，模型却在回复里吹牛说已经帮您入柜成功”或“没调用 `device_command` 却声称已操控镜面灯”，当场拦截并替换为安全失败话术 `_build_safe_failure_copy`。
 
-这是一个特别好的架构质疑。把链路拆开看，你就能明白为什么 **Go 网关挡在 SSE 前面不仅必要，而且几乎不增加延迟**：
+4. **渐进式 Skill 按需解锁（`tools/builtin/skill.py`）**
+   - 高危或重型工具（`mutate_skincare_cabinet`、`analyze_image`、`deep_research`、`generate_skin_diary`、`device_command` 等）默认标记 `should_defer=True` 藏在目录外，既省大量系统提示词 Token，又防止小模型看花眼瞎调。只有调用 `load_skill` 后，才通过 `SKILL_UNLOCK_TOOLS` 映射改写 `ToolExposureState` 动态解锁对应工具（并递增版本号让下一轮 ReAct 生效）。
 
-1. **第一：Python 直接回给前端，Go 的业务会话表就“断片”了**  
-   Go 端 `internal/chat/send.go` 在收到用户提问后，不仅要先写 `backend.chat_messages`（幂等防重），还要在对话流结束时把完整消息与卡片状态投影回业务表。如果 Python 绕开 Go 直接把文字吐给小程序，小程序一刷新页面从 Go 拉历史记录，**刚才那轮对话在业务库里根本不存在！**
-2. **第二：大模型吐出的数据确实“不能直接裸扔给前端”！**  
-   - **安全清洗**：Python 侧 `StreamSafetyGate` 必须在流式输出中实时过滤系统暗桩（`MOJING-CANARY-*`），防止提示词被套取；
-   - **设备与权限校验**：硬件魔镜请求进来时，只有 Go 的 `agentforward` 能查 `backend.user_device_bindings` 确认设备还归当前用户绑定（解绑了立刻 409 切断），Python 根本不管设备绑定关系；
-   - **协议与静默刷新**：开启 SSE 前，Go 必须先做同步 JWT 鉴权与配额校验，失败时返回小程序约定的 HTTP 200 + `code=61`（触发自动静默刷新 Token），这是全端统一的契约。
-3. **第三：不暴露 Python 内网端口，防止绕过网关打穿大模型额度**  
-   如果让小程序直接连 Python `:8003`，任何抓包拿到接口地址的人都能直接绕过 Go 的 Redis ZSet 滑动窗口限流与登录态校验，直接狂刷你的大模型 API 烧钱。
-4. **第四：经过 Go 到底慢不慢？—— 几乎零延迟（< 1ms）**  
-   Go 网关在内网里对 SSE 做的只是 **`c.Header("Content-Type", "text/event-stream")` + 收到一块立刻 `f.Flush()` 透传字节流**，既不攒包也不做重计算，相对大模型 500~1500ms 的生成耗时占比不到 0.1%。
-5. **什么时候魔镜确实“不经过 Go 搬运”？（大厂标准取舍）**  
-   对于**大文件上传下载（TOS 120s 预签名直传）**和**高并发异步长连接推送（Centrifugo 15 分钟 Token 直连）**，Go 只负责签发短效凭据，客户端直接连对象存储或 Centrifugo，完全不占 Go 带宽。
+5. **Transactional Outbox + 依赖待办接力（`runtime/outbox.py` & `runtime/obligations/`）**
+   - 复用 `agent.agent_runtime_tasks` 做 Outbox（快路径 `OutboxDispatcher.dispatch_fast_path` + 后台慢路径 `OutboxPoller` + 失败进 `.dlq` 死信队列），确保深度报告、测肤等 4 类异步任务断电重启也不丢；
+   - 配合 `agent.agent_obligations`（`ObligationRepository.create_pending` + `dispatch_obligations_for_dependency`），实现“先分析照片，照片一完成自动唤醒深度报告和肌肤日记”的跨分钟异步串联。
+
+6. **火山方舟 L1/L2 前缀缓存 + 轮内 Provider 快照（`volcengine_chat_model.py` & `assembler.py`）**
+   - 封装 `VolcengineChatModel` 对接火山方舟 `responses.create` 专有缓存接口，使用 L1 内存字典（+ 可插拔 L2 `cache_repo`）+ Singleflight 预热缓存 `response_id`；第 0 轮通过单次 `asyncio.gather` 并发拉全量 Provider 并存入 `_turn_provider_snapshot`，ReAct 第 1~6 轮零重复查库。
+
+7. **防注入围栏 + 金丝雀流式阀门（`safety/untrusted.py` & `StreamSafetyGate`）**
+   - 所有外部 RAG 文档和工具输出先截断（`<=2000` 字符）再用 `fence_untrusted` 包裹为 `<<<UNTRUSTED>>>`（转义闭合标签防止逃逸）；系统内部埋入 `MOJING-CANARY-<16hex>` 暗桩令牌，流式输出阀门 `StreamSafetyGate` 在吐字瞬间实时扫描拦截，防止系统提示词泄漏。
 
 ---
 
-### 17.3 Go 端（`mojing-backend`）vs Python 端（`mojing_agent`）：必须拆成两端的硬理由与对比
+### 17.2 SSE 全流程 4 棒接力详解：为什么必须经过 Go，而不是 Python 直接发给前端？
 
-| 对比维度 | Go 端（`mojing-backend`） | Python 端（`mojing_agent`） |
-| :--- | :--- | :--- |
-| **核心定位** | **高并发控制面、业务总账与异步汇聚站** | **AI 推理面、RAG 检索与记忆/评测大脑** |
-| **Python 做不到 / 做不好的能力** | 1. **高并发网关与限流**：原生 Goroutine 轻松抗 C10K 长连接，Redis ZSet Lua 滑动窗口 + 6 层 `httpx` 中间件内存占用极低。<br>2. **强事务 Kafka 消费（`mojing-worker`）**：同时消费 5 个话题，在 `pgx.BeginFunc` 里抢占 `mq_consumed_messages` + `FOR UPDATE` 锁行 + 写通知 + 推 Centrifugo。<br>3. **并发安全与静态编译**：`go test -race` 抓并发竞争，单二进制交付无 GIL 锁瓶颈。<br>4. **密钥唯一托管与硬件窗口分段**：集中管 TOS/微信/设备密钥，跨 Schema 窗口函数 2 小时切分硬件对话。 | 1. **AI 原生生态**：`langchain_core`、`fastembed`（本地 MiniLM 路由与重排）、`Docling` + `python-docx` 多格式解析、`pgvector` + `TokenBM25` 混合检索。<br>2. **快速迭代与评测飞轮**：Prompt/Rubric/记忆算法每天都要调，Python 配合 `pytest`、Hypothesis 属性测试、Langfuse Bad Case 挖掘与 Cohen's Kappa 校准效率远高于 Go。 |
-| **必须拆成两端的 4 个硬理由** | **① 故障隔离**：Python 解析大 PDF 或跑向量计算一旦 OOM 抖动，用户的小程序登录、配网、看历史报告、收设备通知在 Go 端依然 **100% 正常可用**。<br>**② 密钥最小权限**：Python 端完全不碰 TOS AK/SK 和微信 AppSecret，就算发生间接提示词注入也偷不走云厂商密钥。<br>**③ 独立扩缩容**：高并发时网关只需加轻量 Go 实例，推理高峰时单独扩 Python GPU/计算节点。<br>**④ 生态各取所长**：Go 守住网关与事务底线，Python 专注算法与评测闭环。 | ← 同左 |
+#### 1. 完整的 4 棒 SSE 数据流（真实代码链路）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor App as 微信小程序<br/>(sse-stream.ts)
+    participant GoGW as Go 业务网关<br/>(internal/chat/send.go)
+    participant Redis as Redis 限流与缓存
+    participant PG as PostgreSQL<br/>(backend.* + agent.*)
+    participant PyAgent as Python Agent<br/>(ingress_delivery.py)
+    participant LLM as 云端火山方舟大模型
+
+    App->>GoGW: 1. POST /api/mojing/chat/sessions/:id/send<br/>(enableChunked=true, 带 JWT + X-Trace-Id + idempotency_key)
+    GoGW->>Redis: 2. ZSet Lua 滑动窗口限流校验
+    GoGW->>PG: 3. 校验会话归属/设备绑定 + 幂等写入用户消息
+    Note over GoGW,App: 若鉴权或配额失败，此时直接返回 JSON (code=61/300)，不开启 SSE
+    GoGW->>PyAgent: 4. 内网 SSE 代理转发 (注入权威 user_id / trace_id)
+    PyAgent->>LLM: 5. step_model.astream(lc_messages) 拉取异步字流
+    loop 每生成一个 AssistantMessageChunk
+        LLM-->>PyAgent: 产出 1 个 Token 片段
+        PyAgent->>PyAgent: 过 StreamSafetyGate 过滤金丝雀暗桩
+        PyAgent-->>GoGW: 6. StreamingResponse(text/event-stream) 吐出 SSE 帧
+        GoGW-->>App: 7. 写入响应流并立刻 f.Flush() 强制刷出，不攒包
+        App->>App: 8. onChunkReceived -> UTF-8 流式解码 -> eventsource-parser 逐字上屏
+    end
+    PyAgent-->>GoGW: 9. 过 verify_turn_factuality 核查后发出 DoneEvent
+    GoGW->>PG: 10. 将完整助手回复与卡片投影写入 backend.chat_messages
+```
+
+#### 2. 锐评核心疑问：为什么不让 Python 直接吐给前端？流到一半的数据还要限制吗？
+
+1. **绕开 Go，前端一刷新聊天记录就没了**：Go 网关负责维护业务会话主账本（`backend.chat_sessions` / `backend.chat_messages`），流式结束后必须把完整消息和交互卡片持久化投影回 `backend.*`；如果 Python 绕开 Go 直接发给小程序，切个页面再拉列表，刚才的对话在业务库里直接“蒸发”。
+2. **开启 SSE 前必须过 Go 的同步校验与统一协议契约**：小程序强依赖 HTTP 200 + `code=61`（触发自动静默刷新 Token）与 `code=300`（配额/业务规则拦截）。在 `send.go` 里，只有同步校验全过才切到 `Content-Type: text/event-stream`。
+3. **大模型吐出来的数据“确实不能裸扔给前端”**：
+   - **安全过滤**：Python 的 `StreamSafetyGate` 要在流里实时剥离金丝雀令牌，结束时 `verify_turn_factuality` 要拦截“工具失败却嘴硬说成功”的幻觉；
+   - **实时设备权限校验**：硬件魔镜对话期间如果手机端解绑了设备，Go 的 `agentforward` 会立刻按 `ActiveDeviceBinding` 拦断（409），Python 侧不碰设备绑定表；
+   - **入口防刷**：绝对不能把 Python `:8003` 直接暴露给公网，否则抓包即可绕过 Go 的 JWT 鉴权与 Redis ZSet 滑动窗口限流狂刷大模型额度。
+4. **经过 Go 真的会变慢吗？—— 几乎零延迟（< 1ms）**：Go 只是内网字节透传并立即调用 `f.Flush()`，不攒包、不算重逻辑，相对云端大模型 500~1500ms 的生成耗时占比不足 0.1%。
+5. **什么场景魔镜确实“不经 Go 搬运”？**：在**大文件上传下载**（Go 签发 120s TOS 预签名直传）和**海量后台推送**（Go 签发 15 分钟 Centrifugo Token 直连 WebSocket）上，客户端直接连 TOS 与 Centrifugo，绝不占用 Go 网关带宽！
+
+---
+
+### 17.3 Go 端 vs Python 端：具体模块清单、优缺点对比与必须拆成两端的 5 大理由
+
+#### 1. 两端核心模块与能力边界对照
+
+| 服务端 | 核心模块清单（真实包名） | 核心优势 | 客观短板（不适合干啥） |
+| :--- | :--- | :--- | :--- |
+| **Go 端**<br>`mojing-backend` | • `internal/httpx`：6 层中间件（UUIDv7 Trace、Panic 恢复、Prometheus、AccessLog、CORS、长连接豁免超时）<br>• `internal/auth`：微信/手机登录、Token 签发与静默刷新、账号隐私彻底注销<br>• `internal/ratelimit`：Redis ZSet Lua 滑动窗口 + INCR 防爆破<br>• `internal/chat`：消息幂等落库、SSE 透传、PG 窗口函数 2 小时硬件对话分段<br>• `internal/device` & `agentforward`：扫码配网、设备绑定校验与安全转发<br>• `internal/media`：火山 TOS 120s/300s 签名托管<br>• `internal/status` (`mojing-worker`)：5 个 Kafka 话题强事务消费、1 分钟卡死任务巡检<br>• `internal/realtime` & `push`：Centrifugo 15 分钟 Token 签发与推送 | 1. **高并发低内存**：原生 Goroutine 扛 C10K 长连接与高并发 SSE 透传无 GIL 锁瓶颈。<br>2. **强事务与并发安全**：强类型 + `pgx.BeginFunc` + `go test -race` 静态/动态查并发竞争，适合写资金/配额/绑定/Kafka 消费账本。<br>3. **运维极简**：编译成单一静态二进制文件，启动毫秒级。 | AI 生态极弱（缺乏 `langchain_core`、`fastembed`、`Docling`、Python 科学计算与评测生态），写复杂 Prompt 编排和实验迭代非常笨重。 |
+| **Python 端**<br>`mojing_agent` | • `Mojing/agent`：L0+L1 本地 MiniLM-L12 语义三层路由、出口事实核查<br>• `Mojing/runtime`：`MojingSessionLoop`、Outbox 派发、`agent_obligations` 依赖接力、`ScopeLockRegistry`<br>• `Mojing/context`：分层预算拼装、4 段式锚定压缩<br>• `Mojing/memory`：`MemoryKeeper`、艾宾浩斯遗忘曲线排序、`memory_extract`<br>• `Mojing/rag`：Docling/VLM 解析、父子分块、`TokenBM25` + `bge-m3` + 重排 + CRAG<br>• `Mojing/tools`：读写锁门控、写超时禁重试、HITL 审批、`LoadSkillTool`<br>• `Mojing/safety` & `eval`：防注入围栏、金丝雀、Kappa 校准与 Bad Case 飞轮 | 1. **AI 原生生态统治力**：模型 SDK、本地小模型推理（`fastembed`）、PDF/OCR/Word 多模态解析（`Docling`）、向量/文本混合检索一应俱全。<br>2. **快速迭代与评测飞轮**：Prompt/Rubric 裁判与 `pytest`/Hypothesis 评测脚本迭代效率极高。 | 受限于 GIL 与重型库内存开销，不适合直接扛公网高并发长连接、高频限流、或者高吞吐 Kafka 事务消费；解析大文件时存在内存波动/OOM 风险。 |
+
+#### 2. 必须拆成 Go + Python 两端的 5 大硬核理由（拆分后的核心收益）
+
+1. **故障隔离（最现实的生产保命线）**：Python 侧跑 `Docling` 解析几十页大 PDF 或跑本地模型推理时，一旦内存飙升触发 OOM 重启，Go 网关完全不受影响——**用户的登录、扫码配网、查看历史肌肤日记、接收设备通知依然 100% 稳定在线**。
+2. **密钥最小权限隔离**：所有云厂商敏感密钥（火山 TOS AK/SK、微信 AppSecret、Centrifugo API Key、设备出厂密钥）**只存在于 Go 端**，Python 端环境变量里连 `TOS_ACCESS_KEY` 都没有；就算 AI 被高阶提示词注入攻破，也绝不可能把云存储或微信密钥偷走。
+3. **高并发流量削峰与独立扩缩容**：突发流量来袭时，Go 网关在最外层用几 MB 内存就能通过 Redis Lua 限流把恶意/超额流量挡死；业务增长时，网关层和重计算 AI 推理层可以**各自独立扩容实例**，不用为了多抗 1000 个登录请求去扩昂贵的 AI 容器。
+4. **守住业务总账与协议稳定性**：AI 侧 Prompt 和工具每周都在高频试错迭代，而 Go 网关守住了鉴权、`AppJSON` 契约、设备绑定关系、Kafka 事务落库这些**绝对不能乱动的稳定底座**。
+5. **研发语言各展所长**：Go 负责“高并发、强事务、稳如老狗的控制面”，Python 负责“快迭代、重算法、强生态的智能推理面”，通过内网 HTTP/SSE 与 Kafka/PostgreSQL 清晰解耦。
