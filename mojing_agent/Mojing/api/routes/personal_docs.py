@@ -88,7 +88,9 @@ async def upload_personal_doc(
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty file")
 
-    doc_id = uuid.uuid4().hex[:20]
+    from Mojing.infra.uuid_utils import new_uuid7_hex
+
+    doc_id = new_uuid7_hex()
     tenant_dir = _UPLOAD_DIR / tenant_key
     tenant_dir.mkdir(parents=True, exist_ok=True)
     dest_path = tenant_dir / f"{doc_id}_{filename}"

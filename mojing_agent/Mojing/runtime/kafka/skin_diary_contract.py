@@ -96,9 +96,11 @@ def build_skin_diary_requested_envelope(
             raise ValueError("payload.extra must be a JSON object when present")
         requested_payload["extra"] = dict(payload["extra"])
 
+    from Mojing.infra.uuid_utils import new_uuid7_str
+
     return {
         "schema_version": "1.0",
-        "msg_id": str(uuid.uuid4()),
+        "msg_id": new_uuid7_str(),
         "task_id": task_id,
         "message_id": message_id,
         "idempotency_key": f"skin_diary:{task_id}:skin_diary.requested",

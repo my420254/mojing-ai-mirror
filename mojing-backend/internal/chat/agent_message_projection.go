@@ -182,7 +182,7 @@ func (h *Handler) appendAgentMessageWithCard(
 				}
 				return out, false, nil
 			}
-			idempotencyKey = idempotencyKey + ":reoffer:" + uuid.NewString()
+			idempotencyKey = idempotencyKey + ":reoffer:" + uuid.Must(uuid.NewV7()).String()
 		} else {
 			out = existing
 			if err := tx.Commit(ctx); err != nil {
@@ -214,7 +214,7 @@ func (h *Handler) appendAgentMessageWithCard(
 		returning message_id, session_id, message_seq, user_id::text, device_id::text,
 		          sender_type, message_type, coalesce(content,''), coalesce(task_id,''), coalesce(trace_id,''),
 		          card_json, created_at
-	`, uuid.NewString(), messageID, sessionID, messageSeq, userID, nullText(device), content,
+	`, uuid.Must(uuid.NewV7()).String(), messageID, sessionID, messageSeq, userID, nullText(device), content,
 		nullText(sourceID), traceID, sourceType, nullText(sourceID), idempotencyKey, cardValue)
 
 	out, err = scanAgentMessageRow(row)
@@ -282,7 +282,7 @@ func (h *Handler) syncTaskCardOnAgentMessage(
 		(id,task_id,user_id,session_id,service_domain,task_type,status,title,progress_percent,retryable,card_json,trace_id,created_at,updated_at,deleted)
 		VALUES ($1::uuid,$2,$3,$4,$5,$6,$10,$7,0,$11,CAST($8 AS jsonb),$9,now(),now(),false)
 		ON CONFLICT (task_id) DO NOTHING`,
-		uuid.NewString(), taskID, userID, sessionID, domain, taskType, title, cardValue, traceID, initialStatus, retryable)
+		uuid.Must(uuid.NewV7()).String(), taskID, userID, sessionID, domain, taskType, title, cardValue, traceID, initialStatus, retryable)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -252,7 +252,9 @@ class PgTokenLedger:
         if cost is None and _TOKEN_LEDGER_UNPRICED_COUNTER is not None:
             _TOKEN_LEDGER_UNPRICED_COUNTER.labels(task_type=task_type).inc()
 
-        ledger_id = f"led_{uuid.uuid4().hex[:16]}"
+        from Mojing.infra.uuid_utils import new_uuid7_hex
+
+        ledger_id = f"led_{new_uuid7_hex()}"
         if self._db is not None and hasattr(self._db, "acquire"):
             await self.ensure_schema()
             sql = """

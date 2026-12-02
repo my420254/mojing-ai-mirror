@@ -17,7 +17,7 @@ from Mojing.runtime.side_effects import SideEffectBuffer
 from Mojing.agent.turn_orchestrator import route_main_turn
 from Mojing.agent.router import RouteLane
 from Mojing.api.turn_runner import _run_turn
-from Mojing.tools.skincare_cabinet import ConfirmSkincareCabinetRecordTool
+from Mojing.tools.skincare_cabinet import MutateSkincareCabinetTool
 
 
 class VolcengineChatModelTest(unittest.IsolatedAsyncioTestCase):
@@ -202,9 +202,15 @@ class ConversationGraphAndRollbackTest(unittest.IsolatedAsyncioTestCase):
         repo.mark_in_cabinet = AsyncMock(return_value={"id": 42, "in_cabinet": 1})
 
         buf = SideEffectBuffer()
-        tool = ConfirmSkincareCabinetRecordTool(cabinet_repo=repo)
+        tool = MutateSkincareCabinetTool(cabinet_repo=repo)
 
-        res = await tool.execute(product_id=42, usage_status="using", tenant_key="u1", side_effect_buffer=buf)
+        res = await tool.execute(
+            action="confirm_record",
+            product_id="42",
+            usage_status="using",
+            tenant_key="u1",
+            side_effect_buffer=buf,
+        )
         self.assertTrue(res.ok)
         # Not yet committed to DB while turn is in-flight
         repo.mark_in_cabinet.assert_not_awaited()
@@ -215,7 +221,13 @@ class ConversationGraphAndRollbackTest(unittest.IsolatedAsyncioTestCase):
         repo.mark_in_cabinet.assert_not_awaited()
 
         # Stage again and commit -> written once
-        await tool.execute(product_id=42, usage_status="using", tenant_key="u1", side_effect_buffer=buf)
+        await tool.execute(
+            action="confirm_record",
+            product_id="42",
+            usage_status="using",
+            tenant_key="u1",
+            side_effect_buffer=buf,
+        )
         await buf.commit_all()
         repo.mark_in_cabinet.assert_awaited_once_with(product_id=42, user_id="u1", usage_status="using")
 

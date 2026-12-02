@@ -166,7 +166,7 @@ func (h *Handler) HandleCallback(ctx context.Context, input CallbackInput) (gin.
 		where r.id = $2 and r.deleted = false
 		on conflict (room_id, event_kind, payload_sha256) where deleted = false
 		do update set updated_at = now(), trace_id = excluded.trace_id`,
-		uuid.NewString(), roomRecordID, eventKind, nullText(eventName),
+		uuid.Must(uuid.NewV7()).String(), roomRecordID, eventKind, nullText(eventName),
 		nullableInt64(int64(jsonNumber(payload, "EventTime"))),
 		nullableInt64(int64(jsonNumber(payload, "RoundID"))),
 		hex.EncodeToString(digest[:]), string(payloadJSON), nullText(input.TraceID))

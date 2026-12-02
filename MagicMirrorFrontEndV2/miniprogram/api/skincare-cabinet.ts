@@ -2,7 +2,7 @@
  * 护肤柜 API —— HotGo `/api/mojing/skincare-cabinet*`
  * 页面内容保持不变，本文件只负责把 HotGo DTO 适配成现有页面使用的字段。
  */
-import request, { type RequestCustom, ensureTraceIdHeader, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, normalizeBearer, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM } from '../utils/request'
+import request, { type RequestCustom, stripClientTraceHeader, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, normalizeBearer, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM } from '../utils/request'
 
 /** Stable across token refresh; account changes invalidate pending page work. */
 export function cabinetAccountKey(): string {
@@ -332,8 +332,8 @@ export const SkincareCabinetApi = {
         platform: PLATFORM_HEADER,
         terminal: String(TERMINAL_WECHAT_MINI_PROGRAM),
       }
-      const uploadHeader = typeof ensureTraceIdHeader === 'function'
-        ? ensureTraceIdHeader(baseHeader).headers
+      const uploadHeader = typeof stripClientTraceHeader === 'function'
+        ? stripClientTraceHeader(baseHeader)
         : baseHeader
       wx.uploadFile({
         url: `${HTTP_BASE_URL}${HTTP_API_PATH}/mojing/skincare-cabinet/recognize`,

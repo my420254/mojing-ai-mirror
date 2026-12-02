@@ -35,7 +35,9 @@ SessionIngressDispatchStatus = Literal["delivered", "dropped"]
 
 
 def make_ingress_id() -> str:
-    return uuid.uuid4().hex
+    from Mojing.infra.uuid_utils import new_uuid7_hex
+
+    return new_uuid7_hex()
 
 
 @dataclass(slots=True)

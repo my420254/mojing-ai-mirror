@@ -475,9 +475,11 @@ async def _run_main_turn_inner(
             )
         )
 
+    from Mojing.infra.uuid_utils import new_uuid7_str
+
     turn_trace_id = (
         request_link.trace_id if request_link is not None else ""
-    ) or uuid.uuid4().hex
+    ) or new_uuid7_str()
     if request_link is not None and not str(request_link.trace_id or "").strip():
         request_link.trace_id = turn_trace_id
 

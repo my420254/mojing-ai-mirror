@@ -70,8 +70,8 @@ func (h *Handler) PublishArtifact(ctx context.Context, req gin.H) (gin.H, error)
 	if err := store.put(ctx, objectKey, content); err != nil {
 		return nil, httpx.Internal("FIRMWARE_UPLOAD_FAILED")
 	}
-	releaseID := uuid.NewString()
-	artifactMediaAssetID := uuid.NewString()
+	releaseID := uuid.Must(uuid.NewV7()).String()
+	artifactMediaAssetID := uuid.Must(uuid.NewV7()).String()
 	stableURL := stableFirmwareDownloadURL(h.cfg, releaseID)
 	fileSize := int64(len(content))
 	// 第二阶段：开启 PostgreSQL 事务写入媒体资产与固件发布元数据；失败时删除已上传的 TOS 对象。

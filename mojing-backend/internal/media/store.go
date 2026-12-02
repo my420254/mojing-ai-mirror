@@ -33,7 +33,7 @@ func (h *Handler) stableURL(assetID string) string {
 // insertAsset 生成新的 UUID 作为 asset_id，计算其稳定 URL，并将记录写入 backend.media_assets；
 // 若初始状态即为 'uploaded' 则同时填充 uploaded_at=now()，否则保持 NULL 等待后续完成回调填充。
 func (h *Handler) insertAsset(ctx context.Context, in assetInput) (map[string]any, error) {
-	assetID := uuid.NewString()
+	assetID := uuid.Must(uuid.NewV7()).String()
 	if in.UploadStatus == "" {
 		in.UploadStatus = "uploaded"
 	}

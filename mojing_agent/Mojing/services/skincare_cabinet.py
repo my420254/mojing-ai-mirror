@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from uuid import uuid4
 
 from loguru import logger
+
+from Mojing.infra.uuid_utils import new_uuid7_hex
 
 from Mojing.infra.user_read_cache import (
     get_or_load_cabinet_scope,
@@ -487,7 +488,7 @@ class SkincareCabinetServiceClient:
         core_ingredients: list[str],
         risk_ingredients: list[dict[str, Any]],
     ) -> dict[str, Any] | None:
-        new_product_id = f"prod_{uuid4().hex[:16]}"
+        new_product_id = f"prod_{new_uuid7_hex()}"
         delete_sql = """
             UPDATE backend.skincare_cabinet_products
             SET deleted = TRUE,
@@ -567,7 +568,7 @@ class SkincareCabinetServiceClient:
         product_id = (
             str(existing["id"])
             if existing and existing.get("id")
-            else f"prod_{uuid4().hex[:10]}"
+            else f"prod_{new_uuid7_hex()}"
         )
         extra_payload = {
             "risk_ingredients": _list(risk_ingredients),

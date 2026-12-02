@@ -30,6 +30,7 @@ def _make_task(*, brand: str, product_name: str, image_url: str = "") -> TaskEnv
 @pytest.mark.asyncio
 async def test_cabinet_research_uses_service_env_and_recognize_for_image(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SKINVAULT_BASE_URL", raising=False)
+    monkeypatch.delenv("SKINCARE_CABINET_SERVICE_BASE_URL", raising=False)
     monkeypatch.setenv("SKINVAULT_SERVICE_BASE_URL", "https://skinvault-test.example.com")
 
     called_urls: list[str] = []
@@ -100,6 +101,7 @@ async def test_cabinet_research_uses_service_env_and_recognize_for_image(monkeyp
 async def test_cabinet_research_text_only_uses_local_rag_when_matched(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SKINVAULT_BASE_URL", raising=False)
     monkeypatch.delenv("SKINVAULT_SERVICE_BASE_URL", raising=False)
+    monkeypatch.delenv("SKINCARE_CABINET_SERVICE_BASE_URL", raising=False)
 
     fake_chunk = SimpleNamespace(
         doc_id="kb_pharm_06",
@@ -130,6 +132,7 @@ async def test_cabinet_research_text_only_uses_local_rag_when_matched(monkeypatc
 async def test_cabinet_research_text_only_fails_honestly_when_unmatched(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SKINVAULT_BASE_URL", raising=False)
     monkeypatch.delenv("SKINVAULT_SERVICE_BASE_URL", raising=False)
+    monkeypatch.delenv("SKINCARE_CABINET_SERVICE_BASE_URL", raising=False)
 
     svc = MagicMock()
     svc._db = object()
@@ -149,35 +152,48 @@ async def test_cabinet_research_text_only_fails_honestly_when_unmatched(monkeypa
 
 @pytest.mark.asyncio
 async def test_research_skincare_product_ignores_consumed_selfie_and_picks_unconsumed_session_image() -> None:
-    from Mojing.tools.skincare_cabinet import ResearchSkincareProductTool
+    from Mojing.tools.skincare_cabinet import MutateSkincareCabinetTool
 
     image_repo = MagicMock()
     image_repo.get_latest = AsyncMock(return_value="https://cdn.example.com/selfie.jpg")
     image_repo.get_latest_unconsumed_for_session = AsyncMock(return_value=None)
+    submitted_envs: list[object] = []
 
-    tool = ResearchSkincareProductTool(image_repo=image_repo)
-    env_no_img = await tool.prepare_task(
+    async def _submit(env):
+        submitted_envs.append(env)
+        return "q-1"
+
+    tool = MutateSkincareCabinetTool(
+        cabinet_repo=MagicMock(),
+        image_repo=image_repo,
+        runtime_services=MagicMock(submit_task=_submit),
+    )
+    res_no_img = await tool.execute(
+        action="research_and_add",
         brand="理肤泉",
         product_name="新B5多效修复霜",
         tenant_key="11111111-1111-4111-8111-111111111111",
         session_key="main:s1",
         media=None,
     )
-    assert env_no_img.payload["imageUrl"] == ""
+    assert res_no_img.ok is True
+    assert submitted_envs[0].payload["imageUrl"] == ""
     image_repo.get_latest.assert_not_called()
     image_repo.get_latest_unconsumed_for_session.assert_awaited_once()
 
     image_repo.get_latest_unconsumed_for_session = AsyncMock(
         return_value="data:image/jpeg;base64,/9j/4AAQ"
     )
-    env_with_unconsumed = await tool.prepare_task(
+    res_with_unconsumed = await tool.execute(
+        action="research_and_add",
         brand="理肤泉",
         product_name="新B5多效修复霜",
         tenant_key="11111111-1111-4111-8111-111111111111",
         session_key="main:s1",
         media=None,
     )
-    assert env_with_unconsumed.payload["imageUrl"] == "data:image/jpeg;base64,/9j/4AAQ"
+    assert res_with_unconsumed.ok is True
+    assert submitted_envs[1].payload["imageUrl"] == "data:image/jpeg;base64,/9j/4AAQ"
 
 
 @pytest.mark.asyncio

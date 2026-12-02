@@ -51,7 +51,7 @@ import request, {
 } from '../utils/request'
 import { sseDiag } from '../utils/sse-diagnostics'
 import { uploadLocalFileToApi } from '../utils/signed-media-upload'
-import { ensureTraceIdHeader, generateTraceId } from '../utils/trace-id'
+import { stripClientTraceHeader } from '../utils/trace-id'
 import {
   createUtf8StreamDecoder,
   executeWxSseRequest,
@@ -266,8 +266,8 @@ export interface ChatSessionListQuery {
   type?: number
 }
 
-/** SSE / 上传用请求头 */
-function buildSseOrUploadHeaders(options: { includeAuth: boolean; traceId?: string }): Record<string, string> {
+/** SSE / 上传用请求头（不携带客户端自造 X-Trace-Id，统一由网关入口签发 UUIDv7） */
+function buildSseOrUploadHeaders(options: { includeAuth: boolean }): Record<string, string> {
   const headers: Record<string, string> = {
     ...getNgrokInterstitialBypassHeaders(),
     Accept: 'text/event-stream, */*',
@@ -282,7 +282,7 @@ function buildSseOrUploadHeaders(options: { includeAuth: boolean; traceId?: stri
       headers.Authorization = normalizeBearer(token)
     }
   }
-  return ensureTraceIdHeader(headers, options.traceId).headers
+  return stripClientTraceHeader(headers)
 }
 
 // ---------------------------------------------------------------------------
@@ -1051,21 +1051,16 @@ export const ChatApi = {
       ]).then((loc) => ChatApi.sendMessageStream({ ...payload, userLocation: loc ?? null }, handlers))
     }
     const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId, onCard } = handlers
-    const streamTraceId = generateTraceId()
     let url = resolveRequestUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
     let data: Record<string, unknown> = {}
     let getHeaders: () => Record<string, string>
 
     if (USE_LOCAL_PRIVATE_MODE) {
       url = LOCAL_AGENT_INGRESS_URL
-      getHeaders = () =>
-        ensureTraceIdHeader(
-          {
-            'Content-Type': 'application/json',
-            Accept: 'text/event-stream',
-          },
-          streamTraceId,
-        ).headers
+      getHeaders = () => ({
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      })
       data = {
         message_type: 'user_message',
         source: 'app',
@@ -1129,7 +1124,7 @@ export const ChatApi = {
         data.card_id = payload.cardId
         data.option_id = payload.optionId
       }
-      getHeaders = () => buildSseOrUploadHeaders({ includeAuth: true, traceId: streamTraceId })
+      getHeaders = () => buildSseOrUploadHeaders({ includeAuth: true })
     }
 
     let doneEmitted = false

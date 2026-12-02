@@ -157,7 +157,7 @@ func (h *Handler) createCommand(ctx context.Context, requestedCommandID, deviceI
 		return nil, err
 	}
 	status := "accepted"
-	recordID := uuid.NewString()
+	recordID := uuid.Must(uuid.NewV7()).String()
 	tag, err := h.pool.Exec(ctx, `
 		insert into backend.device_commands
 		  (id, command_id, device_id, user_id, source, command_name, request_params, response_payload,

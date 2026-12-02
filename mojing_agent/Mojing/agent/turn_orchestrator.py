@@ -179,14 +179,8 @@ _TOOL_DOMAIN_CLAIM_PATTERNS: dict[str, re.Pattern[str]] = {
     "generate_skin_diary": re.compile(
         r"(?:肌肤日记|护肤日记).{0,12}(?:已经|已为你|已帮您|已帮你|好了|生成)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:肌肤日记|护肤日记)"
     ),
-    "notify_skin_diary_chat": re.compile(
-        r"(?:肌肤日记|护肤日记).{0,12}(?:已经|已为你|已帮您|已帮你|好了|生成)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:肌肤日记|护肤日记)"
-    ),
     "analyze_image": re.compile(
         r"(?:测肤|皮肤分析|图片分析).{0,12}(?:已经|已为你|已帮您|已帮你|提交|完成|开始)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:测肤|皮肤分析|图片分析)"
-    ),
-    "confirm_skincare_cabinet_record": re.compile(
-        r"(?:护肤柜|入柜|录入|加入|移除|删除|替换).{0,12}(?:已经|已为你|已帮您|已帮你|成功|完成)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:加入|录入|入柜|移除|删除|替换)"
     ),
     "mutate_skincare_cabinet": re.compile(
         r"(?:护肤柜|入柜|录入|加入|移除|删除|替换).{0,12}(?:已经|已为你|已帮您|已帮你|成功|完成)|(?:已经|已为你|已帮您|已帮你).{0,12}(?:加入|录入|入柜|移除|删除|替换)"
@@ -250,6 +244,10 @@ def _resolve_mini_chat_model(
     max_tokens: int = 96,
     temperature: float = 0.5,
 ) -> Any | None:
+    if container is not None and (max_tokens, temperature) == (96, 0.5):
+        prebuilt = getattr(container, "chat_mini_llm", None)
+        if prebuilt is not None:
+            return prebuilt
     pool_map = (
         getattr(container, "_cached_mini_chat_models", None)
         if container is not None
@@ -264,6 +262,20 @@ def _resolve_mini_chat_model(
         or os.getenv("VOLCENGINE_API_KEY", "").strip()
     )
     if not api_key:
+        if isinstance(fallback_chat_model, VolcengineChatModel):
+            from dataclasses import replace as _replace
+
+            isolated_fallback = VolcengineChatModel(
+                config=_replace(
+                    fallback_chat_model.config,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    prefix_cache_lane="agent_chat_mini",
+                )
+            )
+            if container is not None:
+                container._cached_mini_chat_model = isolated_fallback
+            return isolated_fallback
         if fallback_chat_model is not None and container is not None:
             container._cached_mini_chat_model = fallback_chat_model
         return fallback_chat_model
@@ -282,6 +294,7 @@ def _resolve_mini_chat_model(
             temperature=temperature,
             thinking=False,
             prefix_cache=False,
+            prefix_cache_lane="agent_chat_mini",
         )
     )
     if container is not None:
@@ -398,6 +411,12 @@ async def _run_chat_lane(
     turn_ctx: dict[str, Any],
     tenant_key: str = "",
 ) -> None:
+    from Mojing.runtime.turn_hooks import (
+        AcuteMedicalRedlineHook,
+        PiiInputMaskingHook,
+        TurnHookContext,
+    )
+
     c = turn_ctx["container"]
     loop = turn_ctx["loop"]
     media = turn_ctx.get("media")
@@ -405,11 +424,22 @@ async def _run_chat_lane(
     flush_safety_gate = turn_ctx["flush_safety_gate"]
     reply_parts: list[str] = turn_ctx["reply_parts"]
     interrupt_event = turn_ctx.get("interrupt_event")
+    eff_tenant = str(tenant_key or getattr(loop, "tenant_key", "") or "").strip()
+
+    hook_ctx = TurnHookContext(
+        message=message,
+        iteration=0,
+        max_iterations=1,
+        session_key=str(turn_ctx.get("session_key") or ""),
+        tenant_key=eff_tenant,
+    )
+    AcuteMedicalRedlineHook().before_iteration(hook_ctx)
+    has_acute_redline = bool(hook_ctx.dynamic_sections)
 
     mini_llm = _resolve_mini_chat_model(
         c,
         fallback_chat_model=getattr(c, "lite_llm", None) or getattr(c, "llm", None),
-        max_tokens=96,
+        max_tokens=220 if has_acute_redline else 96,
         temperature=0.5,
     )
     if mini_llm is None:
@@ -420,7 +450,10 @@ async def _run_chat_lane(
         soul_text,
         "当前为日常轻快问候/闲聊轮次，用 1~2 句自然真诚的话回应即可。",
     ]
-    eff_tenant = str(tenant_key or getattr(loop, "tenant_key", "") or "").strip()
+    for sec in hook_ctx.dynamic_sections:
+        if sec.content:
+            system_parts.append(sec.content)
+
     doc_repo = getattr(c, "document_repo", None)
     if eff_tenant and doc_repo is not None and hasattr(doc_repo, "get"):
         try:
@@ -442,11 +475,12 @@ async def _run_chat_lane(
         for m in getattr(loop, "messages", [])[-4:]
         if isinstance(m, (UserMessage, AssistantMessage))
     ]
-    lc_msgs = [
+    lc_msgs: list[Any] = [
         SystemMessage(content="\n\n".join(system_parts)),
         *recent,
         UserMessage(content=message),
     ]
+    lc_msgs = PiiInputMaskingHook().before_model(hook_ctx, lc_msgs)
     async for chunk in mini_llm.astream(lc_msgs):
         if interrupt_event is not None and interrupt_event.is_set():
             raise asyncio.CancelledError
@@ -462,8 +496,18 @@ async def _run_chat_lane(
     turn_ctx["mark_simple_done"](final_text)
 
 
-_CABINET_MUTATION_KEYWORDS: tuple[str, ...] = (
+_CABINET_EXPLICIT_MUTATION_KEYWORDS: tuple[str, ...] = (
     "入柜",
+    "出柜",
+    "移出护肤柜",
+    "加入护肤柜",
+    "录入护肤柜",
+)
+_CABINET_CONTAINER_NOUNS: tuple[str, ...] = (
+    "护肤柜",
+    "化妆柜",
+)
+_CABINET_MUTATION_VERBS: tuple[str, ...] = (
     "录入",
     "加到",
     "加入",
@@ -474,7 +518,6 @@ _CABINET_MUTATION_KEYWORDS: tuple[str, ...] = (
     "移出",
     "替换",
     "换掉",
-    "调研",
 )
 _REMINDER_KEYWORDS: tuple[str, ...] = (
     "提醒",
@@ -493,14 +536,21 @@ _REMEMBER_KEYWORDS: tuple[str, ...] = (
     "怀孕",
     "孕期",
     "哺乳期",
-    "刷酸",
-    "医美",
+    "刚做完",
     "光子",
-    "水光",
-    "激光",
-    "果酸换肤",
-    "术后",
 )
+
+
+def _has_cabinet_mutation_intent(text: str, card_id: str | None = None) -> bool:
+    if str(card_id or "").strip().startswith("skincare_cabinet:"):
+        return True
+    if any(k in text for k in _CABINET_EXPLICIT_MUTATION_KEYWORDS):
+        return True
+    if any(n in text for n in _CABINET_CONTAINER_NOUNS) and any(
+        v in text for v in _CABINET_MUTATION_VERBS
+    ):
+        return True
+    return False
 
 
 def _pre_expose_domain_tools_for_turn(
@@ -510,6 +560,7 @@ def _pre_expose_domain_tools_for_turn(
     *,
     photo_ready_today: bool | None = None,
     deep_report_ready: bool | None = None,
+    card_id: str | None = None,
 ) -> None:
     reg = getattr(loop, "tool_registry", None)
     avail = getattr(reg, "availability_state", None) if reg is not None else None
@@ -547,7 +598,7 @@ def _pre_expose_domain_tools_for_turn(
         to_expose.append("remember")
     if media:
         to_expose.extend(["mutate_skincare_cabinet", "analyze_image"])
-    elif any(k in text for k in _CABINET_MUTATION_KEYWORDS):
+    elif _has_cabinet_mutation_intent(text, card_id=card_id):
         to_expose.append("mutate_skincare_cabinet")
     if to_expose:
         exp.expose(*to_expose)
@@ -650,6 +701,7 @@ async def _run_agent_loop(
         loop,
         photo_ready_today=photo_ready_today,
         deep_report_ready=deep_report_ready,
+        card_id=turn_ctx.get("card_id"),
     )
 
     turn_outcomes: list[dict[str, Any]] = []

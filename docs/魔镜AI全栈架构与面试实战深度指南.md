@@ -1,23 +1,15 @@
 # 魔镜 AI（Mojing AI Mirror）全栈架构、工程实战与面试深度指南
 
-> **文档说明**：本文档基于 `/home/yang/mojing` 单仓（Monorepo）真实源码整理，所有文件路径、表名、函数名、阈值参数、模型名称、评测数据集数量均来自仓库实测核查，不掺杂任何猜测或虚构设计。全文采用通俗易懂的工程语言，配合结构图、时序图与具体业务例子，既可用于团队内部架构对齐，也可直接作为技术答辩与大厂面试的实战底稿。
-
 ---
 
 ## 第 1 章：魔镜整体架构与单仓真相
 
-### 1.1 先澄清一个常见误解：项目真实的三端技术栈
-
-在讲架构之前，必须先按真实代码纠正两个容易记混的点：
-
-1. **你的前端不是 React，而是“原生微信小程序（TypeScript + SCSS + Tailwind CSS）”**  
-   在 `MagicMirrorFrontEndV2/` 里没有 `react`、`react-dom` 或 `taro`。它使用的是微信原生小程序双线程架构（`WXML + WXSS + TS/JS`），通过 `@weapp-tailwindcss/cli` 和自研脚本 `scripts/weapp-cli.cjs` 编译输出到 `dist/` 目录，再用 `miniprogram-ci` 打包 npm 依赖。
-2. **你的系统确实用了 Kafka，但不是“业务先写 Outbox 表再由 Relay 扫表发 Kafka”**  
+1. **你的系统确实用了 Kafka，但不是“业务先写 Outbox 表再由 Relay 扫表发 Kafka”** 
    在 `mojing-backend` 里没有 Outbox 中继表。真实链路是：**上游异步分析引擎 / Agent 任务完成后把状态事件发往 Kafka，Go 的后台 Worker（`cmd/mojing-worker`）消费 Kafka 并以 PostgreSQL ACID 事务落库（先记幂等表、再锁任务行更新、再写通知），数据库提交成功后，再调用 Centrifugo 推送给小程序**。
 
 ### 1.2 三端单仓（Monorepo）职责边界
 
-魔镜 AI 是一套面向上层**科学护肤对话、拍照测肤、肌肤日记、护肤柜管理、深度护肤报告**以及**桌面硬件魔镜语音联动**的全栈系统，代码统一收口在 `/home/yang/mojing` 单仓中：
+魔镜 AI 是一个科学护肤对话、拍照测肤、肌肤日记、护肤柜管理、深度护肤报告和硬件魔镜语音联动的全栈系统：
 
 | 目录 | 技术栈 | 核心定位 | 写入权限（Single-Writer） |
 | :--- | :--- | :--- | :--- |
@@ -69,11 +61,11 @@ sequenceDiagram
     participant Worker as Go 后台 Worker
     participant Push as Centrifugo 推送
 
-    User->>Gateway: POST /api/mojing/chat/sessions/:id/send (携带 X-Trace-Id 与幂等键)
+    User->>Gateway: POST /api/mojing/chat/sessions/:id/send (携带 JWT 与幂等键，客户端不发 X-Trace-Id)
     Gateway->>Redis: ZSet Lua 滑动窗口限流 + 校验登录态
     Redis-->>Gateway: 放行 (Remaining > 0)
-    Gateway->>PG: INSERT backend.chat_messages (幂等去重)
-    Gateway->>Agent: SSE 转发请求 (注入 user_id / trace_id)
+    Gateway->>PG: INSERT backend.chat_messages (UUIDv7 主键 + 幂等去重)
+    Gateway->>Agent: SSE 转发请求 (权威签发唯一 UUIDv7 X-Trace-Id + 注入 user_id)
     Agent->>Agent: L0/L1 三层路由 (CHAT / STANDARD / HARD)
     Agent->>PG: 并发拉取 USER.md + 记忆向量 + 护肤柜
     Agent-->>Gateway: 流式返回文本 Token (或提交 Durable 长任务)
@@ -88,78 +80,44 @@ sequenceDiagram
 
 ---
 
-## 第 2 章：前端工程全解（微信小程序，不是 React！）
+## 第 2 章：前端核心功能模块与双端交互协议（微信小程序 + 硬件镜端）
 
-### 2.1 真实构建流水线：`weapp-cli.cjs` + `weapp-tailwindcss` + `miniprogram-ci`
+> 本章聚焦**前端承担的业务功能模块**以及**如何与 Go 网关 / Python Agent 协同**，具体实现重心在后续章节的 Go 后端与 Python 引擎。
 
-很多人容易把小程序项目默认当成 React/Taro，但 `MagicMirrorFrontEndV2/package.json` 清楚地写明了它的真实构建链：**原生小程序源码（`miniprogram/`）→ 编译打包产物（`dist/`）**：
+### 2.1 前端五大核心功能模块
 
-1. **核心编译入口（`scripts/weapp-cli.cjs`）**：
-   - 运行 `npm run build` 或 `npm run dev` 时，脚本加载 `@weapp-tailwindcss/cli`（`createConfigLoader`、`createBuilder`），并读取 `weapp-tw.config.js`。
-   - `weapp-tw.config.js` 指定源码根目录 `src: 'miniprogram'`、输出目录 `outDir: 'dist'`，开启 `typescriptOptions: true` 和 `preprocessorOptions: { sass: true }`，自动把 `.ts` 编译为 `.js`、把 `.scss` 编译为 `.wxss`。
-2. **为什么 `tailwind.config.js` 要禁用一堆样式能力？**
-   - 微信小程序主包里的 `app.wxss` 对文件体积和选择器语法极其敏感，标准 Tailwind 的 `preflight`（浏览器重置样式）、`container`、`filter`、`invert`、`ring*`、`transition*` 很容易触发微信开发者工具的 WXSS 解析异常或体积膨胀。
-   - 因此 `tailwind.config.js` 显式关闭了这些插件，并通过 `addBase` 把设计系统主题变量注入到小程序页面的根节点 `page {}` 中，扫描范围限定在 `miniprogram/**/*.{wxml,ts,js}`。
-3. **2MB 主包生死线与 `build-npm.cjs` 瘦身**：
-   - 微信小程序主包上限严格卡在 **2MB**。`scripts/build-npm.cjs` 在编译后调用官方 `miniprogram-ci` 的 `packNpmManually`（把 `package.json` 中的第三方依赖打进 `dist/miniprogram_npm/`）。
-   - 打完包后，构建脚本会**主动裁剪** `protobufjs`、`@protobufjs`、`long`、`graceful-fs` 以及所有 `*.map` 调试文件——这些都是 `centrifuge` 等库带进来的大体积冗余依赖，不删就会直接撑爆 2MB 主包导致无法上传体验版。
-   - `project.config.json` 将 `"miniprogramRoot"` 设为 `"dist/"`，所以微信开发者工具打开和 CI 上传的都是裁剪后的 `dist/`。
+魔镜前端分为**微信小程序**与**实体美妆镜硬件端**两个入口，核心功能围绕 5 个模块展开：
 
-### 2.2 页面架构与组件拆分（`miniprogram/app.json` 与 `components/`）
+1. **AI 对话与流式交互模块**：支持文字/语音提问、拍照或相册传图、实时打字机气泡输出、语音打断（Barge-in），以及接收后端下发的任务进度卡片与高危操作人工确认弹窗（HITL）。
+2. **肌肤档案与测肤模块**：负责引导用户拍照上传测肤、展示多维肤况结果与历史变化趋势。
+3. **每日肌肤日记模块**：按时间轴展示每日肤况打卡、AI 总结与护肤建议。
+4. **深度护肤报告模块**：聚合查看耗时的深度护肤分析报告，支持报告生成进度追踪与参考文献定位。
+5. **个人护肤柜与设备管理模块**：管理用户在用/未开封/已停用的护肤品清单、成分风险提醒，以及硬件美妆镜配网绑定、固件升级与个人基础档案。
 
-`miniprogram/app.json` 开启了全局自定义导航栏（`navigationStyle: "custom"`、`style: "v2"`），共注册 **38 个页面**，围绕 **5 大底部 Tab** 组织核心体验：
+### 2.2 前端与后端的三条核心交互通道
 
-- **5 大核心 Tab 页面**：
-  1. `pages/chat-detail/index`（**Agent 主对话**）：承载文字/语音输入、拍照上传、流式气泡输出、任务卡片与 HITL 确认弹窗。
-  2. `pages/skin-diary/index`（**肌肤**）：按时间轴与打卡路径展示每日肤况日记与趋势图。
-  3. `pages/deep-report-tab/index`（**报告**）：聚合历史深度护肤报告与生成进度。
-  4. `pages/skincare-cabinet/index`（**护肤**）：个人化妆柜管理（在用/停用产品、成分标签、风险提醒）。
-  5. `pages/profile/index`（**我的**）：用户档案、设备绑定状态、隐私协议与账号管理。
-- **3 个分包级业务目录**（避免主包超限）：
-  - `package-scan/`：扫码配网、拍照测肤与识别引导；
-  - `package-profile/`：个人档案编辑与历史记录详情；
-  - `package-report/`：深度护肤报告总览页（`deep-report-overview`），内嵌了独立魔改的 `towxml` 富文本渲染引擎。
-- **核心复用组件（`miniprogram/components/`）**：
-  - 全局视觉与交互：`hub-tab-bar`（自定义底栏）、`magic-page-bg`（魔镜渐变背景）、`mirror-orb`（动态光球状态指示）、`login-sheet`（半屏快捷登录）、`flow-failure-panel`（异常降级引导）；
-  - 护肤业务组件：`radar-chart`（多维肤况雷达图）、`skin-attribute` / `skin-signal`（肤质信号标签）、`biz/{growth-tracking, magic-prescription, skin-decode, p5-service}`、`skin-diary/{image-preview, winding-path, focus-chip, step-node}`、`skincare-cabinet/{product-card, product-detail-modal}`。
-
-### 2.3 三大实时与渲染基础设施（SSE + Centrifuge + Towxml）
-
-1. **流式打字机（`miniprogram/utils/sse-stream.ts`）**：
-   - 小程序原生 `wx.request` 不支持浏览器 `EventSource`，所以源码通过 `wx.request({ method: 'POST', enableChunked: true, responseType: 'arraybuffer', enableHttp2: false, enableQuic: false })` 手动接收分块流（关闭 HTTP/2 和 QUIC 是为了规避微信底层分块回调在部分机型上的缓冲延迟）。
-   - 收到 `ArrayBuffer` 分块后，先经 `createUtf8StreamDecoder()`（优先原生 `TextDecoder`，不支持则回退 `text-encoding-utf-8` 并开启 `{ stream: true }` 防止多字节中文被腰斩乱码），再喂给 `eventsource-parser` 的 `createParser` 逐帧吐出事件。
-   - 同时内建了三层容错：非流式 JSON 错误兜底（`tryParseJsonObjectWithCode`）、业务码 `61` / HTTP `401` 自动触发 `refreshAuth` 无感刷新 Token 并重放请求、以及统一注入 `X-Trace-Id` 方便前后端串联日志。
-2. **全双工实时推送（`miniprogram/utils/centrifuge-client.js` 与 `event-bus.js`）**：
-   - 微信小程序没有标准 W3C `WebSocket` 全局对象，因此 `WxWebSocketAdapter` 把微信的 `wx.connectSocket`（`SocketTask`）包装成标准 WebSocket 接口喂给 `centrifuge@^4.0.0`。
-   - 客户端向 Go 网关请求短效订阅 Token（`RealtimeApi.getToken()`），拿到 4 类通道映射：`tasks`（长任务进度）、`devices`（硬件设备指令）、`messages`（后台同步消息）、`notifications`（系统通知）。
-   - 通过封装了 `mitt@^3.0.1` 的去重事件总线 `createEventBus()` 分发事件：比如 `task-realtime-manager.js` 监听 `pub:tasks` 广播 `task.changed`；一旦断网重连，立刻发射 `sync_required` 事件通知页面主动拉取最新快照，**绝不靠推送丢包猜状态**。
-3. **长报告 Markdown 渲染（`miniprogram/package-report/towxml/`）**：
-   - 为了不占主包 2MB 空间，`towxml` 被直接放到 `package-report/` 目录内，且 `config.js` 清空了动态 `plugins` 数组（因为微信静态代码分析不支持 `require('./plugins/${item}')` 动态拼接路径）。
-   - 渲染深度报告时，把 Markdown 转为节点树 `markdownTree` 绑定给 `<towxml>` 组件，并拦截 `#ref-N` 锚点点击实现参考文献平滑滚动定位。
+| 交互通道 | 协议与机制 | 承担的核心职责 |
+| :--- | :--- | :--- |
+| **1. 对话流式通道** | HTTP POST 分块接收 SSE | 发送用户提问与图片引用（前端绝不自造 `X-Trace-Id`），经 Go 网关鉴权限流并权威签发唯一 **UUIDv7** `X-Trace-Id`（回写响应头供前端排障捕获）后直连 Python Agent 逐帧吐字上屏；遇到 Token 过期自动无感刷新并重放。 |
+| **2. 业务读写通道** | 标准 REST API（HTTPS） | 处理微信/手机号登录、护肤柜增删改查、设备绑定、历史对话与报告拉取，以及对象存储（TOS）直传签名申请。 |
+| **3. 异步实时推送通道** | Centrifugo WebSocket | 前端向 Go 网关换取短效订阅 Token，监听 `tasks`（长任务进度）、`devices`（硬件指令）、`messages`（多端同步消息）、`notifications`（系统通知）四个频道；断网重连后主动拉取最新快照，确保状态不丢。 |
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Page as 小程序对话页
-    participant SSE as executeWxSseRequest
-    participant Cent as Centrifuge客户端
-    participant Bus as mitt去重事件总线
-    participant Gateway as Go网关
+    actor Client as 小程序 / 硬件镜端
+    participant Gateway as Go 业务网关 (mojing-backend)
+    participant Agent as Python AI 大脑 (mojing_agent)
 
-    Page->>SSE: 发起 POST 对话请求 (enableChunked=true)
-    SSE->>Gateway: 携带 Bearer Token 与 X-Trace-Id
-    loop 逐块接收 ArrayBuffer
-        Gateway-->>SSE: SSE data chunk
-        SSE->>SSE: UTF-8 流式解码 + eventsource-parser 解析
-        SSE-->>Page: 实时上屏文字气泡
+    Client->>Gateway: 1. 发起对话 SSE 请求 (Bearer Token + 幂等键)
+    Gateway->>Agent: 2. 鉴权/限流/签发唯一 UUIDv7 X-Trace-Id 后转发流式请求
+    loop 逐帧实时流式吐字
+        Agent-->>Gateway: SSE chunk
+        Gateway-->>Client: 实时上屏文字与确认卡片
     end
-    Note over Page,Cent: 长任务后台继续跑，依赖 WSS 推送更新卡片
-    Cent->>Gateway: POST /api/mojing/realtime/token
-    Gateway-->>Cent: 返回 15 分钟 HS256 Token 与 4 个通道
-    Cent->>Gateway: WSS /connection/websocket 建立长连接
-    Gateway-->>Cent: 推送 pub:tasks 进度事件
-    Cent->>Bus: emit("task.changed", payload)
-    Bus-->>Page: 局部刷新任务卡片进度条
+    Note over Client,Gateway: 测肤/深度报告等耗时任务转入后台异步执行
+    Client->>Gateway: 3. 建立 Centrifugo WebSocket 长连接
+    Gateway-->>Client: 4. 后台落库提交后推送任务完成通知与最新状态
 ```
 
 ---
@@ -180,7 +138,7 @@ sequenceDiagram
 
 | 顺序 | 中间件 | 真实实现与细节 |
 | :--- | :--- | :--- |
-| **1** | **Trace 链路追踪** | 校验请求头 `X-Trace-Id`（长度 `<= 64`、可打印 ASCII、无空格），非法或缺失则自动生成 **UUIDv7**，回写到响应头 `X-Trace-Id` 并注入 `context` 和日志字段中，贯穿 Go → Python → 数据库日志 |
+| **1** | **Trace 链路追踪** | 公网入口（非 `/internal/`）一律剥离客户端伪造的 `X-Trace-Id`，由网关作为唯一权威源签发单调有序 **UUIDv7**，回写响应头 `X-Trace-Id` 并注入请求头、`context` 和日志字段，贯穿 Go → Python → Langfuse（32 位 hex）与数据库日志（同时 Go 与 Python 全量新建数据库实体主键统一使用 **UUIDv7** 保障 B-Tree 顺序追加零页分裂） |
 | **2** | **Panic 崩溃恢复** | `gin.CustomRecovery`，捕获任意 handler panic，带 `trace_id` 打 Error 日志并返回 HTTP 500，防止单次异常打崩整个网关进程 |
 | **3** | **Prometheus 指标采集** | `ginmetrics.Handler`（前缀 `"mojing"`），自动统计 HTTP QPS、状态码、响应耗时；跳过 `/health`、`/healthz`、`/readyz`、`/metrics` 避免监控自采污染指标 |
 | **4** | **结构化访问日志** | `AccessLog`（基于 `slog-gin`）：2xx/3xx 打 `Info`，4xx 打 `Warn`，5xx 打 `Error` |
@@ -207,7 +165,7 @@ sequenceDiagram
    - Go 持有火山方舟 TOS V2 客户端，小程序拍照或上传文档时，先向 Go 申请临时预签名 PUT URL（**上传签名有效期严格封顶 120 秒**），直传 TOS，不经过后端内存搬运大文件；查看图片时由 Go 签发临时 GET URL（默认 300 秒）并自动把临时签名链接重写为稳定代理链接。
 3. **跨 Schema 硬件对话智能分段引擎（`internal/chat/hardware.go`）**：
    - 硬件魔镜每天和用户聊很多碎句，如何在小程序端按“一段一段的对话”优雅展示？
-   - Go 网关没有在业务代码里做全表循环，而是直接在 PostgreSQL 里写了一套多级 CTE + 窗口函数（`hardwareSegmentsCTE`）：跨 Schema 联合查询 `agent.agent_messages`、`agent.agent_media_assets`、`agent.agent_sessions` 与 `backend.user_device_bindings`，按 `(device_id, binding_id)` 分区并用 `lag(created_at)` 计算相邻事件间隔——**只要空闲超过 `2 小时`（`interval '2 hours'`），就自动切分出一个新的对话段落**，再结合 Keyset 游标分页（`before` / `after`）避免深分页性能衰减。
+   - Go 网关没有在业务代码里做全表循环，而是直接在 PostgreSQL 里写了一套多级 CTE + 窗口函数（`hardwareSegmentsCTE`）：跨 Schema 联合查询 `agent.agent_messages`、`backend.media_assets`、`agent.agent_sessions` 与 `backend.user_device_bindings`，按 `(device_id, binding_id)` 分区并用 `lag(created_at)` 计算相邻事件间隔——**只要空闲超过 `2 小时`（`interval '2 hours'`），就自动切分出一个新的对话段落**，再结合 Keyset 游标分页（`before` / `after`）避免深分页性能衰减。
 
 ---
 
@@ -443,8 +401,8 @@ sequenceDiagram
 
 | 通道 | 路由典型场景 | 实际调用模型（`Mojing/config.py`） | 上下文与工具策略 | 延迟/成本取舍 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`CHAT`** | 纯问候、闲聊、道谢 | `doubao-seed-2-0-mini-260428`（`max_tokens=96, temp=0.5, thinking=False`） | **极简直出**：只带 `SOUL.md` + 1 句闲聊指令 + `USER.md[:1200]` + 最近 4 条消息，**不加载工具、不跑 RAG、不走 ReAct** | 牺牲工具能力，换取 **≤ 800ms TTFT 极速响应**与极低 Token 消耗 |
-| **`STANDARD`** | 查天气、护肤咨询、入柜查询、常规工具调用 | 默认 `doubao-seed-2-0-mini-260428`（`max_tokens=1024, temp=0.3`）；若激活了 Skill 则自动升配到 `doubao-seed-2-0-lite-260428` | 开启 **Prefix Cache**、按关键词预暴露领域工具、走完整 ReAct 循环 | 兼顾工具准确度与日常高并发性价比 |
+| **`CHAT`** | 纯问候、闲聊、道谢 | 独立缓存槽 `chat_mini_llm`（`doubao-seed-2-0-mini-260428`，`prefix_cache_lane="agent_chat_mini"`，`max_tokens=96, temp=0.5, thinking=False`） | **极简直出 + 独立缓存隔离**：带 `SOUL.md` + `USER.md` 过滤摘要 + 最近 4 条消息，挂载 `AcuteMedicalRedlineHook` 与 `PiiInputMaskingHook` 安全拦截，**零工具 Schema 独立前缀槽，绝不踢翻 `STANDARD` 6 工具前缀缓存** | 零工具打扰、零缓存互踩，换取 **≤ 800ms TTFT 极速响应**与极低 Token 消耗 |
+| **`STANDARD`** | 查天气、护肤咨询、入柜查询、常规工具调用 | 默认 `doubao-seed-2-0-mini-260428`（`max_tokens=1024, temp=0.3`）；若激活了 Skill 则自动升配到 `doubao-seed-2-0-lite-260428` | 开启 **Prefix Cache**（严格守护常驻 6 工具 Schema 指纹，仅明确领域意图才预暴露扩展工具）、走完整 ReAct 循环 | 兼顾工具准确度、前缀缓存命中率与日常高并发性价比 |
 | **`HARD`** | 复杂多步推理、深度冲突分析、疑难问题 | `doubao-seed-2-0-pro-260215`（`max_tokens=4096, temp=0.3`） | 开启 **Prefix Cache**、全能力推理（`lite_llm` 不可用时 `STANDARD` 也会兜底升到这里） | 牺牲部分延迟，换取复杂场景最强推理稳定性 |
 
 ### 7.4 为了把首字延迟（TTFT）压到极致，工程上做了哪 5 件事？
@@ -487,11 +445,11 @@ flowchart TD
 
 | 上下文层级 | 预算上限（默认 Policy） | 内容构成与裁剪策略 |
 | :--- | :--- | :--- |
-| **总上下文硬上限** | `max_total_tokens = 12,000` | 超过总预算后优先保证 Stable / Warm / Attention，剩余空间全给 History |
-| **1. Stable（稳定前缀）** | 共享 Prefix Cache | `Agent.md + SOUL.md + TOOL.md + compliance.md`（App 端与 Device 端各自独立加载） |
-| **2. Warm（热动态上下文）** | `max_warm_total_tokens = 2,400`<br>按优先级分桶上限 | 优先级从高到低：<br>1) `leak_canary`（160）：防泄漏金丝雀指令<br>2) `current_time`（120）：当前时间<br>3) `authorized_user_location`（240）：隐去经纬度的 `current` 城市占位符<br>4) `skincare_cabinet_warm`（500）：最多 25 件在柜护肤品<br>5) `anchored_compression`（700）：历史压缩摘要<br>6) `main_agent`（1300）：核心档案 `USER.md`<br>7) `personal_memory`（600）：检索到的动态记忆 |
-| **3. Attention（注意力包）** | `max_attention_tokens = 900` | 按 `priority` 升序排列，可放置在最后一条用户消息前或尾部，用于提醒本轮关键约束 |
-| **4. History（最近对话窗口）** | `max_history_tokens = 2,200`（Assembler 独立默认 `6,000`） | 使用 LangChain `trim_messages(..., strategy="last", include_system=True, start_on="human")` 保留最近完整对话，并对未加围栏的 `ToolResultMessage` 自动套上安全围栏 |
+| **总上下文硬上限** | `max_total_tokens = 12,000` | 超过总预算后优先保证 `STABLE / WARM / Attention`，剩余空间全给 `History` |
+| **1. `STABLE`（静态前缀槽）** | 共享 Prefix Cache | 双端各自独立加载正交去重后的四层深逻辑提示词（`SOUL.md + Agent.md + TOOL.md + compliance.md`，常驻体积缩减 **56.3%**）+ Skill 摘要 + 6 枚常驻核心工具 Schema |
+| **2. `WARM`（温热参考槽）** | `max_warm_total_tokens = 2,400`<br>“淘汰优先级”与“物理渲染顺序”分离 | • **物理渲染顺序（`warm_render_order`，静前动后保前缀）**：`main_agent`（`USER.md`，`<= 400`）→ `skincare_cabinet_warm`（`<= 500`）→ `anchored_compression`（`<= 700`）→ `personal_memory`（`<= 600`）→ `authorized_user_location`（`<= 240`）→ `current_time`（`<= 120`）→ `leak_canary`（`<= 160`）<br>• **紧预算存活优先级（`warm_priority_order`）**：`leak_canary` 具最高存活权，任何裁剪下绝不丢弃防泄漏暗桩 |
+| **3. `Attention`（注意力包）** | `max_attention_tokens = 900` | 按 `priority` 升序排列，精简为纯客观状态事实（去废话剧本），放置在最后一条用户消息附近 |
+| **4. `History`（工作记忆滑窗）** | `max_history_tokens = 2,200`（`ContextAssembler` 默认直接继承该策略值） | 使用 LangChain `trim_messages(..., strategy="last", include_system=True, start_on="human")` 保留最近完整对话，并对未加围栏的 `ToolResultMessage` 自动套上安全围栏 |
 
 ### 8.2 历史压缩器（`ContextCompressor`）：为什么不会“越压越歪”？
 
@@ -511,12 +469,12 @@ flowchart TD
 
 ### 8.3 Prompt 工程与安全防御体系
 
-1. **Workspace 分层 Prompt（`Mojing/workspace/`）**：
-   - `SOUL.md`：定义魔镜人设、说话温度与边界；
-   - `Agent.md`：定义推理步骤、工具配合与输出结构；
-   - `TOOL.md`：定义工具调用规范、参数约束与失败禁止编造原则；
-   - `compliance.md`：统一注入医疗/护肤合规红线（禁止替代线下诊断、孕哺期禁忌拦截等）；
-   - `device/` 目录下有一套专门精简过的硬件端 Prompt（语音场景回复更短更口语化）。
+1. **Workspace 四层正交深提示词（`Mojing/workspace/`，零跨文件重复）**：
+   - `SOUL.md`：**唯一负责**人格姿态、共情节奏与双端（屏幕/镜面语音）表达物理限制；
+   - `Agent.md`：**唯一负责**第一性原理决策树（意图分流 → 证据优先级 → 风险冲突裁决 → 收敛表达）；
+   - `TOOL.md`：**唯一负责**常驻 6 工具 vs `load_skill` 按需解锁边界、读写确认矩阵、`after_complete` 串联铁律与失败诚实汇报；
+   - `compliance.md`：**唯一负责**急性医疗就医红线、孕哺/处方药禁区、零商业带货与防提示词注入公理；
+   - 双端 7 份常驻提示词总计由 `32,623` 字节压降至 `14,251` 字节（**净缩减 `56.3%`**），消除多文件重复说教对注意力与 Prefill 延迟的稀释。
 2. **防提示词注入（Indirect Prompt Injection Defense — `Mojing/safety/untrusted.py`）**：
    - 所有外部不可信输入（工具返回 JSON、个人上传文档、RAG 检索片段）一律先截断（`truncate_tool_output_for_llm(..., max_chars=2000)`），再用 `fence_untrusted(source, text)` 包裹成：
      ```text
@@ -530,10 +488,10 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    Stable["1. Stable 稳定前缀<br/>(Agent+SOUL+TOOL+compliance)<br/>走共享 Prefix Cache"] --> Assemble
-    Warm["2. Warm 热上下文 <=2400 tok<br/>(金丝雀/时间/定位/护肤柜/摘要/USER.md/记忆)"] --> Assemble
-    Attn["3. Attention 注意力包 <=900 tok<br/>(按 priority 排序)"] --> Assemble
-    Hist["4. History 滑动窗口 <=2200 tok<br/>(剥离旧图 + 防孤儿Tool + 围栏包裹)"] --> Assemble
+    Stable["1. STABLE 静态前缀槽<br/>(SOUL+Agent+TOOL+compliance + 6工具)<br/>共享 Prefix Cache"] --> Assemble
+    Warm["2. WARM 温热参考槽 <=2400 tok<br/>(USER.md->护肤柜->摘要->记忆 -> 定位->时间->金丝雀)"] --> Assemble
+    Attn["3. HOT-Attention 注意力包 <=900 tok<br/>(客观状态事实, 按 priority 排序)"] --> Assemble
+    Hist["4. HOT-History 工作记忆滑窗 <=2200 tok<br/>(剥离旧图 + 防孤儿Tool + 围栏包裹)"] --> Assemble
     Assemble["ContextAssembler 最终拼装<br/>总预算 <= 12,000 tokens"] --> Model["发送给大模型"]
 ```
 
@@ -545,11 +503,12 @@ flowchart LR
 
 1. **通道 1：主对话显式调用 `RememberTool`（`Mojing/tools/remember.py`）**
    - 当用户表达长期有效偏好或红线（如“预算有限，别推贵妇牌”、“我对水杨酸不耐受”）且模型决定调用 `remember` 时，工具调用 `MemoryKeeper.store_fact()`：
-   - 若传入了冲突话题 `supersedes_topic`，旧记忆会被标记为 `state = 'outdated'`；新记忆以 `state = 'active'` 写入 `agent.agent_memory_entries`；随后 `_sync_user_md()` 将高优条目同步写进 `USER.md`（存储在 `agent.agent_documents`）。
+   - **无状态 PG 事务锁 + `Mem0` 式近邻防分裂**：已废除易内存泄漏与多实例失效的进程内静态锁字典，下沉至 PostgreSQL 写事务内的 `pg_advisory_xact_lock(hashtext($1))` 串行保护；新建非 `record` 主题前自动查询同用户同类型活跃记忆余弦相似度（`>= 0.90`），命中同义近邻直接归并更新原主题而非分裂建档（`exact_record_protected` 红线锁不可逾越）；
+   - 若传入了冲突话题 `conflict_topics`，旧记忆会被标记为 `state = 'outdated'`；新记忆以 `state = 'active'` 写入 `agent.agent_memory_entries`；随后同步更新长期记忆 `USER.md` 对应槽位（存储在 `agent.agent_documents`）。
 2. **通道 2：滑动窗口淘汰触发后台异步提取（`session_store.py` → `memory_extract.py`）**
-   - 平时闲聊完全零写入；**只有当历史对话超长触发窗口压缩、旧消息即将被踢出窗口（`dropped_messages`）时**，`session_store` 才会异步触发 `memory_extract` 后台任务：
+   - 平时闲聊完全零写入；**只有当工作记忆滑窗超长触发压缩、旧消息即将被踢出窗口（`dropped_messages`）时**，`session_store` 才会异步触发 `memory_extract` 后台任务：
      1. 先调 `retain_exact_records()` 把具体产品型号/提及（`product_model:`、`product_mention:`、`cabinet:`、`product_id:`）原封不动保留成 `memory_type = 'record'`，防止大模型总结时把产品名漏掉；
-     2. 计算 30 天肤况趋势（`compute_trends`）与当前业务快照；
+     2. 用本轮被淘汰的对话切片作为 `query` **相关性召回**候选旧记忆（而非盲目拉取最近更新项），并计算 30 天肤况趋势（`compute_trends`）；
      3. 结合 `compression_memory.md` 模板抽取结构化变更动作，其中 `skin` 类记忆还要经过 `verify_skin_memory` 安全校验，且最多维护 100 个槽位（超过 80 个时提示合并同类项）。
    - **安全保护**：`MemoryKeeper` 会显式拒绝把临时地理位置（`_is_location_memory_entry`）存成长期记忆，防止用户出差一次被永久误判成住在当地。
 
@@ -562,10 +521,11 @@ flowchart LR
 
 当进入 `AgentMemory.retrieve(query, top_k=20)` 时，系统**绝对不会全表扫描聊天流水**，而是严格按以下步骤筛选和打分：
 
-1. **两路数据库候选召回（仅查当前 `user_id` + `source` + `deleted = false` + `state = 'active'`）**：
+1. **三路数据库候选粗召回（`acquire_readonly` 只读事务，仅查当前 `user_id` + `source` + `deleted = false` + `state = 'active'`）**：
    - **向量路（`coarse_k = max(top_k * 8, 80)`）**：走 PostgreSQL `pgvector` HNSW 索引按余弦距离 `embedding <=> vec ASC` 取前 80 条；
    - **显著性路（`salience_k = min(max(top_k * 2, 16), 32)`）**：按 `importance DESC, access_count DESC, updated_at DESC` 取前 32 条；
-   - 两路按 `topic` 去重合并（最多 ~112 条候选）。
+   - **领域词优先词法路（`lex_k = min(max(top_k * 3, 24), 48)`）**：对 `query` 分词并按词长优先提取领域词模式，在 `topic / description / content` 上执行 `ILIKE ANY(...)` 补捞，彻底解决罕见护肤成分（如“麦角硫因”）向量分偏低漏召问题；
+   - 三路按 `topic` 去重合并进入精排池。
 2. **艾宾浩斯遗忘曲线保持率（`compute_ebbinghaus_retention`）**：
    - 重要度归一化：`imp_norm = (clamp(importance, 1, 5) - 1) / 4.0`
    - 有效半衰期（越常被访问，记忆越难忘）：`effective_hl = 30.0 * (1.0 + 0.35 * math.log1p(access_count))`
@@ -576,9 +536,9 @@ flowchart LR
    - **词法分**：用 `BM25(docs, ns=(2, 3))` 对 `key + description + content` 打分并归一化 `lex_norm = raw_lex / max(max_lex, 8.0)`；
    - **RRF 倒数排名融合（`k = 30.0`）**：对达到阈值（`bm25 >= 2.0` 或 `vec_score >= 0.42`）的条目计算倒数排名和并归一化为 `rrf_norm`；
    - **相关性得分**：$$\text{relevance} = 0.45 \times \text{sem\_val} + 0.45 \times \text{lex\_norm} + 0.10 \times \text{rrf\_norm}$$
-4. **最终排序得分与访问强化**：
+4. **最终排序得分与去马太效应访问强化**：
    - **最终分**：$$\text{final\_score} = 0.78 \times \text{relevance} + 0.22 \times \text{retention}$$
-   - 取 Top 20 返回给上下文后，异步执行 `_touch(keys)` 将命中条目的 `access_count += 1` 并刷新 `last_accessed_at`——**越经常被用到的偏好（比如“平价、不黏腻”），半衰期就越长，越不容易被遗忘！**
+   - **去马太效应防死循环**：① 仅在带明确 `query` 的相关性检索命中后才异步执行 `_touch(keys)`（`as_section(query="")` 无查询背景拉取绝不虚增 `access_count`）；② `_touch` 仅刷新 `last_accessed_at` / `last_referenced_at` 与 `access_count`，**严禁篡改内容修改时间 `updated_at = now()`**，彻底阻断旧记忆霸占显著性路 `ORDER BY updated_at DESC` 的马太效应死循环！
 
 > **算例演示（上周“预算有限/平价”记忆，7 天后被问“推荐秋冬面霜”时）**：  
 > 设该条记忆 `importance = 4`、`access_count = 1`、`age_days = 7`、`vec_score = 0.70`、BM25 排第 2：  
@@ -602,11 +562,11 @@ sequenceDiagram
     Keep->>DB: 写入 active 记忆与 384维向量 + 同步 USER.md
 
     Note over Ctx,DB: 召回时机: 主通道新一轮提问
-    Ctx->>DB: 1. 读 USER.md (自动剔除过期 expires_at)
-    Ctx->>DB: 2. 并发查精确置顶 record + HNSW向量80条 + 显著性32条
-    DB-->>Ctx: 返回候选集
+    Ctx->>DB: 1. 读 USER.md (自动剔除过期 expires_at 与坐标)
+    Ctx->>DB: 2. acquire_readonly 并发查精确置顶 record + 向量80条 + 显著性32条 + 词法ILIKE补捞
+    DB-->>Ctx: 返回去重候选集
     Ctx->>Ctx: 按 0.78*相关性 + 0.22*艾宾浩斯保持率 重排取 Top 20
-    Ctx->>DB: 异步 _touch(keys) 增加 access_count 延长半衰期
+    Ctx->>DB: 有明确 query 时异步 _touch(keys) (仅刷 last_accessed_at, 绝不污染 updated_at)
 ```
 
 ---
@@ -637,7 +597,7 @@ sequenceDiagram
 
 ### 10.3 `PersonalRagStore.search` 六步混合检索与 CRAG 拒答评估
 
-以默认参数 `top_k=3, candidate_limit=200, rerank_min_rows=200, max_total_chars=3000` 为例：
+以默认参数 `top_k=3, candidate_limit=200, rerank_min_rows=2, max_total_chars=3000`（只读查询统一走 `acquire_readonly(tenant_key=...)`，热路径移除重复运行时 DDL）为例：
 
 1. **查询改写与自查询约束提取**：`expand_query` 扩展同义词，`extract_self_query_constraints` 提取用户问题里的文档名、时间或关键实体硬约束。
 2. **PostgreSQL 双路 `UNION` 召回**：
@@ -647,8 +607,8 @@ sequenceDiagram
 4. **词法打分 + RRF 三路融合**：
    - 词法分：`2.0 * fts + trgm + (0.25 或 0.1) * SegmentedBM25`；
    - RRF 融合（`k=30`）：把向量排名（权重 `1.0`）、BM25 排名（权重 `0.75`）、时间新近度（权重 `0.10`）融合，再叠加上词法覆盖度加分，并按 `parent_id` 去重。
-5. **智能跳过 Cross-Encoder 重排（省钱省时间）**：
-   - 只对 Top 6~8 个父块做重排；而且如果当前用户总文档块 `< 200`（小库没必要重排），或者首位命中极其确定（`vec_score >= 0.72` 或 `vec_score >= 0.62 且 rrf_gap >= 0.008`），**直接跳过 Cross-Encoder 省下一次网络/推理耗时**；否则按 `0.50 * sigmoid(rerank_score) + 0.50 * 归一化RRF + 2.0 * 约束加分` 混合定榜。
+5. **自适应激活单用户 Cross-Encoder 重排（精准度与首字延迟兼得）**：
+   - 由于 `PersonalRagStore` 按 `tenant_key` 单用户物理隔离，绝大多数普通用户的个人报告切片在 `5~60` 块之间；默认 `rerank_min_rows=2` 确保只要召回父块数 `>= 2` 且非高置信单强胜出（`vec_score >= 0.72` 或 `vec_score >= 0.62 且 rrf_gap >= 0.008`），**就会正常激活 Cross-Encoder（`arerank_texts`）对 Top 6~8 父块精排**，按 `0.50 * sigmoid(rerank_score) + 0.50 * 归一化RRF + 2.0 * 约束加分` 混合定榜；而单块候选或高置信强命中则走免排快通道直接返回。
 6. **字符封顶与 CRAG 置信度拒答（`_assess_confidence`）**：
    - 按 `max_total_chars = 3000` 装入最多 `top_k=3` 条结果；
    - 评估置信度为 `high / medium / low`：当外部知识库无相关依据（`confidence == "low"`）时，CRAG 机制要求模型明确拒答或提示“个人文档中未找到该记录”，**严禁脑补编造化验结果**。
@@ -672,8 +632,8 @@ flowchart TD
     CheckSq -->|"是"| Agentic["Agentic 二次兜底<br/>(ILIKE + 聚焦tsquery)"]
     CheckSq -->|"否"| RRF
     Agentic --> RRF["RRF融合(k=30): 向量1.0 + BM25 0.75 + 新近度0.10<br/>按 parent_id 去重"]
-    RRF --> Skip{"行数<200 或 首条高置信?"}
-    Skip -->|"是"| Pack["跳过重排, 截断 <=3000字符"]
+    RRF --> Skip{"父块数<2 或 首条高置信?"}
+    Skip -->|"是"| Pack["免排快通道, 截断 <=3000字符"]
     Skip -->|"否"| Rerank["bge-reranker-v2-m3 重排 Top6~8<br/>(0.50*sigmoid + 0.50*RRF)"]
     Rerank --> Pack
     Pack --> CRAG{"CRAG 置信度评估"}
@@ -705,7 +665,7 @@ flowchart TD
 
 ### 11.2 高风险写操作：HITL（人在回路）强确认机制
 
-删除护肤柜产品（`skincare_cabinet_delete`）或批量替换（`skincare_cabinet_replace`）绝不允许大模型一句话直接删库：
+删除护肤柜产品（`mutate_skincare_cabinet(action="delete")`）或批量替换（`mutate_skincare_cabinet(action="replace")`）绝不允许大模型一句话直接删库：
 1. Agent 触发高风险动作时，调用 `create_cabinet_hitl_ticket` 向 `backend.hitl_approvals` 写入一条 `status = 'pending'` 的审批单（有效期 15 分钟），并向小程序吐出确认卡片；
 2. 用户在小程序点击“确认”或“取消”后，请求 `POST /agent/hitl/approvals/{approval_id}/decide`；
 3. `resolve_cabinet_hitl_action` 执行原子 SQL：`UPDATE backend.hitl_approvals SET status = $3 WHERE approval_id = $1 AND user_id = $2::uuid AND status = 'pending' RETURNING ...`——利用 `WHERE status = 'pending'` 保证并发连点两次确认**只有一次能抢占成功**；如果后续落库失败，再通过 `_rollback_pending_ticket` 回滚回 `pending`。
@@ -851,19 +811,19 @@ flowchart LR
 
 ## 第 14 章：核心概念终极澄清——三级记忆架构、“用户红线”归属与多任务持久化备忘录
 
-### 14.1 彻底分清：魔镜的“三级记忆架构”，以及“用户红线 / 画像”算哪一层？
+### 14.1 彻底分清：与 `GLOSSARY.md` 严格正交的“认知记忆三层架构” vs `STABLE / WARM / HOT` 缓存槽位
 
-把你的架构按**生命周期与作用范围**拆开，它其实是一套非常标准的 **三级记忆架构（瞬时窗口 → 会话级工作记忆 → 跨会话长期记忆）**，这样看就彻底不晕了：
+严格按 `mojing_agent/GLOSSARY.md` 的唯一领域定义，**认知记忆三层架构（按认知生命周期划分）** 与 **前缀缓存三槽位（`STABLE / WARM / HOT`，按变化频率排布物理座位以命中 Prefix Cache）** 是两个正交维度，绝不混称：
 
-| 层级 | 真实包含的内容 | 生命周期与特点 | 对应源码 / 数据表 |
+| 认知记忆层级（`GLOSSARY.md`） | 真实包含的内容 | 生命周期与特点 | 物理装配进哪个缓存槽位 |
 | :--- | :--- | :--- | :--- |
-| **一级：瞬时窗口记忆**<br>*（最近滑动窗口 `messages`）* | 最近 10~20 轮原汁原味的对话流水与当前提问 | 最短；对话超限就从头部淘汰，保证首字速度和不被废话淹没 | `trim_messages_to_budget`<br>`ContextCompressor` |
-| **二级：会话级工作记忆（中间层）**<br>*（滚动锚定摘要 + 本轮工作区）* | 1. **四段式滚动锚定摘要**（把本会话滑出窗口的对话不断合并更新成 1 份最新摘要）<br>2. **本轮规则与状态**：系统提示词 + 平台通用红线（`compliance.md`）+ `SKILL.md` + 金丝雀/时间/定位<br>3. **本轮从三级记忆里抄过来贴在桌面的 `USER.md` 与 Top 20 召回条目** | **绑定在“当前这一次会话”**：比瞬时窗口耐留（随着对话滚雪球合并更新，撑住 100 轮不断片），但**不污染跨天长期库**；受 `12,000` Token 总预算限制 | `ContextCompressor._anchor_states`<br>`ContextAssembler`<br>`compliance.md` / `Agent.md` / `SOUL.md` |
-| **三级：跨会话长期记忆**<br>*（PostgreSQL 持久化硬盘层）* | **① 热档案（`USER.md`）**：用户个人画像（肤质、预算）+ **用户个人红线**（过敏成分、孕哺期、医美恢复期，带 `expires_at` 保质期）<br>**② 长期事实记忆（`agent_memory_entries`）**：经 `RememberTool` 或窗口淘汰 `memory_extract` 提炼的带标签事实（**不是所有废话！**）<br>**③ 长期文档库（RAG）**：用户上传的斑贴报告/化验单 + 专业成分百科 | **永久持久化在 PostgreSQL**，跨天、跨小程序/硬件双端共享；推理时按需加载进二级工作记忆 | `agent.agent_documents`（`USER.md`）<br>`agent.agent_memory_entries`<br>`agent.personal_rag_chunks`<br>`agent.skinvault_rag_chunks` |
+| **1. 工作记忆（Working Memory）** | 最近 `10~20` 条原始对话滑窗（`max_tokens=2200`）+ 四段式会话滚动压缩锚点 + 本轮用户输入/图片 + 本轮 `ToolCall/ToolResult` + 即时时间与授权城市信号 | 绑定当前推理轮次与当前会话；滑出窗口即释放或折叠 | `HOT` 实时对话槽（滚动压缩锚点与时间/定位位于 `WARM` 后半段） |
+| **2. 情景记忆（Episodic Memory）**<br>*（`agent.agent_memory_entries`）* | 跨会话存活、带时间衰减与 `active / outdated / conflicted / archived` 四态流转的近期阶段性状态、耐受反馈与偏好记录（滑窗超 20 条淘汰时由 `memory_extract` 经 `MemoryKeeper` 归档） | 跨会话持久化在 PostgreSQL；每轮按查询相关性三路粗召回 + 艾宾浩斯混合精排 Top-K，或由 `retrieve_evidence` 深查 | 召回的 Top-K 摘要装入 `WARM` 温热参考槽（`personal_memory`） |
+| **3. 长期语义记忆（Long-term Semantic Memory）**<br>*（`USER.md` + 业务主表 SSOT）* | **① `USER.md`（`<= 400~450 tokens`）**：基础肤质、长期目标、**用户个人安全硬禁忌**（过敏原/不耐受、孕哺期、医美术后窗口，读取时确定性过滤 `expires_at` 过期项与坐标）及 `## Learned Skin Profile`（对话态唯一由 `RememberTool` 同步写入）<br>**② 业务主表 SSOT**：护肤柜 `backend.skincare_cabinet_products` 与个人皮肤报告切片库 `agent.personal_rag_chunks` | 跨月跨年稳定持久化在 PostgreSQL，小程序与硬件双端、`chat / standard / hard` 全车道共享 | `USER.md` 与在柜护肤品清单装入 `WARM` 最前端准静态区；个人报告库按需经 `retrieve_evidence` 检索进 `HOT` 工具结果 |
 
-#### 所以“用户红线”到底属于啥？（彻底不晕的区分法）
-- **平台通用红线**（例如：所有人都适用的“破溃渗液不能推荐护肤品，必须建议就医”）→ 写在 `compliance.md` 和代码规则（`acute_medical_redline`）里，属于**系统规则（工作记忆的一部分）**。
-- **用户个人红线**（例如：“张三对水杨酸严重过敏”、“李四正处于孕哺期”）→ **本质上属于长期记忆**（持久化存在 `USER.md` 和 `agent_memory_entries` 里，带 `expires_at` 有效期），只不过因为它太致命、不能靠向量检索碰运气，所以**每轮都会直接加载贴进工作记忆里**！
+#### 所以“用户红线”与“平台红线”分别在哪？（彻底不晕的区分法）
+- **平台通用红线**（例如：所有人都适用的“破溃渗液不能推荐护肤品，必须建议就医”）→ 写在 `compliance.md` 与 `AcuteMedicalRedlineHook` 里，装配在 **`STABLE` 静态前缀槽**（全平台共享 Prefix Cache）。
+- **用户个人红线**（例如：“张三对水杨酸严重过敏”、“李四正处于孕哺期”）→ **认知属性上属于长期语义记忆**（持久化在 `USER.md` 与 `agent_memory_entries` 中），推理时确定性加载进 **`WARM` 温热参考槽头部**（既保证 100% 在场不靠向量碰运气，又不污染跨用户共享的 `STABLE` 前缀）！
 
 ---
 
@@ -1072,11 +1032,11 @@ sequenceDiagram
     participant PyAgent as Python Agent<br/>(ingress_delivery.py)
     participant LLM as 云端火山方舟大模型
 
-    App->>GoGW: 1. POST /api/mojing/chat/sessions/:id/send<br/>(enableChunked=true, 带 JWT + X-Trace-Id + idempotency_key)
+    App->>GoGW: 1. POST /api/mojing/chat/sessions/:id/send<br/>(enableChunked=true, 带 JWT + idempotency_key, 不带 X-Trace-Id)
     GoGW->>Redis: 2. ZSet Lua 滑动窗口限流校验
-    GoGW->>PG: 3. 校验会话归属/设备绑定 + 幂等写入用户消息
+    GoGW->>PG: 3. 校验会话归属/设备绑定 + 幂等写入用户消息 (UUIDv7 主键)
     Note over GoGW,App: 若鉴权或配额失败，此时直接返回 JSON (code=61/300)，不开启 SSE
-    GoGW->>PyAgent: 4. 内网 SSE 代理转发 (注入权威 user_id / trace_id)
+    GoGW->>PyAgent: 4. 内网 SSE 代理转发 (注入权威 user_id + 唯一 UUIDv7 X-Trace-Id)
     PyAgent->>LLM: 5. step_model.astream(lc_messages) 拉取异步字流
     loop 每生成一个 AssistantMessageChunk
         LLM-->>PyAgent: 产出 1 个 Token 片段
@@ -1133,10 +1093,10 @@ sequenceDiagram
 
 | 通用 Middleware 横切能力 | 魔镜真实自研模块与实现方式 |
 | :--- | :--- |
-| **1. 日志追踪与全链路观测** | • **Go 端 `internal/httpx`**：自动生成 UUIDv7 `X-Trace-Id` 贯穿全链路，`slog-gin` 分级打访问日志，`ginmetrics` 上报 Prometheus。<br>• **Python 端 `Mojing/infra/llm_obs.py` & Langfuse**：记录每个 Turn 的 `intent_router`、`TTFT`、Prefix Cache 命中（`hit_l1`/`hit_l2`）与 Token 账本。 |
+| **1. 日志追踪与全链路观测** | • **Go 端 `internal/httpx`**：剥离非内网伪造头，作为全链路唯一源生成 **UUIDv7** `X-Trace-Id`（并统一服务端新建实体主键为 `UUIDv7`），`slog-gin` 分级打访问日志，`ginmetrics` 上报 Prometheus。<br>• **Python 端 `Mojing/infra/llm_obs.py` & Langfuse**：无损转换 32 位 hex 关联 Langfuse Trace，记录每个 Turn 的 `intent_router`、`TTFT`、Prefix Cache 命中（`hit_l1`/`hit_l2`）与 Token 账本。 |
 | **2. 提示词变换、工具动态裁剪与输出改写** | • **`ContextBuilder`（`Mojing/context/assembler.py`）**：按 `12,000` 总预算与 7 级优先级动态裁剪上下文，第 0 轮快照复用。<br>• **`ToolExposureState` + `LoadSkillTool`**：按需解锁 `SKILL_UNLOCK_TOOLS` 里的隐藏工具，动态改变后续迭代的工具 Schema。<br>• **`verify_turn_factuality`（`turn_orchestrator.py`）**：出口对比真实工具结果，拦截并改写“工具失败却声称成功”的幻觉回复。 |
 | **3. 重试、降级兜底与提前终止** | • **`ToolExecutionRuntime`（`Mojing/tools/execution_runtime.py`）**：只读工具超时用 `tenacity` 重试 1 次；写工具超时立刻在账本标记 `uncertain_after_timeout` 绝不重试。<br>• **`MojingSessionLoop`**：Durable 长任务提交返回 `action="submitted"` 后**跳过二轮 LLM 一跳秒回提前终止**；Token 超 `24,576` 降级为只读；连续 2 轮全重复熔断。 |
-| **4. 速率限制、安全护栏与防泄漏** | • **Go 端 `internal/ratelimit/limiter.go`**：Redis ZSet Lua 精确滑动窗口限流 + INCR 防爆破。<br>• **Python 端 `ToolLifecycle.before_tool` + `TurnDuplicateToolCallGate`**：单轮 `<=8` 次、单工具 `<=2` 次、`[A,B,A,B]` 4 步乒乓振荡拦截。<br>• **`StreamSafetyGate` + `safety/untrusted.py`**：流式实时拦截 `MOJING-CANARY-*` 暗桩防泄漏，工具/文档输出强制套 `<<<UNTRUSTED>>>` 围栏。 |
+| **4. 速率限制、安全护栏与 PII 防泄漏** | • **Go 端 `internal/ratelimit/limiter.go`**：Redis ZSet Lua 精确滑动窗口限流 + INCR 防爆破。<br>• **Python 端 `TurnHook` 统一拦截器（`Mojing/runtime/turn_hooks.py`）**：将 `MojingSessionLoop` 周边防护收口为 `before_iteration` / `before_model` / `after_turn` 统一钩子列表，默认挂载 `AcuteMedicalRedlineHook`（急性医疗红线）、`TurnBudgetGuardrailHook`（步数与 Token 预算兜底）与 `PiiInputMaskingHook`（送往外部 LLM 前对 18 位身份证号/银行卡号做 `redact` 占位替换，不改持久化历史、也不盲目 `block` 阻断对话）。<br>• **工具治理与流式防泄漏**：`ToolLifecycle.before_tool` + `TurnDuplicateToolCallGate`（单轮 `<=8`、单工具 `<=2`、4 步乒乓振荡拦截）；`StreamSafetyGate` + `safety/untrusted.py` 拦截 `MOJING-CANARY-*` 暗桩与 `<<<UNTRUSTED>>>` 围栏。 |
 
 #### 3. 魔镜里的“结构化输出（Structured Output）”到底是怎么落地的？
 
@@ -1144,3 +1104,68 @@ sequenceDiagram
 1. **面向用户的主回复不用结构化输出**：因为全量 JSON 结构化输出必须等完整 JSON 闭合才能解析，会让用户干等，直接毁掉 SSE 打字机首字延迟；主回复一律走 `astream()` 逐 Token 吐字。
 2. **工具调用入参全量 Pydantic 强约束**：所有工具（如 `RememberArgs`、`MutateSkincareCabinetArgs`、`DeepResearchArgs`、`QueryWeatherArgs`）均继承 `pydantic.BaseModel`，经 `ToolExecutionRuntime._json_schema_errors` 与 `validate_params` 强校验后再执行。
 3. **后台记忆提炼与线上/离线评测裁判强结构化**：`Mojing/memory/memory_extract.py` 强制输出 `memory_actions` JSON 数组并由 `extract_json_object` 解析落库；`eval/rubrics.py` 的 5 分制与二元 CoT 裁判强制输出固定结构化字段（`evidence`、`reasoning`、`failure_taxonomy`、`safety_pass`、`verdict`），供 `release_gate.py` 自动判定放行。
+
+#### 4. 工程收敛与模块瘦身（`TurnHook` + 大文件拆瘦）
+
+- **统一回合钩子接口**：通过 `Mojing/runtime/turn_hooks.py` 定义极简 `TurnHook` 协议与 `TurnHookContext`，在不引入 LangGraph 的前提下让 `MojingSessionLoop` 的安全、预算与 PII 脱敏钩子像 Middleware 一样可插拔、一目了然。
+- **超大文件按职责拆瘦与死类拍平**：
+  - `Mojing/tools/skincare_cabinet.py` 拆分为 `skincare_cabinet_schemas.py`（仅保留注册暴露的 `ListSkincareCabinetArgs` 与 `MutateSkincareCabinetArgs` 及卡片辅助函数）、`skincare_cabinet_mutations.py`（纯异步删/替函数与 `MutateSkincareCabinetTool`）与主入口 `skincare_cabinet.py`（`ListSkincareCabinetTool` 与纯异步鉴品/入柜函数），彻底清理原 6 个未注册内部包装死类与残留死代码。
+  - `Mojing/context/providers.py` 拆出 `Mojing/context/attention_providers.py`（精简为纯客观状态事实 Provider），收窄异常处理并保持 `arch_watchdog` 零越界违规。
+- **媒体资产表收敛（`agent.agent_media_assets` → `backend.media_assets`）**：
+  - 新增增量迁移 `mojing-backend/migrations/000006_converge_agent_media_assets.up.sql`，在 `backend.media_assets` 补齐会话/任务分析字段并幂等回填存量数据；
+  - Python 端 `Mojing/storage/image_repo.py`（`UUIDv7` 主键 + `acquire_readonly` 查询）、`Mojing/runtime/executors/deep_report.py`、`Mojing/api/routes/task_actions.py` 与 Go 端 `mojing-backend/internal/chat/hardware.go` 统一切换为读写 `backend.media_assets`。
+
+---
+
+## 第 18 章：上下文工程、前缀缓存与开源范式借鉴（`dsh` / `pi` / `Claude Code`）
+
+### 18.1 上下文工程三层与魔镜真实实现
+
+1. **模型上下文（Model Context）**：决定每轮发给大模型的 `messages` 与 `tools` 排布。魔镜在 `Mojing/context/assembler.py` 中严格按 **`STABLE → WARM → HOT`** 三槽位物理排布：
+   - **`STABLE`（全局共享静态前缀槽）**：正交去重后的四层深提示词（不含任何时间戳或动态字段）+ Skill 摘要 + 常驻 6 核心工具 Schema（`CHAT` 车道走独立 `agent_chat_mini` 零工具前缀槽隔离），守住前缀缓存命中；
+   - **`WARM`（单用户温热参考槽，`warm_render_order` 静前动后）**：`USER.md`（`<= 400`）→ `skincare_cabinet_warm` → `anchored_compression`（四段式滚动压缩锚点）→ `personal_memory`（情景记忆 Top-K）→ `authorized_user_location`（`"current"` 占位符）→ `current_time` → `leak_canary`（预算裁剪时 `leak_canary` 保最高存活优先级）；
+   - **`HOT`（实时工作记忆槽）**：近期对话滑窗（`<= 2200 tokens`）+ 精简客观状态注意力包 + `TurnHook` 动态护栏 + 用户最新输入与工具返回。
+   - **压缩策略**：超过预算阈值后，`ContextCompressor.compress_window` 保留最近完整对话，把更早历史一次性折叠为锚定摘要；同时未调用 `load_skill` 的常规轮次保持常驻 `tools` 稳定，按需解锁高危工具，配合 `VolcengineChatModel` 的 L1/L2 前缀缓存与 `previous_response_id` 压低首字延迟。
+2. **工具上下文（Tool Context）**：通过 `InjectedToolArg` 对模型物理隐藏 `tenant_key`、`session_key`、`device_id`、`user_confirmed` 等身份与审批字段，执行前剥离模型伪造传参；通过 `truncate_tool_output_for_llm` 对超长工具返回截断保护，长报告与长文档入库后按需检索。
+3. **生命周期上下文（Lifecycle Context）**：由 `TurnHook`（`before_iteration` / `before_model` / `after_turn`）、`ToolLifecycle`（`before_tool` / `after_tool`）、`StreamSafetyGate`、`verify_turn_factuality` 与 `memory_extract.py` 构成统一拦截切面。
+
+### 18.2 开源范式借鉴：`dsh`、`pi` 与 `Claude Code` 在魔镜中的融合
+
+| 开源项目 | 核心特点与理念 | 魔镜自研参考与落地 |
+| :--- | :--- | :--- |
+| **`dsh`（DeepSeek Harness）** | 基于 Cordis 的 **“Everything is a Plugin”** 微内核架构，模型、工具、记忆、沙箱、日志、Loop 全部可插拔替换；带沙箱隔离与可复现追加式会话日志。 | 魔镜后端全栈是 Go + Python（语义路由、中文 RAG 与火山方舟缓存都在 Python），因此**未直接用 TS 栈的 `dsh` 二开**，而是借鉴其插件化横切解耦思想：把医疗红线、步数熔断、PII 脱敏、工具幂等统一抽成 `TurnHook` 与 `ToolLifecycle` 插件层，并配合非信任围栏、金丝雀防泄漏与唯一 `UUIDv7` Trace。 |
+| **`pi`（`pi-mono`）** | 极简 **无头核心（Headless Core）**，`pi-agent-core` 只做纯粹的控制循环与工具调度，彻底与前端 UI 解耦。 | 放弃重型 LangGraph 后，自研极简异步 `MojingSessionLoop`：只负责流式推理与工具并发调度，对外吐标准事件流，可无缝对接微信小程序 SSE、硬件语音打断或离线评测回放器。 |
+| **`Claude Code`** | 工具/技能渐进式披露、受管档案与按需情景归档、达阈值锚定压缩。 | • `load_skill` 按需解锁高危工具，平时只常驻 6 枚精简核心工具；<br>• 对话态 `USER.md` 唯一由 `RememberTool` 确定性同步更新（已废除高消耗后台每轮重写与旧版后台整理子智能体），仅在滑窗超 20 条淘汰时异步触发 `memory_extract` 走 `active`/`outdated`/`conflicted`/`archived` 四态状态机与 PG 事务锁更新；<br>• 达阈值后批量四段式锚定压缩历史，避免逐轮剔除破坏前缀缓存。 |
+
+**面试 1 分钟串联口述**：
+> “我们没在魔镜主链路套重型图框架，而是参考了 `dsh`、`pi` 和 `Claude Code` 的思路用 Python 自研了一套极简运行时：借鉴 `dsh`（DeepSeek Harness）‘Everything is a Plugin’ 的微内核思想，把安全红线、预算熔断、PII 脱敏和工具幂等做成统一可插拔钩子；借鉴 `pi` 把核心 Loop 做成无头极简引擎，只吐事件流、和小程序 SSE/硬件打断完全解耦；借鉴 `Claude Code` 做了 `load_skill` 渐进式解锁、滑窗淘汰时的异步情景记忆归档以及达阈值锚定压缩。因为魔镜的中文 RAG、本地语义路由和火山方舟缓存都在 Python 栈，这种轻量自研比硬套 TS 框架二开更贴合业务、延迟也更低。”
+
+---
+
+## 第 19 章：三一云山（树根）面试真题与标准高分问答录（魔镜 & 基础模型篇）
+
+> 注：本次面试中关于「采枢」ERP 项目的问答已单独归档至采枢仓库的《采枢 CaiShu 全栈架构与面试实战指南》，本章仅保留**魔镜项目**与**基础模型/开源框架**相关真题。
+
+### 1. 魔镜项目（全栈 + 自研运行时 + 记忆/RAG）高频深挖题
+
+* **Q1：魔镜为什么从 LangGraph 切到自研 Loop？前缀缓存和长上下文怎么控？**
+  - **标准答案**：
+    - 魔镜重在 C 端极低首字延迟（TTFT 从 4.6~5.0s 降至 0.9~1.5s）和对接火山方舟 L1/L2 前缀缓存。LangGraph 适合多阶段长审批流，但 C 端实时流式场景下，我们用自研轻量 `MojingSessionLoop` 严格按 `STABLE → WARM → HOT` 固定顺序拼装（`CHAT` 独立零工具缓存槽隔离，`WARM` 静前动后），配合 `previous_response_id` 与常驻 6 工具恒定指纹保住前缀缓存命中率。
+    - 长上下文控制采用**“预算分桶 + 达阈值批量锚定压缩 + 细节回查”**：超过 `2200 tokens` / `20 条` 阈值后保留最近完整轮次，把更早对话一次性折叠为四段式结构化摘要（不逐轮踢消息以免破坏前缀缓存），原始消息落库；需要查具体数字细节时，由模型调 `retrieve_evidence` 回查数据库或个人档案 RAG。
+
+* **Q2：魔镜的“三层认知记忆 + 个人档案 RAG”是怎么配合的？**
+  - **标准答案**：
+    1. **工作记忆（Working Memory）**：当前会话最近 `10~20` 条消息滑窗、四段式会话滚动压缩锚点、本轮工具返回结果与即时环境信号（装入 `HOT` 与 `WARM` 尾部）；
+    2. **情景记忆（Episodic Memory，`agent_memory_entries`）**：跨会话存活的阶段性状态、耐受反馈与偏好记录；滑窗淘汰时经 `memory_extract` + `MemoryKeeper`（PG 事务锁 + `>=0.90` 余弦近邻防分裂）走 `active / outdated / conflicted / archived` 四态入库，每轮经“向量 + 显著性 + 领域词法”三路粗召回与艾宾浩斯去马太效应精排注入 `WARM`；
+    3. **长期语义记忆（Long-term Semantic Memory）+ 个人档案 RAG**：核心安全硬禁忌与基础画像（`USER.md`）唯一由 `RememberTool` 确定性同步更新并缓存在 Redis、热注入 `WARM` 最前部；用户上传的化验单、深度报告与历史肌肤日记切块存入 `PersonalRagStore`（`rerank_min_rows=2` 自适应激活 Cross-Encoder 重排 + CRAG 低置信拒答防编造），由 `retrieve_evidence` **按需召回**。
+
+### 2. 基础模型与开源框架题
+
+* **Q3：LoRA 的结构、参数量公式及与全量微调的优劣势？**
+  - **标准答案**：
+    - LoRA 冻结预训练大模型主干权重 $W \in \mathbb{R}^{d \times k}$，在旁路增加两个低秩矩阵 $B \in \mathbb{R}^{d \times r}$ 与 $A \in \mathbb{R}^{r \times k}$（前向变为 $Wx + BAx$）。参数量从 $d \times k$ 降到 $r(d + k)$（例如 $100 \times 100$ 的矩阵当秩 $r=1$ 时降到 $200$，$r=8$ 时降到 $1600$）。
+    - **优劣对比**：全量微调在中大算力充足、追求极小模型（如 0.1B 级别）极限精度时通常更有优势，但训练慢、显存占用高；LoRA 显存和训练耗时大幅下降，且不同业务线可以只热切换轻量的 LoRA 旁路权重，在百亿/千亿级基座模型上效果接近全量微调。
+
+* **Q4：怎么评价 `dsh`（DeepSeek Harness）？优劣势是什么？**
+  - **标准答案**：
+    - `dsh` 是基于 Cordis 的 “Everything is a Plugin” 微内核 Agent 运行时，优势是模型、工具、记忆、沙箱、Loop 全可热插拔、自带沙箱与追加式日志；局限在于早期生态工具链仍需自行补齐，且如果运行期频繁动态增删插件或工具，会破坏大模型前缀缓存的稳定性。魔镜借鉴了它的微内核插件拦截思想，并在 Python 栈保持了固定前缀稳定性。

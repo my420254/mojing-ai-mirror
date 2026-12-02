@@ -44,6 +44,7 @@ def test_active_prompts_and_providers_have_no_zombie_tool_names() -> None:
     targets = [
         ROOT / "Mojing/workspace/TOOL.md",
         ROOT / "Mojing/workspace/Agent.md",
+        ROOT / "Mojing/workspace/device/Agent.md",
         ROOT / "Mojing/workspace/device/TOOL.md",
         ROOT / "Mojing/skills/skin_diary_scene/SKILL.md",
         ROOT / "Mojing/skills/skincare_cabinet/SKILL.md",
@@ -537,3 +538,92 @@ async def test_skin_profile_sync_does_not_unconditionally_enqueue_skin_diary() -
     assert res.status in {"succeeded", "noop"}
     diary_tasks = [t for t in submitted_tasks if t.task_type == MojingTaskType.SKIN_DIARY_GENERATION]
     assert diary_tasks == [], f"Unexpected auto skin_diary_generation tasks: {diary_tasks}"
+
+
+def test_ticket_03_resident_prompts_deep_orthogonality_and_40pct_reduction() -> None:
+    baseline_total_bytes = 32_623
+    app_files = [
+        ROOT / "Mojing/workspace/Agent.md",
+        ROOT / "Mojing/workspace/TOOL.md",
+        ROOT / "Mojing/workspace/SOUL.md",
+        ROOT / "Mojing/workspace/compliance.md",
+    ]
+    device_files = [
+        ROOT / "Mojing/workspace/device/Agent.md",
+        ROOT / "Mojing/workspace/device/TOOL.md",
+        ROOT / "Mojing/workspace/device/SOUL.md",
+    ]
+    total_bytes = sum(len(p.read_bytes()) for p in app_files + device_files)
+    reduction_ratio = 1.0 - (total_bytes / baseline_total_bytes)
+    assert reduction_ratio >= 0.40, (
+        f"Expected >= 40% byte reduction from {baseline_total_bytes}, got {total_bytes} ({reduction_ratio:.1%})"
+    )
+
+    app_tool_text = (ROOT / "Mojing/workspace/TOOL.md").read_text(encoding="utf-8")
+    assert "公司 Wi-Fi 断了摸鱼" not in app_tool_text
+    # Deferred tool internal action parameter scripts belong in SKILL.md / tool schemas, not resident TOOL.md
+    assert 'action="research_and_add"' not in app_tool_text
+    assert 'action="confirm_record"' not in app_tool_text
+    assert "light_preset_mode" not in app_tool_text
+
+
+def test_audit_single_uuidv7_surface_separation_and_nginx_gateway_trace() -> None:
+    import json
+    from unittest.mock import patch
+    import uuid as _uuid
+
+    from Mojing.context.assembler import ContextBudgetPolicy
+    from Mojing.infra import uuid_utils
+    from Mojing.runtime.task_protocol import RuntimeEvidence, TaskEnvelope
+    from Mojing.tools.deep_research import DeepResearchTool
+    from Mojing.tools.skin_diary_generation import GenerateSkinDiaryTool
+
+    # 1. Python 3.12 fallback monotonic UUIDv7 & TaskEnvelope / RuntimeEvidence UUIDv7 PKs
+    with patch.object(uuid_utils, "_NATIVE_UUID7", None):
+        seq = [uuid_utils.new_uuid7() for _ in range(64)]
+        assert all(u.version == 7 for u in seq)
+        assert seq == sorted(seq), "Python 3.12 fallback UUIDv7 must be monotonically ordered"
+
+    env_default = TaskEnvelope(task_type="deep_research", payload={}, stream="deep_research")
+    ev_default = RuntimeEvidence(evidence_type="test_ev")
+    assert _uuid.UUID(hex=env_default.task_id).version == 7
+    assert _uuid.UUID(hex=ev_default.evidence_id).version == 7
+
+    # 2. Hardware mirror vs MiniProgram surface separation on durable fast-reply message_focus
+    dr_tool = DeepResearchTool(document_repo=SimpleNamespace())  # type: ignore[arg-type]
+    diary_tool = GenerateSkinDiaryTool(document_repo=SimpleNamespace())  # type: ignore[arg-type]
+    hw_dr_task = TaskEnvelope(
+        task_type="deep_research",
+        payload={"device_id": "dev_mirror_1"},
+        stream="deep_research",
+        session_key="main:dev_mirror_1",
+    )
+    app_dr_task = TaskEnvelope(
+        task_type="deep_research",
+        payload={},
+        stream="deep_research",
+        session_key="app:sess_1",
+    )
+    hw_dr_focus = json.loads(dr_tool.durable_result(hw_dr_task, "q1").content)["message_focus"]
+    app_dr_focus = json.loads(dr_tool.durable_result(app_dr_task, "q1").content)["message_focus"]
+    assert "小程序" not in hw_dr_focus and "页面" not in hw_dr_focus
+    assert "页面" in app_dr_focus
+
+    hw_diary_task = TaskEnvelope(
+        task_type="skin_diary_generation",
+        payload={"device_id": "dev_mirror_1"},
+        stream="skin_diary",
+        session_key="main:dev_mirror_1",
+    )
+    hw_diary_focus = json.loads(diary_tool.durable_result(hw_diary_task, "q2").content)["message_focus"]
+    assert "小程序" not in hw_diary_focus and "页面" not in hw_diary_focus
+
+    # 3. ContextBudgetPolicy main_agent cap aligns with GLOSSARY.md 400 tokens
+    assert ContextBudgetPolicy().warm_sub_bucket_caps["main_agent"] == 400
+
+    # 4. Nginx gateway config never hides or overwrites Go's authoritative UUIDv7 X-Trace-Id
+    nginx_conf = (ROOT.parent / "mojing-backend/deploy/gateway/default.conf.template").read_text(
+        encoding="utf-8"
+    )
+    assert "proxy_hide_header X-Trace-Id" not in nginx_conf
+    assert "add_header X-Trace-Id $trace_id" not in nginx_conf

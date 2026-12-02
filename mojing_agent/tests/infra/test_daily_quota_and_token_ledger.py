@@ -13,7 +13,7 @@ from Mojing.infra.daily_quota_ledger import (
     beijing_natural_date,
     compute_token_cost,
 )
-from Mojing.tools.skincare_cabinet import ResearchSkincareProductTool
+from Mojing.tools.skincare_cabinet import MutateSkincareCabinetTool
 
 
 class _FakeQuotaRedis:
@@ -91,24 +91,33 @@ class DailyQuotaAndTokenLedgerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cabinet_research_daily_limit_20_rejects_21st(self) -> None:
         quota = DailyQuotaService(redis_client=_FakeQuotaRedis())
-        tool = ResearchSkincareProductTool(
+        submitted: list[object] = []
+
+        async def _submit_ok(env):
+            submitted.append(env)
+            return "q-ok"
+
+        tool = MutateSkincareCabinetTool(
+            cabinet_repo=object(),
             image_repo=_EmptyImageRepo(),
             runtime_task_repo=_EmptyTaskRepo(),
+            runtime_services=type("_RT", (), {"submit_task": staticmethod(_submit_ok)})(),
+            quota_service=quota,
         )
-        tool._quota_service = quota
 
         for i in range(20):
-            res = await tool.prepare_task(
+            res = await tool.execute(
+                action="research_and_add",
                 brand="Brand",
                 product_name=f"Prod {i}",
                 tenant_key="tenant-q2",
                 session_key="main:tenant-q2",
             )
-            self.assertNotIsInstance(res, dict)
-            if hasattr(res, "ok") and res.ok is False:
-                self.fail(f"call {i+1} unexpectedly rejected: {res.content}")
+            self.assertTrue(res.ok, f"call {i+1} unexpectedly rejected: {res.content}")
 
-        res21 = await tool.prepare_task(
+        self.assertEqual(len(submitted), 20)
+        res21 = await tool.execute(
+            action="research_and_add",
             brand="Brand",
             product_name="Prod 21",
             tenant_key="tenant-q2",

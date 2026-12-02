@@ -127,7 +127,7 @@ func (h *Handler) IssueDeviceToken(ctx context.Context, deviceID string) (map[st
 		return nil, err
 	}
 	token := "dev_" + randomToken()
-	tokenID := uuid.NewString()
+	tokenID := uuid.Must(uuid.NewV7()).String()
 	if _, err := h.pool.Exec(ctx, `
 		insert into backend.device_tokens (id, device_id, token_hash, token_scope)
 		values ($1,$2,$3,'hardware_api')

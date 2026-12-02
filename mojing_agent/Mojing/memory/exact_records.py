@@ -12,9 +12,8 @@ from Mojing.memory.product_phrases import specific_product_phrases
 _EXACT_WRITER = "exact_record"
 _RECORD_TYPE = "record"
 _CABINET_TOOLS = {
-    "lookup_skincare_cabinet_product_status",
-    "confirm_skincare_cabinet_record",
-    "list_skincare_cabinet_products",
+    "list_skincare_cabinet",
+    "mutate_skincare_cabinet",
 }
 _MODEL_RE = re.compile(
     r"(?:^|[\s，。！？,])(?P<subject>[\u4e00-\u9fffA-Za-z0-9]{0,8})"

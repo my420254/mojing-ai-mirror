@@ -411,7 +411,7 @@ func buildFailedMessage(source []byte, wt *watch, now time.Time, errorCode, mess
 	}
 	body, err := json.Marshal(map[string]any{
 		"schema_version":  "1.0",
-		"msg_id":          uuid.NewString(),
+		"msg_id":          uuid.Must(uuid.NewV7()).String(),
 		"task_id":         taskID,
 		"message_id":      strings.TrimSpace(dbutil.FirstText(req.MessageID, taskID)),
 		"idempotency_key": key,

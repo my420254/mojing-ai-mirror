@@ -55,9 +55,11 @@ def build_skincare_cabinet_requested_envelope(task: TaskEnvelope, *, timestamp: 
     if source_media_ids:
         requested_payload["source_media_ids"] = source_media_ids
 
+    from Mojing.infra.uuid_utils import new_uuid7_str
+
     return {
         "schema_version": "1.0",
-        "msg_id": str(uuid.uuid4()),
+        "msg_id": new_uuid7_str(),
         "task_id": task_id,
         "message_id": message_id,
         "idempotency_key": f"skincare_cabinet:{task_id}:skincare_cabinet.requested",

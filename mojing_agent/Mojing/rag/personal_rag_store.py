@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -112,19 +114,42 @@ def _assess_confidence(hits: Sequence[PersonalRagHit], *, query: str = "") -> st
     return "low"
 
 
+def _has_readonly_pool(db: Any) -> bool:
+    if db is None:
+        return False
+    return callable(
+        getattr(type(db), "acquire_readonly", None)
+        or getattr(db, "__dict__", {}).get("acquire_readonly")
+    )
+
+
 class PersonalRagStore:
 
     def __init__(self, db: Any) -> None:
         self._db = db
         self._schema_ready = False
+        self._schema_lock = asyncio.Lock()
+
+    @asynccontextmanager
+    async def _acquire_ro(self, tenant_key: str) -> AsyncIterator[Any]:
+        if _has_readonly_pool(self._db):
+            async with self._db.acquire_readonly(tenant_key=tenant_key) as conn:
+                yield conn
+            return
+        async with self._db.acquire() as conn:
+            yield conn
 
     async def ensure_schema(self) -> None:
         if self._schema_ready or self._db is None:
             return
-        async with self._db.acquire() as conn:
-            for stmt in _DDL_STATEMENTS:
-                await conn.execute(stmt)
-        self._schema_ready = True
+        async with self._schema_lock:
+            if self._schema_ready:
+                return
+            if _DDL_STATEMENTS:
+                async with self._db.acquire() as conn:
+                    for stmt in _DDL_STATEMENTS:
+                        await conn.execute(stmt)
+            self._schema_ready = True
 
     async def upsert_document_chunks(
         self,
@@ -276,8 +301,7 @@ class PersonalRagStore:
         tkey = str(tenant_key or "").strip()
         if not tkey or self._db is None:
             return []
-        await self.ensure_schema()
-        async with self._db.acquire() as conn:
+        async with self._acquire_ro(tkey) as conn:
             rows = await conn.fetch(
                 """
                 SELECT doc_id, doc_name, source_type,
@@ -362,7 +386,7 @@ class PersonalRagStore:
             ORDER BY vec_score DESC, updated_at DESC
             LIMIT ${lim_idx}
         """
-        async with self._db.acquire() as conn:
+        async with self._acquire_ro(tenant_key) as conn:
             return list(await conn.fetch(sql, *params))
 
     async def search(
@@ -373,7 +397,7 @@ class PersonalRagStore:
         source_types: Sequence[str] | None = None,
         top_k: int = 3,
         candidate_limit: int = 200,
-        rerank_min_rows: int = 200,
+        rerank_min_rows: int = 2,
         max_total_chars: int = 3000,
     ) -> PersonalRagResult:
         tkey = str(tenant_key or "").strip()
@@ -383,8 +407,7 @@ class PersonalRagStore:
                 hits=[], confidence="low", top_vec_score=0.0, top_rrf_score=0.0
             )
 
-        await self.ensure_schema()
-        async with self._db.acquire() as conn:
+        async with self._acquire_ro(tkey) as conn:
             has_tenant_chunks = await conn.fetchval(
                 "SELECT EXISTS(SELECT 1 FROM agent.personal_rag_chunks WHERE tenant_key = $1)",
                 tkey,
@@ -492,7 +515,7 @@ class PersonalRagStore:
                 LIMIT ${limit_idx}
             """
 
-        async with self._db.acquire() as conn:
+        async with self._acquire_ro(tkey) as conn:
             rows = list(await conn.fetch(sql, *params))
 
         if sq.has_constraints and rows:

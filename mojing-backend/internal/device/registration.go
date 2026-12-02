@@ -231,7 +231,7 @@ func (h *Handler) upsertMQTTCredential(ctx context.Context, deviceID string, cre
 		insert into backend.device_mqtt_credentials
 		  (id, device_id, provider, provider_instance_id, region, mqtt_device_key, mqtt_secret_ref, broker_host, broker_port, auth_type, credential_status)
 		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'device_secret','active')
-	`, uuid.NewString(), deviceID, cred.Provider, nullText(cred.IoTCoreID), nullText(cred.Region), cred.DeviceKey, cred.SecretRef, nullText(cred.BrokerHost), cred.BrokerPort)
+	`, uuid.Must(uuid.NewV7()).String(), deviceID, cred.Provider, nullText(cred.IoTCoreID), nullText(cred.Region), cred.DeviceKey, cred.SecretRef, nullText(cred.BrokerHost), cred.BrokerPort)
 	return err
 }
 
@@ -274,7 +274,7 @@ func (h *Handler) upsertDevice(ctx context.Context, code, deviceSN, typ, display
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
 	}
-	id = uuid.NewString()
+	id = uuid.Must(uuid.NewV7()).String()
 	_, err = h.pool.Exec(ctx, `
 		insert into backend.devices
 		  (id, device_code, device_sn, device_type, display_name, current_firmware_version,

@@ -32,7 +32,9 @@ def build_image_analysis_envelope(
     after_complete: str = "none",
 ) -> TaskEnvelope:
     image_ref = normalize_image_ref(image_ref)
-    job_id = str(job_id or uuid.uuid4().hex)
+    from Mojing.infra.uuid_utils import new_uuid7_hex
+
+    job_id = str(job_id or new_uuid7_hex())
     msg_id = message_id or job_id
     task_trace_id = str(trace_id or "").strip() or make_trace_id()
     image_id = str(image_id or hashlib.sha256(image_ref.encode()).hexdigest())

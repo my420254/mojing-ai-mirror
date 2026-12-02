@@ -4,7 +4,6 @@ import json
 import os
 import re
 from typing import Any
-from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, Request

@@ -474,13 +474,15 @@ async def _ensure_external_skin_analysis(
                 )
                 await conn.execute(
                     """
-                    UPDATE agent.agent_media_assets
+                    UPDATE backend.media_assets
                     SET latest_analysis_status = 'succeeded',
                         completed_at = COALESCE(completed_at, NOW()),
                         updated_at = NOW()
                     WHERE media_id = (
-                        SELECT media_id FROM agent.agent_media_assets
-                        WHERE user_id = $1 AND media_type = 'image' AND deleted = FALSE
+                        SELECT media_id FROM backend.media_assets
+                        WHERE COALESCE(tenant_key, user_id::text) = $1
+                          AND media_type = 'image'
+                          AND deleted = FALSE
                         ORDER BY created_at DESC LIMIT 1
                     )
                     """,

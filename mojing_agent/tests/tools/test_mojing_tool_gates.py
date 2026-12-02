@@ -666,58 +666,17 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decision.action, "deferred")
         self.assertIn("清晰正脸照", decision.message_focus)
 
-    async def test_skin_diary_handoff_requires_successful_image_analysis_history(self) -> None:
+    async def test_skin_diary_gate_ignores_non_diary_tools(self) -> None:
         service = SkinDiaryGenerationReadiness(
             runtime_task_repo=_TaskRepo(succeeded_task_types=set()),
             now_fn=lambda: datetime(2026, 4, 28, 8, 0),
         )
         gate = SkinDiaryGenerationGate(service)
         ctx = ToolInvocationContext(
-            call=ToolCall(id="1", name="notify_skin_diary_chat", arguments={"intent": "handoff"}),
+            call=ToolCall(id="1", name="list_skincare_cabinet", arguments={"scope": "in_cabinet"}),
             tool=None,
-            tool_name="notify_skin_diary_chat",
-            params={"intent": "handoff"},
-            tenant_key="tenant-1",
-        )
-
-        decision = await gate.before_tool(ctx)
-
-        self.assertIsNotNone(decision)
-        assert decision is not None
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, "missing_image_analysis")
-        self.assertEqual(decision.action, "deferred")
-        self.assertIn("清晰正脸照", decision.message_focus)
-
-    async def test_skin_diary_chat_handoff_gate_ignores_chat_intent(self) -> None:
-        service = SkinDiaryGenerationReadiness(
-            runtime_task_repo=_TaskRepo(succeeded_task_types=set()),
-            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
-        )
-        gate = SkinDiaryGenerationGate(service)
-        ctx = ToolInvocationContext(
-            call=ToolCall(id="1", name="notify_skin_diary_chat", arguments={"intent": "chat"}),
-            tool=None,
-            tool_name="notify_skin_diary_chat",
-            params={"intent": "chat"},
-            tenant_key="tenant-1",
-        )
-
-        decision = await gate.before_tool(ctx)
-
-        self.assertIsNone(decision)
-
-    async def test_skin_diary_handoff_does_not_apply_generation_refresh_rules(self) -> None:
-        service = SkinDiaryGenerationReadiness(
-            runtime_task_repo=_TaskRepo(),
-            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
-        )
-        gate = SkinDiaryGenerationGate(service)
-        ctx = ToolInvocationContext(
-            call=ToolCall(id="1", name="notify_skin_diary_chat", arguments={"intent": "handoff"}),
-            tool=None,
-            tool_name="notify_skin_diary_chat",
-            params={"intent": "handoff"},
+            tool_name="list_skincare_cabinet",
+            params={"scope": "in_cabinet"},
             tenant_key="tenant-1",
         )
 

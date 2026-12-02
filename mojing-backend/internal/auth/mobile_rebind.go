@@ -102,5 +102,5 @@ func rebindPhone(ctx context.Context, tx pgx.Tx, userID, phone string) error {
 		subject:      phone,
 		mobile:       phone,
 	}
-	return insertPhoneIdentity(ctx, tx, uuid.NewString(), userID, in, []byte(`{}`))
+	return insertPhoneIdentity(ctx, tx, uuid.Must(uuid.NewV7()).String(), userID, in, []byte(`{}`))
 }

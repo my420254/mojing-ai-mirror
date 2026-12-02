@@ -27,7 +27,7 @@ func (h *Handler) UploadUserImage(ctx context.Context, userID string, src io.Rea
 	if err != nil {
 		return "", err
 	}
-	objectKey := fmt.Sprintf("%s/%s/%s%s", keyPrefix, userID, uuid.NewString(), prepared.extension)
+	objectKey := fmt.Sprintf("%s/%s/%s%s", keyPrefix, userID, uuid.Must(uuid.NewV7()).String(), prepared.extension)
 	asset, err := h.insertAsset(ctx, assetInput{
 		UserID: userID, SourceType: sourceType, MediaType: "image",
 		ObjectKey: objectKey, MimeType: prepared.mimeType, ByteSize: prepared.contentLength,

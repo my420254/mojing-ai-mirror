@@ -322,6 +322,63 @@ class Module3ContextBudgetAndScaleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(consumed, ["e-stale-1"])
         self.assertEqual(observed_event_ids, ["e-fresh-2"])
 
+    def test_warm_render_order_pins_volatile_tail_while_preserving_canary_survival_and_2200_default(self) -> None:
+        from Mojing.context.assembler import ContextBuilder
+
+        default_assembler = ContextAssembler()
+        default_builder = ContextBuilder()
+        self.assertEqual(default_assembler.budget_policy.max_history_tokens, 2200)
+        self.assertEqual(default_assembler.max_history_tokens, 2200)
+        self.assertEqual(default_builder._assembler.budget_policy.max_history_tokens, 2200)
+        self.assertLessEqual(default_assembler.budget_policy.warm_sub_bucket_caps["main_agent"], 500)
+
+        # Even if volatile sections are passed BEFORE quasi-static sections in dynamic_sections,
+        # warm_render_order MUST render quasi-static first and pin current_time + leak_canary at the tail.
+        sections = [
+            ContextSection(content="CANARY_TOKEN_XYZ", source="leak_canary"),
+            ContextSection(content="TIME_2026_12_01_21_20", source="current_time"),
+            ContextSection(content="LOC_SHANGHAI", source="authorized_user_location"),
+            ContextSection(content="MEM_SENSITIVE_SKIN", source="personal_memory"),
+            ContextSection(content="COMP_SUMMARY", source="anchored_compression"),
+            ContextSection(content="CABINET_B5", source="skincare_cabinet_warm"),
+            ContextSection(content="USER_MD_PROFILE", source="main_agent"),
+        ]
+        assembled = default_assembler.assemble(
+            [UserMessage(content="你好")],
+            stable_prefix="STABLE_SYSTEM",
+            dynamic_sections=sections,
+        )
+        warm_msg = [
+            m for m in assembled
+            if isinstance(m, SystemMessage) and (m.additional_kwargs or {}).get("cache_scope") == "dynamic_tail"
+        ][0]
+        warm_body = str(warm_msg.content)
+        expected_order = [
+            "USER_MD_PROFILE",
+            "CABINET_B5",
+            "COMP_SUMMARY",
+            "MEM_SENSITIVE_SKIN",
+            "LOC_SHANGHAI",
+            "TIME_2026_12_01_21_20",
+            "CANARY_TOKEN_XYZ",
+        ]
+        positions = [warm_body.index(tok) for tok in expected_order]
+        self.assertEqual(positions, sorted(positions), f"Unexpected WARM render order: {warm_body}")
+
+        # Under extreme WARM budget pressure, leak_canary still survives via warm_priority_order!
+        tight_policy = ContextBudgetPolicy(max_warm_total_tokens=90)
+        tight_assembler = ContextAssembler(budget_policy=tight_policy)
+        tight_msgs = tight_assembler.assemble(
+            [UserMessage(content="你好")],
+            stable_prefix="STABLE",
+            dynamic_sections=[
+                ContextSection(content="USER_MD " * 80, source="main_agent"),
+                ContextSection(content="CANARY_MUST_SURVIVE", source="leak_canary"),
+            ],
+        )
+        tight_warm = str(tight_msgs[1].content)
+        self.assertIn("CANARY_MUST_SURVIVE", tight_warm)
+
 
 if __name__ == "__main__":
     unittest.main()

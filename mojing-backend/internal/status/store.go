@@ -142,7 +142,7 @@ on conflict (consumer_name, idempotency_key) where deleted = false do update set
   last_error_code = null,
   last_error_message = null
 returning id::text, status`,
-		uuid.NewString(), s.ConsumerName, s.ConsumerGroup, r.MsgID, optional(r.BrokerMessageID), r.SchemaVersion,
+		uuid.Must(uuid.NewV7()).String(), s.ConsumerName, s.ConsumerGroup, r.MsgID, optional(r.BrokerMessageID), r.SchemaVersion,
 		r.IdempotencyKey, r.TraceID, r.EventType, optional(r.Producer), r.UserID, r.SessionID, r.TaskID,
 		r.Snapshot,
 	).Scan(&id, &status)
@@ -169,7 +169,7 @@ for update`, taskID).Scan(&t.ID, &t.Status, &t.Sequence)
 
 // insertTask 向 backend.backend_tasks 插入一条全新的任务投影记录，并返回新生成的行 UUID。
 func (s *Store) insertTask(ctx context.Context, tx pgx.Tx, r row) (string, error) {
-	id := uuid.NewString()
+	id := uuid.Must(uuid.NewV7()).String()
 	status, failureCode, failureMessage, retryable := persistedStatus(r)
 	_, err := tx.Exec(ctx, `
 insert into backend.backend_tasks (
@@ -247,7 +247,7 @@ insert into backend.notifications (
   $8, 'open_task', $9::jsonb, now(), now(), false
 )
 on conflict (user_id, dedupe_key) where deleted = false and dedupe_key is not null do nothing`,
-		uuid.NewString(), r.UserID, kind, level, title, body, taskRowID,
+		uuid.Must(uuid.NewV7()).String(), r.UserID, kind, level, title, body, taskRowID,
 		fmt.Sprintf("%s:%s:%s", s.ServiceDomain, r.TaskID, r.Status), r.ActionParams,
 	)
 	return err

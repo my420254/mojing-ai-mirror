@@ -636,7 +636,9 @@ class ToolExecutionRuntime:
     ) -> str | None:
         if self._invocation_store is None:
             return None
-        invocation_id = uuid.uuid4().hex
+        from Mojing.infra.uuid_utils import new_uuid7_hex
+
+        invocation_id = new_uuid7_hex()
         tool = ctx.tool
         record = ToolInvocationRecord(
             invocation_id=invocation_id,

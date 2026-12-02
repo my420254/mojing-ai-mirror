@@ -35,7 +35,7 @@ func (a *Authenticator) storeVerificationCode(ctx context.Context, targetType, t
 	if ttl <= 0 {
 		ttl = 300
 	}
-	eventID := uuid.NewString()
+	eventID := uuid.Must(uuid.NewV7()).String()
 	expiresAt := time.Now().Add(time.Duration(ttl) * time.Second)
 	if _, err := a.pool.Exec(ctx, `
 		insert into backend.auth_verification_events

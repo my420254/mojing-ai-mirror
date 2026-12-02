@@ -151,7 +151,7 @@ func (h *Handler) hardwareDialogueSession(ctx context.Context, userID, deviceID,
 		on conflict (session_key) where deleted = false do update set
 		  origin_session_key = coalesce(nullif($3, ''), backend.hardware_dialogue_session_links.origin_session_key),
 		  updated_at = now()
-	`, uuid.NewString(), sessionKey, originSessionKey, deviceID, userID, chatSessionID, traceID)
+	`, uuid.Must(uuid.NewV7()).String(), sessionKey, originSessionKey, deviceID, userID, chatSessionID, traceID)
 	return chatSessionID, err
 }
 

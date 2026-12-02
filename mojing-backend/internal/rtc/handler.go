@@ -84,12 +84,12 @@ func (h *Handler) GetCredential(ctx context.Context, req map[string]any, meta de
 	}
 	// 第四步：读取请求期望的音频编码（默认 OPUS），生成候选房间标识与 RTC 用户标识。
 	audioCodec := strings.ToUpper(firstText(stringField(req, "audio_codec"), "OPUS"))
-	roomRecordID := uuid.NewString()
+	roomRecordID := uuid.Must(uuid.NewV7()).String()
 	// 使用设备 ID 的 SHA 摘要前 12 位构造 room_id/rtc_user_id/bot_user_id，既避免暴露原始 UUID 又保证可读性。
 	roomID := "room_" + hashShort(authCtx.DeviceID) + "_" + strings.ToLower(audioCodec)
 	rtcUserID := "user_" + hashShort(authCtx.DeviceID)
 	botUserID := "bot_" + hashShort(authCtx.DeviceID)
-	taskID := "task_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	taskID := "task_" + strings.ReplaceAll(uuid.Must(uuid.NewV7()).String(), "-", "")
 	// 第五步：按候选 RoomID/RTCUserID 签发火山 RTC 001 AccessToken。
 	token, err := generatePermanentRTCToken(appID, appKey, roomID, rtcUserID)
 	if err != nil {

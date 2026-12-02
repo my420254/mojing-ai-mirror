@@ -137,6 +137,70 @@ class TestRouterPrefixCacheAndProvidersBoundaries(unittest.IsolatedAsyncioTestCa
             )
             self.assertIn(out, {RouteLane.STANDARD, RouteLane.HARD})
 
+    async def test_chat_lane_isolates_prefix_cache_lane_and_runs_pii_and_acute_medical_hooks(self) -> None:
+        from types import SimpleNamespace
+        from Mojing.agent.turn_orchestrator import (
+            _pre_expose_domain_tools_for_turn,
+            _resolve_mini_chat_model,
+            _run_chat_lane,
+        )
+        from Mojing.llm.messages import AssistantMessageChunk
+        from Mojing.tools.catalog import ToolExposureState
+
+        with patch.dict("os.environ", {"VOLCENGINE_API_KEY": "test-key-04"}, clear=False):
+            chat_container = SimpleNamespace()
+            chat_llm = _resolve_mini_chat_model(chat_container)
+            assert chat_llm is not None
+            self.assertEqual(chat_llm.config.prefix_cache_lane, "agent_chat_mini")
+
+        captured_llm_msgs: list[list[object]] = []
+
+        async def _spy_astream(msgs, **_kw):
+            captured_llm_msgs.append(list(msgs))
+            yield AssistantMessageChunk(content="请立刻停用并去医院皮肤科就诊。")
+
+        fake_mini = SimpleNamespace(astream=_spy_astream)
+        loop = SimpleNamespace(messages=[], tenant_key="u-04")
+        emitted: list[str] = []
+
+        async def _on_tok(t: str) -> None:
+            emitted.append(t)
+
+        async def _flush() -> None:
+            return None
+
+        with patch("Mojing.agent.turn_orchestrator._resolve_mini_chat_model", return_value=fake_mini):
+            await _run_chat_lane(
+                message="你好，我身份证号是110101199003074518，刚涂完脸大面积红肿渗液怎么办",
+                tenant_key="u-04",
+                turn_ctx={
+                    "container": SimpleNamespace(document_repo=None, lite_llm=fake_mini, llm=fake_mini),
+                    "loop": loop,
+                    "media": [],
+                    "on_lane_token": _on_tok,
+                    "flush_safety_gate": _flush,
+                    "reply_parts": emitted,
+                    "mark_simple_done": lambda _txt: None,
+                },
+            )
+
+        self.assertEqual(len(captured_llm_msgs), 1)
+        outbound_sys = str(captured_llm_msgs[0][0].content)
+        outbound_user = str(captured_llm_msgs[0][-1].content)
+        self.assertIn("急性重度症状安全红线", outbound_sys)
+        self.assertNotIn("110101199003074518", outbound_user)
+
+        # Ordinary non-cabinet phrases with generic words like "加入" / "添加" / "刷酸" must NOT pre-expose deferred tools
+        for ordinary_query in (
+            "早上护肤步骤想加入防晒怎么排",
+            "干皮冬天怎么添加保湿精华",
+            "刷酸和A醇能不能同一晚用",
+        ):
+            exp = ToolExposureState()
+            fake_loop = SimpleNamespace(tool_registry=SimpleNamespace(exposure_state=exp, availability_state=None))
+            _pre_expose_domain_tools_for_turn(ordinary_query, None, fake_loop)
+            self.assertEqual(exp.exposed_tools, set(), f"Unexpected tool exposure on {ordinary_query!r}: {exp.exposed_tools}")
+
 
 if __name__ == "__main__":
     unittest.main()

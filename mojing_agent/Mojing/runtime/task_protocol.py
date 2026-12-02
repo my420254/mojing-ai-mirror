@@ -6,6 +6,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from Mojing.infra.uuid_utils import new_uuid7_hex
 from Mojing.runtime.timing import now_ms as _now_ms
 
 BaseTaskStream = Literal["background", "dead-letter"]
@@ -26,13 +27,11 @@ RuntimeTaskStatus = Literal[
 
 
 def make_trace_id() -> str:
-    from Mojing.runtime.snowflake import next_uuidv7_trace_id
-
-    return next_uuidv7_trace_id()
+    return new_uuid7_hex()
 
 
 def make_consumer_name(role: str) -> str:
-    return f"{role}:{socket.gethostname()}:{uuid.uuid4().hex[:8]}"
+    return f"{role}:{socket.gethostname()}:{new_uuid7_hex()[24:]}"
 
 
 @dataclass(slots=True)
@@ -45,7 +44,7 @@ class TaskEnvelope:
     session_key: str | None = None
     scope_key: str | None = None
     trace_id: str = field(default_factory=make_trace_id)
-    task_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    task_id: str = field(default_factory=new_uuid7_hex)
     attempt: int = 0
     max_attempts: int = 3
     created_at_ms: int = field(default_factory=_now_ms)
@@ -67,7 +66,7 @@ class TaskEnvelope:
             session_key=d.get("session_key"),
             scope_key=d.get("scope_key"),
             trace_id=str(d.get("trace_id") or make_trace_id()),
-            task_id=str(d.get("task_id") or uuid.uuid4().hex),
+            task_id=str(d.get("task_id") or new_uuid7_hex()),
             attempt=int(d.get("attempt") or 0),
             max_attempts=int(d.get("max_attempts") or 3),
             created_at_ms=int(d.get("created_at_ms") or _now_ms()),
@@ -91,7 +90,7 @@ class RuntimeEvidence:
     business_ref_id: str | None = None
     summary: str | None = None
     payload: dict[str, Any] | None = None
-    evidence_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    evidence_id: str = field(default_factory=new_uuid7_hex)
     created_at_ms: int = field(default_factory=_now_ms)
 
     def to_dict(self) -> dict[str, Any]:

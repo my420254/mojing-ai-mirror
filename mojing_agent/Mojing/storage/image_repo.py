@@ -3,11 +3,22 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from Mojing.infra.json_utils import parse_json_dict as _parse_json
+from Mojing.infra.uuid_utils import new_uuid7_hex, new_uuid7_str
 from Mojing.storage.database import Database
+
+
+def _maybe_uuid(value: str | None) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return str(uuid.UUID(text))
+    except (ValueError, TypeError):
+        return None
 
 
 class ImageRepository:
@@ -41,32 +52,38 @@ class ImageRepository:
     ) -> dict[str, Any]:
         image_ref = normalize_image_ref(image_ref)
         now = _now()
-        job_id = uuid.uuid4().hex
+        job_id = new_uuid7_hex()
         image_id = _image_id(image_ref)
+
+        asset_uuid = new_uuid7_str()
+        user_uuid = _maybe_uuid(owner_user_id) or _maybe_uuid(tenant_key)
 
         async with self._db.acquire() as conn:
             await conn.execute(
                 """
-                INSERT INTO agent.agent_media_assets
-                    (media_id, user_id, tenant_key, session_id, message_id,
-                     media_type, media_kind, media_url, image_id, focus,
-                     latest_analysis_status, metadata_json, owner_user_id, binding_id,
-                     created_at, updated_at, deleted)
+                INSERT INTO backend.media_assets
+                    (id, user_id, source_type, media_type, object_key, media_url,
+                     upload_status, media_id, tenant_key, session_id, message_id,
+                     media_kind, image_id, focus, latest_analysis_status, metadata_json,
+                     owner_user_id, binding_id, created_at, updated_at, deleted)
                 VALUES
-                    ($1, $2, $2, $3, $4,
-                     'image', 'unknown', $5, $6, $7,
-                     $8, '{}'::jsonb, $9::uuid, $10::uuid, now(), now(), false)
+                    ($1::uuid, $2::uuid, 'agent_chat', 'image', $3, $4,
+                     'uploaded', $5, $6, $7, $8,
+                     'unknown', $3, $9, $10, '{}'::jsonb,
+                     $11::uuid, $12::uuid, now(), now(), false)
                 """,
+                asset_uuid,
+                user_uuid,
+                image_id,
+                image_ref,
                 job_id,
                 tenant_key,
                 session_key,
                 message_id or job_id,
-                image_ref,
-                image_id,
                 focus,
                 status,
-                owner_user_id or None,
-                binding_id or None,
+                _maybe_uuid(owner_user_id),
+                _maybe_uuid(binding_id),
             )
         return {
             "job_id": job_id,
@@ -86,8 +103,8 @@ class ImageRepository:
             row = await conn.fetchrow(
                 """
                 SELECT media_url
-                FROM agent.agent_media_assets
-                WHERE user_id = $1
+                FROM backend.media_assets
+                WHERE COALESCE(tenant_key, user_id::text) = $1
                   AND media_type = 'image'
                   AND deleted = false
                 ORDER BY created_at DESC
@@ -115,8 +132,8 @@ class ImageRepository:
             row = await conn.fetchrow(
                 """
                 SELECT media_url
-                FROM agent.agent_media_assets
-                WHERE user_id = $1
+                FROM backend.media_assets
+                WHERE COALESCE(tenant_key, user_id::text) = $1
                   AND session_id = $2
                   AND media_type = 'image'
                   AND latest_analysis_status = 'uploaded'
@@ -142,8 +159,8 @@ class ImageRepository:
             row = await conn.fetchrow(
                 """
                 SELECT media_url
-                FROM agent.agent_media_assets
-                WHERE user_id = $1
+                FROM backend.media_assets
+                WHERE COALESCE(tenant_key, user_id::text) = $1
                   AND message_id = $2
                   AND media_type = 'image'
                   AND deleted = false
@@ -223,12 +240,12 @@ class ImageRepository:
         async with self._db.acquire() as conn:
             rows = await conn.fetch(
                 f"""
-                SELECT media_id AS job_id, COALESCE(tenant_key, user_id) AS tenant_key,
+                SELECT media_id AS job_id, COALESCE(tenant_key, user_id::text) AS tenant_key,
                        session_id AS session_key, image_id, media_url AS image_ref,
                        latest_analysis_status AS status, request_payload_json,
                        created_at, updated_at, last_error, completed_at
-                FROM agent.agent_media_assets
-                WHERE user_id = $1
+                FROM backend.media_assets
+                WHERE COALESCE(tenant_key, user_id::text) = $1
                   AND media_type = 'image'
                   {status_clause}
                   AND deleted = false
@@ -256,12 +273,12 @@ class ImageRepository:
         async with self._db.acquire() as conn:
             row = await conn.fetchrow(
                 """
-                SELECT media_id AS job_id, COALESCE(tenant_key, user_id) AS tenant_key,
+                SELECT media_id AS job_id, COALESCE(tenant_key, user_id::text) AS tenant_key,
                        session_id AS session_key, image_id, media_url AS image_ref,
                        latest_analysis_status AS status, request_payload_json,
                        created_at, updated_at, last_error, completed_at
-                FROM agent.agent_media_assets
-                WHERE user_id = $1
+                FROM backend.media_assets
+                WHERE COALESCE(tenant_key, user_id::text) = $1
                   AND media_id = $2
                   AND deleted = false
                 LIMIT 1
@@ -276,8 +293,8 @@ class ImageRepository:
             row = await conn.fetchrow(
                 """
                 SELECT created_at
-                FROM agent.agent_media_assets
-                WHERE user_id = $1
+                FROM backend.media_assets
+                WHERE COALESCE(tenant_key, user_id::text) = $1
                   AND media_type = 'image'
                   AND deleted = false
                 ORDER BY created_at DESC
@@ -384,12 +401,12 @@ class ImageRepository:
             for clause, value in candidates:
                 row = await conn.fetchrow(
                     f"""
-                    SELECT media_id AS job_id, COALESCE(tenant_key, user_id) AS tenant_key,
+                    SELECT media_id AS job_id, COALESCE(tenant_key, user_id::text) AS tenant_key,
                            session_id AS session_key, image_id, media_url AS image_ref,
                            latest_analysis_status AS status, request_payload_json,
                            created_at, updated_at, last_error, completed_at
-                    FROM agent.agent_media_assets
-                    WHERE user_id = $1
+                    FROM backend.media_assets
+                    WHERE COALESCE(tenant_key, user_id::text) = $1
                       AND {clause}
                       AND deleted = false
                     ORDER BY created_at DESC
@@ -407,7 +424,7 @@ class ImageRepository:
         async with self._db.acquire() as conn:
             await conn.execute(
                 """
-                UPDATE agent.agent_media_assets
+                UPDATE backend.media_assets
                 SET created_at = $1,
                     updated_at = $1,
                     started_at = $1,
@@ -455,7 +472,7 @@ class ImageRepository:
             row = await conn.fetchrow(
                 """
                 SELECT result_json
-                FROM agent.agent_media_assets
+                FROM backend.media_assets
                 WHERE media_id = $1 AND deleted = false
                 LIMIT 1
                 """,
@@ -506,7 +523,7 @@ class ImageRepository:
         async with self._db.acquire() as conn:
             await conn.execute(
                 f"""
-                UPDATE agent.agent_media_assets
+                UPDATE backend.media_assets
                 SET {", ".join(assignments)}
                 WHERE media_id = ${len(params)}
                   AND deleted = false
@@ -522,7 +539,7 @@ def _parse_datetime(value: Any) -> datetime:
 
 
 def _now() -> str:
-    return datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def normalize_image_ref(image_ref: Any) -> str:

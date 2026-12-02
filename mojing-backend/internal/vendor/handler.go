@@ -171,7 +171,7 @@ func (h *Handler) publishFirmwareRelease(c *gin.Context) {
 		insert into backend.admin_operation_audits
 		  (id, actor_admin_id, action, target_type, target_id, reason, before_summary, after_summary, trace_id)
 		values ($1,$2,'firmware.release.publish.vendor','firmware_release',$3,$4,'{}'::jsonb,$5::jsonb,$6)`,
-		uuid.NewString(), "vendor-token:"+token.id, releaseID,
+		uuid.Must(uuid.NewV7()).String(), "vendor-token:"+token.id, releaseID,
 		firstText(c.PostForm("reason"), "vendor firmware upload"),
 		after, nullText(platform.TraceID(c.Request.Context()))); auditErr != nil {
 		slog.WarnContext(c.Request.Context(), "vendor firmware publish audit failed", "release_id", releaseID, "err", auditErr)
@@ -209,7 +209,7 @@ func (h *Handler) factoryBootstrap(c *gin.Context) {
 		values ($1,$2,'factory.bootstrap.read','factory','device-registration',
 		        'vendor fetched factory test bootstrap','{}'::jsonb,
 		        jsonb_build_object('registration_secret_delivered',true,'secret_value_logged',false))`,
-		uuid.NewString(), "vendor-token:"+token.id)
+		uuid.Must(uuid.NewV7()).String(), "vendor-token:"+token.id)
 	if auditErr != nil {
 		httpx.JSON(c, nil, httpx.Business("FACTORY_BOOTSTRAP_AUDIT_FAILED"))
 		return
@@ -317,7 +317,7 @@ func (h *Handler) startDeviceOTA(c *gin.Context) {
 		insert into backend.admin_operation_audits
 		  (id, actor_admin_id, action, target_type, target_id, reason, before_summary, after_summary, trace_id)
 		values ($1,$2,'firmware.ota.vendor','device',$3,$4,'{}'::jsonb,$5::jsonb,$6)`,
-		uuid.NewString(), "vendor-token:"+token.id, deviceID, firstText(body.Reason, "vendor test OTA"), after, nullText(traceID)); auditErr != nil {
+		uuid.Must(uuid.NewV7()).String(), "vendor-token:"+token.id, deviceID, firstText(body.Reason, "vendor test OTA"), after, nullText(traceID)); auditErr != nil {
 		slog.WarnContext(c.Request.Context(), "vendor OTA audit failed", "device_id", deviceID, "err", auditErr)
 	}
 	httpx.JSON(c, result, nil)

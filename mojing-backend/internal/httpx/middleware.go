@@ -10,7 +10,6 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-contrib/requestid"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	sloggin "github.com/samber/slog-gin"
 
 	"mojing-backend/internal/platform"
@@ -19,26 +18,23 @@ import (
 // loggerKey 是保存在 gin.Context 中用于向下游传递 *slog.Logger 的上下文键名。
 const loggerKey = "httpx.logger"
 
-// Trace reuses the caller's X-Trace-Id (the gateway sets one) or generates a
-// UUIDv7, echoes it on the response and puts it on the request context, so
-// every log line written with that context carries it. The header is client
-// controlled and lands in every log line, so it is only reused when it is a
-// short printable token.
-// Trace 注入请求级全链路追踪中间件：
-// 1. 安全校验客户端传入的 X-Trace-Id（必须 <=64 字符、纯可打印 ASCII 且不含空格），防日志注入与超长内存攻击；非法则直接删掉重建；
-// 2. 若未携带或已被删除，生成按时间有序的 UUIDv7 作为新 traceID 并回写响应头 X-Trace-Id；
-// 3. 通过 platform.WithTraceID 将其绑定到 c.Request.Context()，并将 logger 存入 gin.Context 供后续辅助函数读取。
+// Trace 注入请求级全链路唯一权威追踪中间件：
+// 1. 公网入口（非 /internal/ 路由）一律丢弃外网传入的任何 X-Trace-Id，强制由网关生成全新 UUIDv7，杜绝客户端伪造或重复 ID 造成 Langfuse 串线；
+// 2. 内网受信任回调路由（/internal/）仅在 X-Trace-Id 合法（<=64 可打印 ASCII 且无空格）时复用以串联同一轮回调，否则同样重建 UUIDv7；
+// 3. 将权威 traceID 绑定至 c.Request.Context() 并回写响应头 X-Trace-Id。
 func Trace(logger *slog.Logger) gin.HandlerFunc {
 	assign := requestid.New(
 		requestid.WithCustomHeaderStrKey("X-Trace-Id"),
-		requestid.WithGenerator(func() string { return uuid.Must(uuid.NewV7()).String() }),
+		requestid.WithGenerator(platform.NewUUIDv7),
 		requestid.WithHandler(func(c *gin.Context, traceID string) {
+			c.Request.Header.Set("X-Trace-Id", traceID)
 			c.Request = c.Request.WithContext(platform.WithTraceID(c.Request.Context(), traceID))
 			c.Set(loggerKey, logger)
 		}),
 	)
 	return func(c *gin.Context) {
-		if validate.Var(c.GetHeader("X-Trace-Id"), "max=64,printascii,excludes= ") != nil {
+		if !strings.HasPrefix(c.Request.URL.Path, "/internal/") ||
+			validate.Var(c.GetHeader("X-Trace-Id"), "max=64,printascii,excludes= ") != nil {
 			c.Request.Header.Del("X-Trace-Id")
 		}
 		assign(c)

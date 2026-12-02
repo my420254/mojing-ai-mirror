@@ -2,35 +2,44 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const { loadTsModule } = require('./_ts-module-loader.cjs')
 
-const TRACE_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/
-
 function createWxMock(overrides = {}) {
   const storage = new Map()
   const requests = []
   const uploads = []
-  let requestResponder = async () => ({
-    statusCode: 200,
-    data: JSON.stringify({ code: 0, msg: 'ok', data: { ok: true } }),
-    header: {},
-  })
-  let uploadResponder = async () => ({
-    statusCode: 200,
-    data: JSON.stringify({
-      code: 0,
-      msg: 'ok',
-      data: {
-        doc_id: 'doc-1',
-        doc_name: 'patch.pdf',
-        status: 'completed',
-        id: 'prod-1',
-        version: 1,
-        result: {
-          asset_id: 'asset-1',
-          stable_url: 'https://cdn.example/avatar.jpg',
+  let seq = 0
+  let requestResponder = async () => {
+    seq += 1
+    const serverTrace = `01938000-0000-7000-8000-00000000000${seq}`
+    return {
+      statusCode: 200,
+      data: JSON.stringify({ code: 0, msg: 'ok', trace_id: serverTrace, data: { ok: true } }),
+      header: { 'X-Trace-Id': serverTrace },
+    }
+  }
+  let uploadResponder = async () => {
+    seq += 1
+    const serverTrace = `01938000-0000-7000-8000-00000000010${seq}`
+    return {
+      statusCode: 200,
+      header: { 'X-Trace-Id': serverTrace },
+      data: JSON.stringify({
+        code: 0,
+        msg: 'ok',
+        trace_id: serverTrace,
+        data: {
+          doc_id: 'doc-1',
+          doc_name: 'patch.pdf',
+          status: 'completed',
+          id: 'prod-1',
+          version: 1,
+          result: {
+            asset_id: 'asset-1',
+            stable_url: 'https://cdn.example/avatar.jpg',
+          },
         },
-      },
-    }),
-  })
+      }),
+    }
+  }
 
   const wx = {
     getStorageSync(key) {
@@ -68,13 +77,24 @@ function createWxMock(overrides = {}) {
       }
       requests.push(record)
       let chunkHandler = null
+      let headersHandler = null
       const task = {
         abort() {},
         onChunkReceived(fn) {
           chunkHandler = fn
         },
+        onHeadersReceived(fn) {
+          headersHandler = fn
+        },
       }
-      Promise.resolve(requestResponder(opts, requests.length, (buf) => chunkHandler?.({ data: buf })))
+      Promise.resolve(
+        requestResponder(
+          opts,
+          requests.length,
+          (buf) => chunkHandler?.({ data: buf }),
+          (hdr) => headersHandler?.({ header: hdr }),
+        ),
+      )
         .then((res) => {
           opts.success?.(res)
           opts.complete?.(res)
@@ -115,7 +135,13 @@ function createWxMock(overrides = {}) {
   }
 }
 
-test('G-DATA-03: request() auto-injects unique high-entropy X-Trace-Id and exposes traceId on response', async () => {
+function assertNoClientTraceHeader(headers) {
+  for (const k of Object.keys(headers || {})) {
+    assert.notEqual(k.toLowerCase(), 'x-trace-id', `client must not send ${k}`)
+  }
+}
+
+test('Single UUIDv7 authority: request() strips client X-Trace-Id and adopts server response X-Trace-Id', async () => {
   const env = createWxMock()
   env.storage.set('token', 'tok-123')
   globalThis.wx = env.wx
@@ -124,6 +150,7 @@ test('G-DATA-03: request() auto-injects unique high-entropy X-Trace-Id and expos
   const r1 = await reqMod.default({
     url: '/mojing/user/profile',
     method: 'GET',
+    header: { 'X-Trace-Id': 'client-forged-trace' },
     custom: { showLoading: false, showError: false },
   })
   const r2 = await reqMod.default({
@@ -133,21 +160,19 @@ test('G-DATA-03: request() auto-injects unique high-entropy X-Trace-Id and expos
   })
 
   assert.equal(env.requests.length, 2)
-  const trace1 = env.requests[0].header['X-Trace-Id']
-  const trace2 = env.requests[1].header['X-Trace-Id']
-  assert.match(String(trace1 || ''), TRACE_ID_PATTERN)
-  assert.match(String(trace2 || ''), TRACE_ID_PATTERN)
-  assert.notEqual(trace1, trace2)
-  assert.equal(r1.traceId, trace1)
-  assert.equal(r2.traceId, trace2)
+  assertNoClientTraceHeader(env.requests[0].header)
+  assertNoClientTraceHeader(env.requests[1].header)
+  assert.equal(r1.traceId, '01938000-0000-7000-8000-000000000001')
+  assert.equal(r2.traceId, '01938000-0000-7000-8000-000000000002')
 })
 
-test('G-DATA-03: request() preserves caller-supplied X-Trace-Id verbatim and keeps same X-Trace-Id on 401 replay', async () => {
+test('Single UUIDv7 authority: 401 refresh replay never sends client X-Trace-Id and adopts final server UUIDv7', async () => {
   const env = createWxMock()
   env.storage.set('token', 'expired-tok')
   env.storage.set('refresh-token', 'refresh-tok-1')
   globalThis.wx = env.wx
 
+  const finalServerTrace = '01938000-1111-7000-8000-abcdef012345'
   env.setRequestResponder(async (opts, idx) => {
     if (idx === 1) {
       return { statusCode: 401, data: JSON.stringify({ code: 401, msg: 'expired' }), header: {} }
@@ -166,32 +191,33 @@ test('G-DATA-03: request() preserves caller-supplied X-Trace-Id verbatim and kee
     return {
       statusCode: 200,
       data: JSON.stringify({ code: 0, msg: 'ok', data: { ok: true } }),
-      header: { 'X-Trace-Id': opts.header['X-Trace-Id'] },
+      header: { 'X-Trace-Id': finalServerTrace },
     }
   })
 
   const reqMod = loadTsModule('miniprogram/utils/request.ts', { globals: { wx: env.wx } })
-  const explicitTrace = 'trace-g-data-03-caller-0001'
   const resp = await reqMod.default({
     url: '/mojing/chat/sessions',
     method: 'GET',
-    header: { 'X-Trace-Id': explicitTrace },
+    header: { 'X-Trace-Id': 'spoofed-caller-trace' },
     custom: { showLoading: false, showError: false },
   })
 
   assert.equal(env.requests.length, 3)
-  assert.equal(env.requests[0].header['X-Trace-Id'], explicitTrace)
-  assert.equal(env.requests[2].header['X-Trace-Id'], explicitTrace)
-  assert.equal(resp.traceId, explicitTrace)
+  for (const r of env.requests) {
+    assertNoClientTraceHeader(r.header)
+  }
+  assert.equal(resp.traceId, finalServerTrace)
 })
 
-test('G-DATA-03: SSE chat stream injects stable X-Trace-Id across retry and records diagnostics traceId', async () => {
+test('Single UUIDv7 authority: SSE chat stream sends zero client X-Trace-Id and records server UUIDv7 from response headers', async () => {
   const env = createWxMock()
   env.storage.set('token', 'tok-sse')
   env.storage.set('refresh-token', 'rt-sse')
   globalThis.wx = env.wx
 
-  env.setRequestResponder(async (opts, idx, emitChunk) => {
+  const authoritativeSseTrace = '01938000-2222-7000-8000-fedcba987654'
+  env.setRequestResponder(async (opts, idx, emitChunk, emitHeaders) => {
     if (idx === 1) {
       return { statusCode: 401, data: '', header: {} }
     }
@@ -206,12 +232,13 @@ test('G-DATA-03: SSE chat stream injects stable X-Trace-Id across retry and reco
         header: {},
       }
     }
+    emitHeaders({ 'x-trace-id': authoritativeSseTrace })
     const ssePayload =
       `data: ${JSON.stringify({ type: 'chunk', data: { text: '你好' } })}\n\n` +
       `data: ${JSON.stringify({ type: 'done', data: {} })}\n\n`
     const buf = Uint8Array.from(Buffer.from(ssePayload, 'utf8')).buffer
     emitChunk(buf)
-    return { statusCode: 200, data: buf, header: {} }
+    return { statusCode: 200, data: buf, header: { 'X-Trace-Id': authoritativeSseTrace } }
   })
 
   const diagMod = loadTsModule('miniprogram/utils/sse-diagnostics.ts', { globals: { wx: env.wx } })
@@ -230,14 +257,13 @@ test('G-DATA-03: SSE chat stream injects stable X-Trace-Id across retry and reco
 
   assert.deepEqual(chunks, ['你好'])
   assert.equal(env.requests.length, 3)
-  const firstSseTrace = env.requests[0].header['X-Trace-Id']
-  const replayedSseTrace = env.requests[2].header['X-Trace-Id']
-  assert.match(String(firstSseTrace || ''), TRACE_ID_PATTERN)
-  assert.equal(replayedSseTrace, firstSseTrace)
-  assert.equal(diagMod.sseDiag.getLastTraceId(), firstSseTrace)
+  for (const r of env.requests) {
+    assertNoClientTraceHeader(r.header)
+  }
+  assert.equal(diagMod.sseDiag.getLastTraceId(), authoritativeSseTrace)
 })
 
-test('G-DATA-03 & G-SEC-03: all upload endpoints inject X-Trace-Id and cancelMemberAccount calls /mojing/user/cancel', async () => {
+test('Single UUIDv7 authority & G-SEC-03: upload endpoints send zero client X-Trace-Id and cancelMemberAccount calls /mojing/user/cancel', async () => {
   const env = createWxMock()
   env.storage.set('token', 'tok-upload')
   globalThis.wx = env.wx
@@ -257,21 +283,18 @@ test('G-DATA-03 & G-SEC-03: all upload endpoints inject X-Trace-Id and cancelMem
     wxApi: env.wx,
     filePath: 'wxfile://tmp/direct.jpg',
     url: 'https://example.test/api/mojing/media/assets/upload',
+    header: { 'X-Trace-Id': 'spoofed-upload-trace' },
   })
 
   assert.equal(env.uploads.length, 6)
-  const seen = new Set()
   for (const up of env.uploads) {
-    const tid = up.header['X-Trace-Id']
-    assert.match(String(tid || ''), TRACE_ID_PATTERN)
-    seen.add(tid)
+    assertNoClientTraceHeader(up.header)
   }
-  assert.equal(seen.size, 6)
 
   assert.equal(typeof memberMod.cancelMemberAccount, 'function')
   await memberMod.cancelMemberAccount()
   const cancelReq = env.requests.at(-1)
   assert.ok(String(cancelReq.url).endsWith('/api/mojing/user/cancel'))
   assert.equal(cancelReq.method, 'POST')
-  assert.match(String(cancelReq.header['X-Trace-Id'] || ''), TRACE_ID_PATTERN)
+  assertNoClientTraceHeader(cancelReq.header)
 })

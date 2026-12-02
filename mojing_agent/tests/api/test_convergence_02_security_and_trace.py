@@ -536,7 +536,7 @@ def test_g_data_03_hardware_streaming_and_skincare_research_preserve_trace_id(
         _HardwareChunkBatcher,
         _publish_hardware_dialogue_changed,
     )
-    from Mojing.tools.skincare_cabinet import ResearchSkincareProductTool
+    from Mojing.tools.skincare_cabinet import MutateSkincareCabinetTool
 
     upstream_trace = "trace-g-data-03-hw-cabinet-9988"
     published: list[dict[str, object]] = []
@@ -569,20 +569,30 @@ def test_g_data_03_hardware_streaming_and_skincare_research_preserve_trace_id(
         assert batcher._fields["trace_id"] == upstream_trace
         assert published[0]["trace_id"] == upstream_trace
 
-        tool = ResearchSkincareProductTool(
+        submitted_tasks: list[object] = []
+
+        async def _capture_submit(task_env):
+            submitted_tasks.append(task_env)
+            return "q-1"
+
+        tool = MutateSkincareCabinetTool(
+            cabinet_repo=SimpleNamespace(),
             image_repo=SimpleNamespace(get_latest=AsyncMock(return_value="")),
             runtime_task_repo=None,
-            dedupe_window_s=0,
+            runtime_services=SimpleNamespace(submit_task=_capture_submit),
         )
-        env = asyncio.run(
-            tool.prepare_task(
+        res = asyncio.run(
+            tool.execute(
+                action="research_and_add",
                 brand="CeraVe",
                 product_name="PM乳",
                 tenant_key="u1",
                 session_key="s1",
             )
         )
-        assert env.trace_id == upstream_trace
+        assert res.ok is True
+        assert len(submitted_tasks) == 1
+        assert submitted_tasks[0].trace_id == upstream_trace
     finally:
         reset(token)
 

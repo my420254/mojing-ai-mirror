@@ -25,8 +25,8 @@ def _fact_turn() -> list:
             content="",
             tool_calls=[{
                 "id": "c1",
-                "name": "lookup_skincare_cabinet_product_status",
-                "args": {"brand": "修丽可", "product_name": "色修"},
+                "name": "list_skincare_cabinet",
+                "args": {"scope": "in_cabinet"},
             }],
         ),
         ToolResultMessage(

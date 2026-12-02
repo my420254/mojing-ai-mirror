@@ -181,6 +181,10 @@ class GenerateSkinDiaryTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
+        is_device = str(task.session_key or "").startswith("main:") or bool(
+            (task.payload or {}).get("device_id")
+        )
+        tail = "完成后我会同步告诉你。" if is_device else "完成后可以在肌肤日记页面查看。"
         return tool_submitted(
             tool=self.name,
             task_id=task.task_id,
@@ -188,8 +192,7 @@ class GenerateSkinDiaryTool(Tool):
             estimated_minutes=self._estimated_total_min,
             where="肌肤日记卡片",
             message_focus=(
-                f"新版肌肤日记已提交生成，预计 {self._estimated_total_min} 分钟内完成，"
-                "完成后可以在肌肤日记页面查看。"
+                f"新版肌肤日记已提交生成，预计 {self._estimated_total_min} 分钟内完成，{tail}"
             ),
             card=task_card(
                 card_id=f"skin_diary:task:{task.task_id}",

@@ -21,10 +21,7 @@ from Mojing.harness.tool_gates import (
 from Mojing.runtime.executors.deep_report import make_deep_research_executor
 from Mojing.runtime.executors.skin_diary import _bind_cabinet_products_to_steps
 from Mojing.runtime.task_protocol import TaskEnvelope
-from Mojing.tools.skincare_cabinet import (
-    DeleteSkincareCabinetProductTool,
-    ReplaceSkincareCabinetProductTool,
-)
+from Mojing.tools.skincare_cabinet import MutateSkincareCabinetTool
 
 
 class _FakeConn:
@@ -239,11 +236,12 @@ class _FakeSideEffectBuffer:
 
 def test_delete_cabinet_tool_requires_hitl_confirmation() -> None:
     repo = _FakeCabinetRepo({"id": "cab_yxj_01", "brand": "珂润", "product_name": "洁颜泡沫"})
-    tool = DeleteSkincareCabinetProductTool(cabinet_repo=repo)  # type: ignore[arg-type]
+    tool = MutateSkincareCabinetTool(cabinet_repo=repo)  # type: ignore[arg-type]
     buf = _FakeSideEffectBuffer()
 
     res_wait = asyncio.run(
         tool.execute(
+            action="delete",
             product_id="cab_yxj_01",
             reason="用完了",
             user_confirmed=False,
@@ -261,6 +259,7 @@ def test_delete_cabinet_tool_requires_hitl_confirmation() -> None:
     # Now user confirms -> staged deletion
     res_staged = asyncio.run(
         tool.execute(
+            action="delete",
             product_id="cab_yxj_01",
             reason="用完了",
             user_confirmed=True,
@@ -279,6 +278,7 @@ def test_delete_cabinet_tool_requires_hitl_confirmation() -> None:
     # Direct execution without side_effect_buffer
     res_direct = asyncio.run(
         tool.execute(
+            action="delete",
             product_id="cab_yxj_01",
             reason="用完了",
             user_confirmed=True,
@@ -573,12 +573,12 @@ def test_delete_and_replace_cabinet_tools_support_app_and_device_voice_hitl() ->
             }
 
     repo = _StubCabinetRepo()
-    delete_tool = DeleteSkincareCabinetProductTool(cabinet_repo=repo)  # type: ignore[arg-type]
-    replace_tool = ReplaceSkincareCabinetProductTool(cabinet_repo=repo)  # type: ignore[arg-type]
+    mut_tool = MutateSkincareCabinetTool(cabinet_repo=repo)  # type: ignore[arg-type]
 
     # Delete HITL on device emits spoken prompt and omits clickable app card
     del_device = asyncio.run(
-        delete_tool.execute(
+        mut_tool.execute(
+            action="delete",
             product_id="prod_old",
             reason="用完了",
             user_confirmed=False,
@@ -594,7 +594,8 @@ def test_delete_and_replace_cabinet_tools_support_app_and_device_voice_hitl() ->
 
     # Delete HITL on app includes decision_card
     del_app = asyncio.run(
-        delete_tool.execute(
+        mut_tool.execute(
+            action="delete",
             product_id="prod_old",
             reason="用完了",
             user_confirmed=False,
@@ -607,8 +608,9 @@ def test_delete_and_replace_cabinet_tools_support_app_and_device_voice_hitl() ->
 
     # Replace HITL on app vs device
     rep_app = asyncio.run(
-        replace_tool.execute(
-            old_product_id="prod_old",
+        mut_tool.execute(
+            action="replace",
+            product_id="prod_old",
             new_brand="芙丽芳丝",
             new_product_name="净润洗面霜",
             category="洁面",
@@ -623,8 +625,9 @@ def test_delete_and_replace_cabinet_tools_support_app_and_device_voice_hitl() ->
     assert repo.replaced_calls == []
 
     rep_device = asyncio.run(
-        replace_tool.execute(
-            old_product_id="prod_old",
+        mut_tool.execute(
+            action="replace",
+            product_id="prod_old",
             new_brand="芙丽芳丝",
             new_product_name="净润洗面霜",
             category="洁面",
@@ -640,8 +643,9 @@ def test_delete_and_replace_cabinet_tools_support_app_and_device_voice_hitl() ->
 
     # Replace confirmed commits atomic replacement
     rep_done = asyncio.run(
-        replace_tool.execute(
-            old_product_id="prod_old",
+        mut_tool.execute(
+            action="replace",
+            product_id="prod_old",
             new_brand="芙丽芳丝",
             new_product_name="净润洗面霜",
             category="洁面",

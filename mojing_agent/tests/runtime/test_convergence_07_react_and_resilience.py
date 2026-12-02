@@ -41,7 +41,7 @@ def test_g_loop_01_parallel_readonly_tools_including_retrieve_evidence() -> None
 
     t_ev = _SlowReadTool("retrieve_evidence", 0.08)
     t_w = _SlowReadTool("query_weather", 0.08)
-    t_cab = _SlowReadTool("list_skincare_cabinet_products", 0.08)
+    t_cab = _SlowReadTool("list_skincare_cabinet", 0.08)
 
     assert t_ev.concurrency_safe_for({}) is True
 
@@ -58,7 +58,7 @@ def test_g_loop_01_parallel_readonly_tools_including_retrieve_evidence() -> None
                     tool_calls=[
                         {"id": "c1", "name": "retrieve_evidence", "args": {"query": "泛红"}},
                         {"id": "c2", "name": "query_weather", "args": {"location": "上海"}},
-                        {"id": "c3", "name": "list_skincare_cabinet_products", "args": {"scope": "in_cabinet"}},
+                        {"id": "c3", "name": "list_skincare_cabinet", "args": {"scope": "in_cabinet"}},
                     ],
                 )
                 return

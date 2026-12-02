@@ -80,7 +80,7 @@ func (h *Handler) createPairingSession(c *gin.Context) {
 		}
 	}
 	token := "pair_" + randomToken()
-	sessionID := uuid.NewString()
+	sessionID := uuid.Must(uuid.NewV7()).String()
 	traceID := c.GetHeader("X-Trace-Id")
 	ttl := pairingSessionTTLSeconds()
 	var id, uid, status string

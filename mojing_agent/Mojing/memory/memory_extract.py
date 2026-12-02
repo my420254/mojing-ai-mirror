@@ -57,18 +57,49 @@ _SKIN_MEMORY_CURSOR_BLOCK = "memory_skin_cursor"
 _SKIN_TREND_SKIP_NOTE = "本轮皮肤画像无新增，severity 时间线维持现状（不要仅为刷新趋势而新建/改写 skin 条目）"
 
 
-async def _retrieve_memories(memory: Any, *, top_k: int) -> list[Any]:
+async def _retrieve_memories(
+    memory: Any, *, query: str = "", top_k: int
+) -> list[Any]:
     retrieve_fn = memory.retrieve
     try:
         params = inspect.signature(retrieve_fn).parameters
-        supports_include = "include_records" in params or any(
+        has_var_kw = any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
         )
+        supports_include = "include_records" in params or has_var_kw
+        supports_query = "query" in params or has_var_kw
+        supports_touch = "touch" in params or has_var_kw
     except (TypeError, ValueError):
         supports_include = False
-    if supports_include:
-        return await retrieve_fn(top_k=top_k, include_records=False)
-    return await retrieve_fn(top_k=top_k)
+        supports_query = False
+        supports_touch = False
+
+    async def _call(q_val: str) -> list[Any]:
+        kw: dict[str, Any] = {"top_k": top_k}
+        if supports_include:
+            kw["include_records"] = False
+        if supports_touch:
+            kw["touch"] = False
+        if supports_query and q_val:
+            kw["query"] = q_val
+        return list(await retrieve_fn(**kw))
+
+    clean_q = str(query or "").strip()
+    if not clean_q or not supports_query:
+        return await _call("")
+    primary = await _call(clean_q)
+    if len(primary) >= top_k:
+        return primary[:top_k]
+    seen_keys = {getattr(m, "key", None) for m in primary}
+    fallback = await _call("")
+    for item in fallback:
+        k = getattr(item, "key", None)
+        if k not in seen_keys:
+            seen_keys.add(k)
+            primary.append(item)
+            if len(primary) >= top_k:
+                break
+    return primary
 
 
 async def _resolve_skin_injection(
@@ -341,10 +372,12 @@ async def _run_extraction(
         )
     memory = AgentMemory(db=db, tenant_key=tenant_key, source=source)
     await retain_exact_records(memory, dropped_messages)
-    current_memories = await _retrieve_memories(memory, top_k=_MAX_MEMORY_SLOTS)
+    chunk_text = _messages_to_text(dropped_messages)
+    current_memories = await _retrieve_memories(
+        memory, query=chunk_text[:600], top_k=_MAX_MEMORY_SLOTS
+    )
     memory_before = _memory_snapshot(current_memories, source=source)
 
-    chunk_text = _messages_to_text(dropped_messages)
     if not chunk_text.strip():
         return MemoryExtractionOutcome(
             memory_before=memory_before,

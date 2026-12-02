@@ -97,7 +97,7 @@ func (a *Authenticator) passwordRegister(c *gin.Context) {
 		httpx.AppJSON(c, nil, err)
 		return
 	}
-	userID, identityID := uuid.NewString(), uuid.NewString()
+	userID, identityID := uuid.Must(uuid.NewV7()).String(), uuid.Must(uuid.NewV7()).String()
 	platform := normalizePlatform(body.ClientPlatform)
 	ctx := c.Request.Context()
 	tx, err := a.pool.Begin(ctx)
@@ -290,7 +290,7 @@ func (a *Authenticator) issueToken(ctx context.Context, userID, identityID, plat
 		  (id, user_id, identity_id, client_id, client_platform, access_token_hash, refresh_token_hash,
 		   access_expires_at, refresh_expires_at, last_ip, last_user_agent)
 		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::inet,$11)`,
-		uuid.NewString(), userID, nullUUID(identityID), clientID, platform,
+		uuid.Must(uuid.NewV7()).String(), userID, nullUUID(identityID), clientID, platform,
 		HashSecret(access), HashSecret(refresh), accessExp, refreshExp, ip, ua); err != nil {
 		return nil, err
 	}

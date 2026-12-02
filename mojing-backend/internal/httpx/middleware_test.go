@@ -22,6 +22,9 @@ func newTestEngine(token string) (*gin.Engine, *bool) {
 		called = true
 		AgentJSON(c, gin.H{"ok": true}, nil)
 	})
+	engine.GET("/api/mojing/ping", func(c *gin.Context) {
+		JSON(c, gin.H{"ok": true}, nil)
+	})
 	engine.GET("/panic", func(*gin.Context) { panic("boom") })
 	return engine, &called
 }
@@ -86,6 +89,35 @@ func TestTraceIDEchoedAndGenerated(t *testing.T) {
 		if got := rec.Header().Get("X-Trace-Id"); got == hostile || len(got) != 36 {
 			t.Fatalf("hostile trace %q reused as %q", hostile, got)
 		}
+	}
+}
+
+func TestPublicIngressAlwaysMintsFreshUUIDv7TraceID(t *testing.T) {
+	engine, _ := newTestEngine("s3cret")
+
+	req1 := httptest.NewRequest(http.MethodGet, "/api/mojing/ping", nil)
+	req1.Header.Set("X-Trace-Id", "spoofed-duplicate-trace-001")
+	rec1 := httptest.NewRecorder()
+	engine.ServeHTTP(rec1, req1)
+
+	req2 := httptest.NewRequest(http.MethodGet, "/api/mojing/ping", nil)
+	req2.Header.Set("X-Trace-Id", "spoofed-duplicate-trace-001")
+	rec2 := httptest.NewRecorder()
+	engine.ServeHTTP(rec2, req2)
+
+	t1 := rec1.Header().Get("X-Trace-Id")
+	t2 := rec2.Header().Get("X-Trace-Id")
+	if t1 == "spoofed-duplicate-trace-001" || t2 == "spoofed-duplicate-trace-001" {
+		t.Fatalf("public ingress trusted client X-Trace-Id: t1=%q t2=%q", t1, t2)
+	}
+	if len(t1) != 36 || t1[14] != '7' || len(t2) != 36 || t2[14] != '7' {
+		t.Fatalf("expected 36-char UUIDv7 traces, got t1=%q t2=%q", t1, t2)
+	}
+	if t1 == t2 {
+		t.Fatalf("duplicate public UUIDv7 trace generated: %q", t1)
+	}
+	if got := platform.NewUUIDv7(); len(got) != 36 || got[14] != '7' {
+		t.Fatalf("platform.NewUUIDv7() = %q, want RFC9562 v7 UUID", got)
 	}
 }
 

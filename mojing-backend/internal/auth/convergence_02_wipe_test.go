@@ -319,8 +319,10 @@ func TestCancelAccountRealPostgresRedisTOSAndAgentWipeEndToEnd(t *testing.T) {
 	if wipedUser != userID {
 		t.Fatalf("agentWiper user_id = %q, want %q", wipedUser, userID)
 	}
-	if seenTrace != "trace-cancel-real-03" || seenAuth != "Bearer wipe-tok-02" {
-		t.Fatalf("agentWiper headers mismatch: trace=%q auth=%q", seenTrace, seenAuth)
+	echoedTrace := rec.Header().Get("X-Trace-Id")
+	parsedTrace, traceErr := uuid.Parse(seenTrace)
+	if traceErr != nil || parsedTrace.Version() != 7 || seenTrace == "trace-cancel-real-03" || seenTrace != echoedTrace || seenAuth != "Bearer wipe-tok-02" {
+		t.Fatalf("agentWiper headers mismatch: seenTrace=%q echoed=%q err=%v auth=%q", seenTrace, echoedTrace, traceErr, seenAuth)
 	}
 	if !slices.Contains(tosSpy.deletedKeys, tosKey) {
 		t.Fatalf("expected TOS object %q deleted, got %v", tosKey, tosSpy.deletedKeys)

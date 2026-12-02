@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 import math
+import re
 import uuid
-from collections.abc import Sequence
+import weakref
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,10 +17,51 @@ from loguru import logger
 
 from Mojing.agent.semantic_router import aencode_semantic_text
 from Mojing.infra.json_utils import parse_json_dict as parse_json
+from Mojing.infra.uuid_utils import new_uuid7_hex
 from Mojing.memory.base import Memory, MemoryItem
 from Mojing.memory.exact_records import format_pinned_records, is_exact_record_topic
-from Mojing.rag.zh_tokenizer import BM25
+from Mojing.rag.zh_tokenizer import BM25, tokenize_rag_terms
 from Mojing.storage.postgres_database import PostgresDatabase
+
+_ACTIVE_MEMORY_TX_CONN: ContextVar[Any | None] = ContextVar(
+    "_ACTIVE_MEMORY_TX_CONN", default=None
+)
+
+
+def _has_readonly_pool(db: Any) -> bool:
+    if db is None:
+        return False
+    return callable(
+        getattr(type(db), "acquire_readonly", None)
+        or getattr(db, "__dict__", {}).get("acquire_readonly")
+    )
+
+
+def _escape_like_term(term: str) -> str:
+    return (
+        term.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+
+def _build_lexical_ilike_patterns(query: str, *, max_terms: int = 8) -> list[str]:
+    clean = str(query or "").strip()
+    if not clean:
+        return []
+    tokens = tokenize_rag_terms(clean)
+    if not tokens:
+        tokens = re.findall(r"[\u4e00-\u9fff]{2,8}|[A-Za-z0-9]{2,24}", clean.lower())
+    deduped: list[tuple[int, int, str]] = []
+    seen: set[str] = set()
+    for idx, tok in enumerate(tokens):
+        t = str(tok or "").strip()
+        if len(t) < 2 or t in seen:
+            continue
+        seen.add(t)
+        deduped.append((-len(t), idx, t))
+    deduped.sort()
+    return [f"%{_escape_like_term(t)}%" for _, _, t in deduped[:max_terms]]
 
 MEMORY_STATE_ACTIVE = "active"
 MEMORY_STATE_OUTDATED = "outdated"
@@ -227,13 +272,131 @@ class AgentMemory(Memory):
         self._touch_flush_task: asyncio.Task[Any] | None = None
         self._touch_semaphore: asyncio.Semaphore | None = None
         self._touch_loop: asyncio.AbstractEventLoop | None = None
+        self._ephemeral_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
+
+    @asynccontextmanager
+    async def _acquire_rw(self) -> AsyncIterator[Any]:
+        bound = _ACTIVE_MEMORY_TX_CONN.get()
+        if bound is not None:
+            yield bound
+            return
+        async with self._db.acquire() as conn:
+            yield conn
+
+    @asynccontextmanager
+    async def _acquire_ro(self) -> AsyncIterator[Any]:
+        bound = _ACTIVE_MEMORY_TX_CONN.get()
+        if bound is not None:
+            yield bound
+            return
+        if _has_readonly_pool(self._db):
+            async with self._db.acquire_readonly(tenant_key=self._tenant_key) as conn:
+                yield conn
+            return
+        async with self._db.acquire() as conn:
+            yield conn
+
+    @asynccontextmanager
+    async def topic_lock(self, topic: str) -> AsyncIterator[None]:
+        lock_key = f"{self._tenant_key}:{self._source}:{str(topic or '').strip()}"
+        bound = _ACTIVE_MEMORY_TX_CONN.get()
+        if bound is not None:
+            tx_fn = getattr(bound, "transaction", None)
+            if callable(tx_fn):
+                await bound.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext($1))", lock_key
+                )
+            yield
+            return
+        async with self._db.acquire() as conn:
+            tx_fn = getattr(conn, "transaction", None)
+            if callable(tx_fn):
+                async with tx_fn():
+                    await conn.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext($1))", lock_key
+                    )
+                    tok = _ACTIVE_MEMORY_TX_CONN.set(conn)
+                    try:
+                        yield
+                    finally:
+                        _ACTIVE_MEMORY_TX_CONN.reset(tok)
+            else:
+                guard = self._ephemeral_locks.get(lock_key)
+                if guard is None:
+                    guard = asyncio.Lock()
+                    self._ephemeral_locks[lock_key] = guard
+                async with guard:
+                    tok = _ACTIVE_MEMORY_TX_CONN.set(conn)
+                    try:
+                        yield
+                    finally:
+                        _ACTIVE_MEMORY_TX_CONN.reset(tok)
+
+    async def find_similar_active_topic(
+        self,
+        *,
+        query_text: str,
+        memory_type: str,
+        exclude_key: str = "",
+        min_similarity: float = 0.90,
+    ) -> MemoryItem | None:
+        clean_type = str(memory_type or "").strip()
+        if not clean_type or clean_type == "record" or not str(query_text or "").strip():
+            return None
+        vec_lit = await _aencode_pgvector(str(query_text).strip())
+        if not vec_lit:
+            return None
+        async with self._acquire_ro() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT topic, description, content, memory_type, state,
+                       importance, metadata_json,
+                       (1.0 - (embedding <=> $5::vector)) AS sim_score
+                FROM agent.agent_memory_entries
+                WHERE user_id = $1
+                  AND source = $2
+                  AND deleted = false
+                  AND state = 'active'
+                  AND memory_type = $3
+                  AND memory_type <> 'record'
+                  AND topic <> $4
+                  AND embedding IS NOT NULL
+                  AND (1.0 - (embedding <=> $5::vector)) >= $6
+                ORDER BY embedding <=> $5::vector ASC
+                LIMIT 3
+                """,
+                self._tenant_key,
+                self._source,
+                clean_type,
+                str(exclude_key or "").strip(),
+                vec_lit,
+                float(min_similarity),
+            )
+        for r in rows:
+            t = str(_rec_get(r, "topic", "") or "").strip()
+            if not t or is_exact_record_topic(t):
+                continue
+            meta = parse_json(_rec_get(r, "metadata_json"))
+            meta["memory_type"] = _rec_get(r, "memory_type", clean_type)
+            meta["state"] = _rec_get(r, "state", MEMORY_STATE_ACTIVE)
+            meta["importance"] = _clamp_importance(_rec_get(r, "importance", 3))
+            meta["vec_score"] = float(_rec_get(r, "sim_score", 0.0) or 0.0)
+            return MemoryItem(
+                key=t,
+                content=_rec_get(r, "content", ""),
+                description=_rec_get(r, "description", "") or "",
+                metadata=meta,
+            )
+        return None
 
     async def get_active(self, key: str) -> MemoryItem | None:
         clean_key = str(key or "").strip()
         if not clean_key:
             return None
         memory_id = _memory_id(self._tenant_key, self._source, clean_key)
-        async with self._db.acquire() as conn:
+        async with self._acquire_ro() as conn:
             rows = await conn.fetch(
                 """
                 SELECT topic, description, content, memory_type, state,
@@ -266,7 +429,7 @@ class AgentMemory(Memory):
             return False
         old_id = _memory_id(self._tenant_key, self._source, clean_old)
         new_id = _memory_id(self._tenant_key, self._source, clean_new)
-        async with self._db.acquire() as conn:
+        async with self._acquire_rw() as conn:
             rows = await conn.fetch(
                 """
                 SELECT content, description, memory_type, state, valid_from,
@@ -320,87 +483,88 @@ class AgentMemory(Memory):
         eff_importance = _clamp_importance(meta.get("importance", importance))
         emb_vec = await _aencode_pgvector(f"{key} {description} {content}".strip())
 
-        async with self._db.acquire() as conn:
-            existing_rows = await conn.fetch(
-                """
-                SELECT content, description, memory_type, state, valid_from,
-                       importance, metadata_json, embedding::text AS embedding_text, created_at
-                FROM agent.agent_memory_entries
-                WHERE memory_id = $1 AND deleted = false
-                LIMIT 1
-                """,
-                memory_id,
-            )
-            existing = existing_rows[0] if existing_rows else None
-            existing_content = (
-                _rec_get(existing, "content", "") if existing is not None else ""
-            )
-            existing_state = (
-                _rec_get(existing, "state", MEMORY_STATE_ACTIVE)
-                if existing is not None
-                else None
-            )
-            keep_valid_from = (
-                existing is not None
-                and existing_state == MEMORY_STATE_ACTIVE
-                and existing_content == content
-            )
+        async with self.topic_lock(key):
+            async with self._acquire_rw() as conn:
+                existing_rows = await conn.fetch(
+                    """
+                    SELECT content, description, memory_type, state, valid_from,
+                           importance, metadata_json, embedding::text AS embedding_text, created_at
+                    FROM agent.agent_memory_entries
+                    WHERE memory_id = $1 AND deleted = false
+                    LIMIT 1
+                    """,
+                    memory_id,
+                )
+                existing = existing_rows[0] if existing_rows else None
+                existing_content = (
+                    _rec_get(existing, "content", "") if existing is not None else ""
+                )
+                existing_state = (
+                    _rec_get(existing, "state", MEMORY_STATE_ACTIVE)
+                    if existing is not None
+                    else None
+                )
+                keep_valid_from = (
+                    existing is not None
+                    and existing_state == MEMORY_STATE_ACTIVE
+                    and existing_content == content
+                )
 
-            if (
-                existing is not None
-                and existing_state == MEMORY_STATE_ACTIVE
-                and existing_content != content
-            ):
-                await self._insert_outdated_snapshot(conn, memory_id, key, existing)
+                if (
+                    existing is not None
+                    and existing_state == MEMORY_STATE_ACTIVE
+                    and existing_content != content
+                ):
+                    await self._insert_outdated_snapshot(conn, memory_id, key, existing)
 
-            meta.pop("conflict_candidate", None)
-            meta.pop("conflict_reason", None)
-            new_valid_from = _rec_get(existing, "valid_from") if keep_valid_from else None
-            await conn.execute(
-                """
-                INSERT INTO agent.agent_memory_entries
-                    (memory_id, user_id, tenant_key, source, memory_type,
-                     topic, description, content, token_count, metadata_json,
-                     state, valid_from, valid_to, superseded_by, importance, embedding,
-                     created_at, updated_at, deleted)
-                VALUES
-                    ($1, $2, $2, $3, $4,
-                     $5, $6, $7, $8, $9::jsonb,
-                     'active', now(), NULL, NULL, $10, $11::vector,
-                     now(), now(), false)
-                ON CONFLICT (memory_id) DO UPDATE SET
-                    description = EXCLUDED.description,
-                    content = EXCLUDED.content,
-                    memory_type = EXCLUDED.memory_type,
-                    token_count = EXCLUDED.token_count,
-                    metadata_json = EXCLUDED.metadata_json,
-                    state = 'active',
-                    valid_from = COALESCE($12, now()),
-                    valid_to = NULL,
-                    superseded_by = NULL,
-                    importance = EXCLUDED.importance,
-                    embedding = COALESCE(EXCLUDED.embedding, agent.agent_memory_entries.embedding),
-                    updated_at = now(),
-                    deleted = false
-                """,
-                memory_id,
-                self._tenant_key,
-                self._source,
-                memory_type,
-                key,
-                description,
-                content,
-                token_count,
-                json.dumps(meta, ensure_ascii=False, default=str),
-                eff_importance,
-                emb_vec,
-                new_valid_from,
-            )
+                meta.pop("conflict_candidate", None)
+                meta.pop("conflict_reason", None)
+                new_valid_from = _rec_get(existing, "valid_from") if keep_valid_from else None
+                await conn.execute(
+                    """
+                    INSERT INTO agent.agent_memory_entries
+                        (memory_id, user_id, tenant_key, source, memory_type,
+                         topic, description, content, token_count, metadata_json,
+                         state, valid_from, valid_to, superseded_by, importance, embedding,
+                         created_at, updated_at, deleted)
+                    VALUES
+                        ($1, $2, $2, $3, $4,
+                         $5, $6, $7, $8, $9::jsonb,
+                         'active', now(), NULL, NULL, $10, $11::vector,
+                         now(), now(), false)
+                    ON CONFLICT (memory_id) DO UPDATE SET
+                        description = EXCLUDED.description,
+                        content = EXCLUDED.content,
+                        memory_type = EXCLUDED.memory_type,
+                        token_count = EXCLUDED.token_count,
+                        metadata_json = EXCLUDED.metadata_json,
+                        state = 'active',
+                        valid_from = COALESCE($12, now()),
+                        valid_to = NULL,
+                        superseded_by = NULL,
+                        importance = EXCLUDED.importance,
+                        embedding = COALESCE(EXCLUDED.embedding, agent.agent_memory_entries.embedding),
+                        updated_at = now(),
+                        deleted = false
+                    """,
+                    memory_id,
+                    self._tenant_key,
+                    self._source,
+                    memory_type,
+                    key,
+                    description,
+                    content,
+                    token_count,
+                    json.dumps(meta, ensure_ascii=False, default=str),
+                    eff_importance,
+                    emb_vec,
+                    new_valid_from,
+                )
 
     async def _insert_outdated_snapshot(
         self, conn: Any, memory_id: str, key: str, existing: Any
     ) -> None:
-        hist_id = f"{memory_id}:hist:{uuid.uuid4().hex[:12]}"
+        hist_id = f"{memory_id}:hist:{new_uuid7_hex()}"
         old_valid_from = _rec_get(existing, "valid_from") or _rec_get(
             existing, "created_at"
         )
@@ -452,30 +616,31 @@ class AgentMemory(Memory):
             "conflict_candidate": candidate_content,
             "conflict_reason": reason,
         }
-        async with self._db.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT metadata_json FROM agent.agent_memory_entries
-                WHERE memory_id = $1 AND deleted = false AND state = 'active'
-                LIMIT 1
-                """,
-                memory_id,
-            )
-            if not rows:
-                return False
-            old_meta = parse_json(_rec_get(rows[0], "metadata_json"))
-            old_meta.update(patch)
-            await conn.execute(
-                """
-                UPDATE agent.agent_memory_entries
-                SET state = 'conflicted',
-                    metadata_json = $2::jsonb,
-                    updated_at = now()
-                WHERE memory_id = $1 AND deleted = false
-                """,
-                memory_id,
-                json.dumps(old_meta, ensure_ascii=False, default=str),
-            )
+        async with self.topic_lock(key):
+            async with self._acquire_rw() as conn:
+                rows = await conn.fetch(
+                    """
+                    SELECT metadata_json FROM agent.agent_memory_entries
+                    WHERE memory_id = $1 AND deleted = false AND state = 'active'
+                    LIMIT 1
+                    """,
+                    memory_id,
+                )
+                if not rows:
+                    return False
+                old_meta = parse_json(_rec_get(rows[0], "metadata_json"))
+                old_meta.update(patch)
+                await conn.execute(
+                    """
+                    UPDATE agent.agent_memory_entries
+                    SET state = 'conflicted',
+                        metadata_json = $2::jsonb,
+                        updated_at = now()
+                    WHERE memory_id = $1 AND deleted = false
+                    """,
+                    memory_id,
+                    json.dumps(old_meta, ensure_ascii=False, default=str),
+                )
         return True
 
     async def resolve_conflict(
@@ -487,61 +652,63 @@ class AgentMemory(Memory):
         importance: int | None = None,
     ) -> None:
         memory_id = _memory_id(self._tenant_key, self._source, key)
-        async with self._db.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT content, description, memory_type, state, valid_from,
-                       importance, metadata_json, embedding::text AS embedding_text, created_at
-                FROM agent.agent_memory_entries
-                WHERE memory_id = $1 AND deleted = false
-                LIMIT 1
-                """,
-                memory_id,
-            )
-            existing = rows[0] if rows else None
-            eff_desc = (
-                description
-                if description is not None
-                else (_rec_get(existing, "description", "") or "")
-            )
-            eff_imp = _clamp_importance(
-                importance
-                if importance is not None
-                else _rec_get(existing, "importance", 3)
-            )
-            meta = parse_json(_rec_get(existing, "metadata_json"))
-            meta.pop("conflict_candidate", None)
-            meta.pop("conflict_reason", None)
-            if existing is not None and _rec_get(existing, "content", "") != chosen_content:
-                await self._insert_outdated_snapshot(conn, memory_id, key, existing)
-            emb_vec = await _aencode_pgvector(f"{key} {eff_desc} {chosen_content}".strip())
-            await conn.execute(
-                """
-                UPDATE agent.agent_memory_entries
-                SET content = $2,
-                    description = $3,
-                    token_count = $4,
-                    metadata_json = $5::jsonb,
-                    state = 'active',
-                    valid_from = now(),
-                    valid_to = NULL,
-                    superseded_by = NULL,
-                    importance = $6,
-                    embedding = COALESCE($7::vector, embedding),
-                    updated_at = now()
-                WHERE memory_id = $1 AND deleted = false
-                """,
-                memory_id,
-                chosen_content,
-                eff_desc,
-                len(chosen_content.split()),
-                json.dumps(meta, ensure_ascii=False, default=str),
-                eff_imp,
-                emb_vec,
-            )
+        emb_vec: str | None = None
+        async with self.topic_lock(key):
+            async with self._acquire_rw() as conn:
+                rows = await conn.fetch(
+                    """
+                    SELECT content, description, memory_type, state, valid_from,
+                           importance, metadata_json, embedding::text AS embedding_text, created_at
+                    FROM agent.agent_memory_entries
+                    WHERE memory_id = $1 AND deleted = false
+                    LIMIT 1
+                    """,
+                    memory_id,
+                )
+                existing = rows[0] if rows else None
+                eff_desc = (
+                    description
+                    if description is not None
+                    else (_rec_get(existing, "description", "") or "")
+                )
+                eff_imp = _clamp_importance(
+                    importance
+                    if importance is not None
+                    else _rec_get(existing, "importance", 3)
+                )
+                meta = parse_json(_rec_get(existing, "metadata_json"))
+                meta.pop("conflict_candidate", None)
+                meta.pop("conflict_reason", None)
+                if existing is not None and _rec_get(existing, "content", "") != chosen_content:
+                    await self._insert_outdated_snapshot(conn, memory_id, key, existing)
+                emb_vec = await _aencode_pgvector(f"{key} {eff_desc} {chosen_content}".strip())
+                await conn.execute(
+                    """
+                    UPDATE agent.agent_memory_entries
+                    SET content = $2,
+                        description = $3,
+                        token_count = $4,
+                        metadata_json = $5::jsonb,
+                        state = 'active',
+                        valid_from = now(),
+                        valid_to = NULL,
+                        superseded_by = NULL,
+                        importance = $6,
+                        embedding = COALESCE($7::vector, embedding),
+                        updated_at = now()
+                    WHERE memory_id = $1 AND deleted = false
+                    """,
+                    memory_id,
+                    chosen_content,
+                    eff_desc,
+                    len(chosen_content.split()),
+                    json.dumps(meta, ensure_ascii=False, default=str),
+                    eff_imp,
+                    emb_vec,
+                )
 
     async def get_history(self, key: str) -> list[dict[str, Any]]:
-        async with self._db.acquire() as conn:
+        async with self._acquire_ro() as conn:
             rows = await conn.fetch(
                 """
                 SELECT memory_id, topic, description, content, memory_type,
@@ -622,7 +789,7 @@ class AgentMemory(Memory):
             return len(victim_ids)
 
     async def list_exact_records(self) -> list[MemoryItem]:
-        async with self._db.acquire() as conn:
+        async with self._acquire_ro() as conn:
             rows = await conn.fetch(
                 """
                 SELECT topic, description, content, metadata_json
@@ -649,9 +816,15 @@ class AgentMemory(Memory):
         ]
 
     async def as_section(self, query: str = "", top_k: int = 20) -> str:
+        has_explicit_query = bool(str(query or "").strip())
         records, items = await asyncio.gather(
             self.list_exact_records(),
-            self.retrieve(query=query, top_k=top_k, include_records=False),
+            self.retrieve(
+                query=query,
+                top_k=top_k,
+                include_records=False,
+                touch=has_explicit_query,
+            ),
         )
         parts: list[str] = []
         pinned = format_pinned_records(records)
@@ -673,12 +846,15 @@ class AgentMemory(Memory):
         *,
         query_embedding: Any | None = None,
         min_relevance: float = 0.0,
+        touch: bool = True,
     ) -> list[MemoryItem]:
         records = await self.list_exact_records() if include_records else []
         record_keys = {item.key for item in records}
         q = str(query or "").strip()
         coarse_k = max(int(top_k) * 8, 80)
         salience_k = min(max(int(top_k) * 2, 16), 32)
+        lex_k = min(max(int(top_k) * 3, 24), 48)
+        lex_patterns = _build_lexical_ilike_patterns(q) if q else []
 
         vec_literal: str | None = None
         if q:
@@ -689,7 +865,7 @@ class AgentMemory(Memory):
             )
             vec_literal = _format_pgvector(q_vec)
 
-        async with self._db.acquire() as conn:
+        async with self._acquire_ro() as conn:
             if q and vec_literal:
                 rows = await conn.fetch(
                     """
@@ -738,14 +914,48 @@ class AgentMemory(Memory):
                     vec_literal,
                     salience_k,
                 )
-                if salience_rows:
-                    seen_topics = {_rec_get(r, "topic") for r in rows}
-                    rows = list(rows)
-                    for sr in salience_rows:
-                        t = _rec_get(sr, "topic")
-                        if t not in seen_topics:
-                            seen_topics.add(t)
-                            rows.append(sr)
+                lexical_rows = (
+                    await conn.fetch(
+                        """
+                        SELECT topic, description, content,
+                               state, valid_from, access_count, last_accessed_at,
+                               importance,
+                               CASE
+                                   WHEN embedding IS NOT NULL
+                                   THEN GREATEST(0.0, LEAST(1.0, 1.0 - (embedding <=> $3::vector)))
+                                   ELSE NULL::double precision
+                               END AS vec_score,
+                               COALESCE(last_accessed_at, last_referenced_at, updated_at, created_at) AS seen_at
+                        FROM agent.agent_memory_entries
+                        WHERE deleted = false
+                          AND state = 'active'
+                          AND memory_type <> 'record'
+                          AND user_id = $1
+                          AND source = $2
+                          AND (
+                              topic ILIKE ANY($4::text[])
+                              OR COALESCE(description, '') ILIKE ANY($4::text[])
+                              OR content ILIKE ANY($4::text[])
+                          )
+                        ORDER BY importance DESC, COALESCE(last_accessed_at, created_at) DESC
+                        LIMIT $5
+                        """,
+                        self._tenant_key,
+                        self._source,
+                        vec_literal,
+                        lex_patterns,
+                        lex_k,
+                    )
+                    if lex_patterns
+                    else []
+                )
+                seen_topics = {_rec_get(r, "topic") for r in rows}
+                rows = list(rows)
+                for extra in (*salience_rows, *lexical_rows):
+                    t = _rec_get(extra, "topic")
+                    if t not in seen_topics:
+                        seen_topics.add(t)
+                        rows.append(extra)
             else:
                 limit_n = coarse_k if q else int(top_k)
                 rows = await conn.fetch(
@@ -770,8 +980,41 @@ class AgentMemory(Memory):
                     self._source,
                     limit_n,
                 )
+                if q and lex_patterns:
+                    lexical_rows = await conn.fetch(
+                        """
+                        SELECT topic, description, content,
+                               state, valid_from, access_count, last_accessed_at,
+                               importance, NULL::double precision AS vec_score,
+                               COALESCE(last_accessed_at, last_referenced_at, updated_at, created_at) AS seen_at
+                        FROM agent.agent_memory_entries
+                        WHERE deleted = false
+                          AND state = 'active'
+                          AND memory_type <> 'record'
+                          AND user_id = $1
+                          AND source = $2
+                          AND (
+                              topic ILIKE ANY($3::text[])
+                              OR COALESCE(description, '') ILIKE ANY($3::text[])
+                              OR content ILIKE ANY($3::text[])
+                          )
+                        ORDER BY importance DESC, COALESCE(last_accessed_at, created_at) DESC
+                        LIMIT $4
+                        """,
+                        self._tenant_key,
+                        self._source,
+                        lex_patterns,
+                        lex_k,
+                    )
+                    seen_topics = {_rec_get(r, "topic") for r in rows}
+                    rows = list(rows)
+                    for extra in lexical_rows:
+                        t = _rec_get(extra, "topic")
+                        if t not in seen_topics:
+                            seen_topics.add(t)
+                            rows.append(extra)
         if not rows:
-            if records:
+            if records and touch:
                 self._schedule_touch([item.key for item in records])
             return records
         items = [
@@ -804,11 +1047,12 @@ class AgentMemory(Memory):
             )
         items = [item for item in items if item.key not in record_keys]
         merged = [*records, *items]
-        self._schedule_touch([item.key for item in merged])
+        if touch:
+            self._schedule_touch([item.key for item in merged])
         return merged
 
     async def delete(self, key: str) -> None:
-        async with self._db.acquire() as conn:
+        async with self._acquire_rw() as conn:
             await conn.execute(
                 """
                 UPDATE agent.agent_memory_entries
@@ -886,8 +1130,7 @@ class AgentMemory(Memory):
                 UPDATE agent.agent_memory_entries
                 SET access_count = COALESCE(access_count, 0) + 1,
                     last_accessed_at = now(),
-                    last_referenced_at = now(),
-                    updated_at = now()
+                    last_referenced_at = now()
                 WHERE user_id = $1
                   AND source = $2
                   AND topic = ANY($3::text[])

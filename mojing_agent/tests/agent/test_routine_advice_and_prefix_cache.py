@@ -201,17 +201,17 @@ class StandardLiteAndSessionLoopTests(unittest.IsolatedAsyncioTestCase):
                         content="",
                         tool_call_chunks=[
                             {"id": "tc1", "name": "query_weather", "args": '{"location":"沈阳"}', "index": 0},
-                            {"id": "tc2", "name": "list_skincare_cabinet_products", "args": '{"scope":"in_cabinet"}', "index": 1},
+                            {"id": "tc2", "name": "list_skincare_cabinet", "args": '{"scope":"in_cabinet"}', "index": 1},
                         ],
                     )
                 else:
                     yield AssistantMessageChunk(content="建议完毕。")
 
         w_tool = _DelayedTool("query_weather", 0.12)
-        c_tool = _DelayedTool("list_skincare_cabinet_products", 0.12)
+        c_tool = _DelayedTool("list_skincare_cabinet", 0.12)
         loop = MojingSessionLoop(
             llm=_MultiToolLLM(),
-            tool_registry=SimpleNamespace(_tools={"query_weather": w_tool, "list_skincare_cabinet_products": c_tool}),
+            tool_registry=SimpleNamespace(_tools={"query_weather": w_tool, "list_skincare_cabinet": c_tool}),
         )
 
         t0 = time.monotonic()
@@ -229,7 +229,7 @@ class StandardLiteAndSessionLoopTests(unittest.IsolatedAsyncioTestCase):
             tool_events,
             [
                 ("query_weather", "query_weather:done"),
-                ("list_skincare_cabinet_products", "list_skincare_cabinet_products:done"),
+                ("list_skincare_cabinet", "list_skincare_cabinet:done"),
             ],
         )
         self.assertEqual(done_text, "建议完毕。")

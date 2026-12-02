@@ -45,8 +45,9 @@ func TestPersonalDocsForwardsInternalTokenAndTraceID(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
-	if seenTrace != "trace-g-data-03-pd" {
-		t.Fatalf("X-Trace-Id = %q, want trace-g-data-03-pd", seenTrace)
+	echoedTrace := rec.Header().Get("X-Trace-Id")
+	if seenTrace == "trace-g-data-03-pd" || len(seenTrace) != 36 || seenTrace[14] != '7' || seenTrace != echoedTrace {
+		t.Fatalf("X-Trace-Id = %q echoed = %q, want gateway-minted UUIDv7", seenTrace, echoedTrace)
 	}
 	if seenInternalTok != "pd-secret-02" || seenAuth != "Bearer pd-secret-02" {
 		t.Fatalf("internal auth headers missing: internal=%q auth=%q", seenInternalTok, seenAuth)

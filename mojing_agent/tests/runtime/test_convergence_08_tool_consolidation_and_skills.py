@@ -106,3 +106,32 @@ def test_g_tool_01_resident_tools_le_6_and_skill_unlocks_deferred_tools() -> Non
     # Unlocking via skill exposes mutate_skincare_cabinet
     exposure.expose(*SKILL_UNLOCK_TOOLS["skincare_cabinet"])
     assert "mutate_skincare_cabinet" in reg.visible_tool_names()
+
+
+def test_six_legacy_cabinet_wrapper_classes_are_deleted_and_not_importable() -> None:
+    import Mojing.tools.skincare_cabinet as cab_mod
+    import Mojing.tools.skincare_cabinet_mutations as mut_mod
+    import Mojing.tools.skincare_cabinet_schemas as sch_mod
+
+    deleted_tool_classes = (
+        "ResearchSkincareProductTool",
+        "ConfirmSkincareCabinetRecordTool",
+        "DeleteSkincareCabinetProductTool",
+        "ReplaceSkincareCabinetProductTool",
+        "LookupSkincareCabinetProductStatusTool",
+        "ListSkincareCabinetProductsTool",
+    )
+    deleted_arg_schemas = (
+        "ResearchSkincareProductArgs",
+        "ConfirmSkincareCabinetRecordArgs",
+        "DeleteSkincareCabinetProductArgs",
+        "ReplaceSkincareCabinetProductArgs",
+        "LookupSkincareCabinetProductStatusArgs",
+        "ListSkincareCabinetProductsArgs",
+    )
+    for cls_name in deleted_tool_classes:
+        assert not hasattr(cab_mod, cls_name), f"{cls_name} must be deleted from skincare_cabinet"
+        assert not hasattr(mut_mod, cls_name), f"{cls_name} must be deleted from skincare_cabinet_mutations"
+    for schema_name in deleted_arg_schemas:
+        assert not hasattr(sch_mod, schema_name), f"{schema_name} must be deleted from skincare_cabinet_schemas"
+    assert "confirm_skincare_cabinet_record" not in sch_mod._list_products_focus("researched_not_recorded", 1)

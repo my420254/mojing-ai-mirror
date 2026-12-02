@@ -114,7 +114,7 @@ func (a *Authenticator) enterAccountByPhone(ctx context.Context, in identityIn) 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
 	}
-	userID, identityID = uuid.NewString(), uuid.NewString()
+	userID, identityID = uuid.Must(uuid.NewV7()).String(), uuid.Must(uuid.NewV7()).String()
 	if err := insertPhoneAccount(ctx, tx, userID, identityID, in, rawProfile); err != nil {
 		return "", "", err
 	}
@@ -142,7 +142,7 @@ func (a *Authenticator) upsertIdentityUser(ctx context.Context, in identityIn) (
 		where identity_type = $1 and issuer is not distinct from $2 and subject = $3 and deleted = false
 		limit 1`, in.identityType, dbutil.NullText(in.issuer), in.subject).Scan(&userID, &identityID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		userID, identityID = uuid.NewString(), uuid.NewString()
+		userID, identityID = uuid.Must(uuid.NewV7()).String(), uuid.Must(uuid.NewV7()).String()
 		tx, txErr := a.pool.Begin(ctx)
 		if txErr != nil {
 			return "", "", txErr

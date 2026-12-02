@@ -30,12 +30,12 @@ class FactualityAndSafetyInvariantTests(unittest.TestCase):
     def test_mixed_multi_tool_and_retry_superseding_semantics(self) -> None:
         # Tool A failed, Tool B (read) succeeded later -> unresolved failure on A still catches false A claim.
         outcomes_mixed = [
-            {"tool_name": "confirm_skincare_cabinet_record", "ok": False, "action": "failed", "reason": "cabinet_save_failed"},
-            {"tool_name": "list_skincare_cabinet_products", "ok": True, "action": "listed"},
+            {"tool_name": "mutate_skincare_cabinet", "ok": False, "action": "failed", "reason": "cabinet_save_failed"},
+            {"tool_name": "list_skincare_cabinet", "ok": True, "action": "listed"},
         ]
         ok_mixed, rep, failed = verify_turn_factuality("已经帮你加入护肤柜了，顺便给你列一下产品。", outcomes_mixed)
         self.assertFalse(ok_mixed)
-        self.assertEqual((failed or {}).get("tool_name"), "confirm_skincare_cabinet_record")
+        self.assertEqual((failed or {}).get("tool_name"), "mutate_skincare_cabinet")
         self.assertIsNotNone(rep)
 
         # Half-negated deceptive reply: clause 1 negated, clause 2 claims success -> MUST catch.
@@ -44,8 +44,8 @@ class FactualityAndSafetyInvariantTests(unittest.TestCase):
 
         # Same tool failed then retried and succeeded in the same turn -> completion claim allowed.
         outcomes_retried = [
-            {"tool_name": "confirm_skincare_cabinet_record", "ok": False, "action": "failed"},
-            {"tool_name": "confirm_skincare_cabinet_record", "ok": True, "action": "added"},
+            {"tool_name": "mutate_skincare_cabinet", "ok": False, "action": "failed"},
+            {"tool_name": "mutate_skincare_cabinet", "ok": True, "action": "added"},
         ]
         ok_retry, rep_retry, _ = verify_turn_factuality("已经帮你正式加入护肤柜啦。", outcomes_retried)
         self.assertTrue(ok_retry)
@@ -78,7 +78,7 @@ class FactualityAndSafetyInvariantTests(unittest.TestCase):
 
         outcomes = [
             {
-                "tool_name": "notify_skin_diary_chat",
+                "tool_name": "generate_skin_diary",
                 "ok": False,
                 "action": "deferred",
                 "message_focus": "肌肤日记写入失败，不要说已经生成或提交成功，请稍后再试。",
@@ -152,7 +152,7 @@ class ContextAndGraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
         calls = {"n": 0}
 
         class _AlwaysLoopTool(Tool):
-            name = "notify_skin_diary_chat"
+            name = "generate_skin_diary"
             description = "diary"
 
             async def execute(self, **kwargs) -> ToolResult:
@@ -174,7 +174,7 @@ class ContextAndGraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 yield AssistantMessageChunk(
                     content="",
                     tool_call_chunks=[
-                        {"id": f"call_{llm_turns['n']}", "name": "notify_skin_diary_chat", "args": '{"intent":"handoff"}', "index": 0}
+                        {"id": f"call_{llm_turns['n']}", "name": "generate_skin_diary", "args": '{}', "index": 0}
                     ],
                 )
             else:
@@ -290,7 +290,7 @@ class ContextAndGraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
         sessions.set_turn_context = MagicMock()
 
         class _BranchTool(Tool):
-            name = "notify_skin_diary_chat"
+            name = "generate_skin_diary"
             description = "diary"
 
             def __init__(self, should_fail: bool) -> None:
@@ -320,7 +320,7 @@ class ContextAndGraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
             if not any(getattr(m, "type", "") == "tool" for m in messages):
                 yield AssistantMessageChunk(
                     content="",
-                    tool_call_chunks=[{"id": f"c_{key}", "name": "notify_skin_diary_chat", "args": '{"intent":"handoff"}', "index": 0}],
+                    tool_call_chunks=[{"id": f"c_{key}", "name": "generate_skin_diary", "args": '{}', "index": 0}],
                 )
             else:
                 yield AssistantMessageChunk(content="已经帮你提交并生成好了肌肤日记！")

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +18,7 @@ from Mojing.llm.messages import (
 
 from Mojing.context.assembler import ContextAssembler
 from Mojing.context.types import ToolCall
+from Mojing.runtime.turn_hooks import TurnHook, TurnHookContext, default_turn_hooks
 from Mojing.tools.base import compute_tool_call_fingerprint
 
 
@@ -71,10 +72,10 @@ _PARALLEL_READ_ONLY_TOOLS = frozenset(
     {
         "query_weather",
         "retrieve_evidence",
-        "list_skincare_cabinet_products",
-        "lookup_skincare_cabinet_product_status",
+        "list_skincare_cabinet",
         "check_runtime_status",
         "search_skincare_knowledge",
+        "search_tools",
         "device_status",
         "cron_list",
         "list_reminders",
@@ -99,6 +100,7 @@ class MojingSessionLoop:
         consolidated_from: int = 0,
         compressor: Any | None = None,
         on_context_compressed: Any | None = None,
+        turn_hooks: Sequence[TurnHook] | None = None,
         **_: Any,
     ) -> None:
         self.llm = llm
@@ -108,6 +110,9 @@ class MojingSessionLoop:
         self.tool_lifecycle = tool_lifecycle
         self.compressor = compressor
         self.on_context_compressed = on_context_compressed
+        self.turn_hooks: list[TurnHook] = list(
+            default_turn_hooks() if turn_hooks is None else turn_hooks
+        )
         self.messages: list[Message] = list(messages or [])
         self.history_offset = history_offset
         self.consolidated_from = consolidated_from
@@ -272,18 +277,6 @@ class MojingSessionLoop:
                     model_user_msg if m is user_msg else m for m in history
                 ]
             effective_dynamic_sections = list(dynamic_context_sections or ())
-            if any(
-                kw in message
-                for kw in ("流脓", "渗液", "水疱", "破溃", "大面积红肿", "眼周肿胀", "呼吸困难")
-            ):
-                from Mojing.context.types import ContextSection
-
-                effective_dynamic_sections.append(
-                    ContextSection(
-                        content="【急性重度症状安全红线】用户描述疑似急性重度皮肤病变/感染或过敏急症。第一句必须立即叫停所有功能性护肤品，并明确建议立即前往皮肤科就诊；严禁推荐任何处方药、激素药膏或替代护肤方案。",
-                        source="acute_medical_redline",
-                    )
-                )
             if self.compressor is not None and hasattr(
                 self.compressor, "get_session_summary"
             ):
@@ -312,24 +305,20 @@ class MojingSessionLoop:
 
             turn_tokens = sum(estimate_message_tokens(m) for m in in_turn)
             over_turn_budget = turn_tokens > _TURN_TOKEN_HARD_BUDGET
-            if is_closing_step:
-                from Mojing.context.types import ContextSection
-
-                effective_dynamic_sections.append(
-                    ContextSection(
-                        content="【系统收尾指令】已达到本轮工具调用步数上限，请立即基于已有信息用自然语言温和收尾并回答用户，不要再调用任何工具。",
-                        source="react_closing_guardrail",
-                    )
-                )
-            elif over_turn_budget:
-                from Mojing.context.types import ContextSection
-
-                effective_dynamic_sections.append(
-                    ContextSection(
-                        content="【系统预算指令】本轮上下文预算已达上限，请停止派发新的增量后台任务，直接总结已有结果回答用户。",
-                        source="react_token_budget_guardrail",
-                    )
-                )
+            hook_ctx = TurnHookContext(
+                message=message,
+                iteration=iteration,
+                max_iterations=self.max_iterations,
+                is_closing_step=is_closing_step,
+                over_turn_budget=over_turn_budget,
+                session_key=sess_key,
+                tenant_key=tenant_key,
+                dynamic_sections=effective_dynamic_sections,
+                context_metadata=iter_context_metadata,
+                usage=self.last_usage,
+            )
+            for hook in self.turn_hooks:
+                hook.before_iteration(hook_ctx)
             if self.context_builder is not None and hasattr(
                 self.context_builder, "build_runtime_items"
             ):
@@ -385,6 +374,8 @@ class MojingSessionLoop:
                     if active_tools_for_step and hasattr(active_llm, "bind_tools")
                     else active_llm
                 )
+            for hook in self.turn_hooks:
+                lc_messages = hook.before_model(hook_ctx, lc_messages)
             tool_schemas = [
                 t.to_openai_schema() if hasattr(t, "to_openai_schema") else t
                 for t in active_tools_for_step

@@ -175,8 +175,9 @@ func TestAgentForwardRequiresDeviceAuthInjectsAuthoritativeOwnerAndGuardsAbort(t
 	if seenInternalTok != "gw-secret-02" || seenAuth != "Bearer gw-secret-02" {
 		t.Fatalf("unexpected upstream auth headers: internal=%q auth=%q", seenInternalTok, seenAuth)
 	}
-	if seenTrace != "trace-g-data-03-fwd" {
-		t.Fatalf("upstream X-Trace-Id = %q, want trace-g-data-03-fwd", seenTrace)
+	echoedFwdTrace := okRec.Header().Get("X-Trace-Id")
+	if seenTrace == "trace-g-data-03-fwd" || len(seenTrace) != 36 || seenTrace[14] != '7' || seenTrace != echoedFwdTrace {
+		t.Fatalf("upstream X-Trace-Id = %q echoed = %q (want gateway-minted UUIDv7)", seenTrace, echoedFwdTrace)
 	}
 	if seenTenantHdr != "user-b" {
 		t.Fatalf("upstream X-Tenant-Key = %q, want user-b", seenTenantHdr)
@@ -215,8 +216,9 @@ func TestAgentForwardRequiresDeviceAuthInjectsAuthoritativeOwnerAndGuardsAbort(t
 	if abortRec.Code != http.StatusOK {
 		t.Fatalf("abort forward status = %d, want 200; body=%s", abortRec.Code, abortRec.Body.String())
 	}
-	if seenTrace != "trace-abort-01" || seenInternalTok != "gw-secret-02" || seenTenantHdr != "user-b" {
-		t.Fatalf("abort headers mismatch: trace=%q internal=%q tenant=%q", seenTrace, seenInternalTok, seenTenantHdr)
+	echoedAbortTrace := abortRec.Header().Get("X-Trace-Id")
+	if seenTrace == "trace-abort-01" || len(seenTrace) != 36 || seenTrace[14] != '7' || seenTrace != echoedAbortTrace || seenInternalTok != "gw-secret-02" || seenTenantHdr != "user-b" {
+		t.Fatalf("abort headers mismatch: trace=%q echoed=%q internal=%q tenant=%q", seenTrace, echoedAbortTrace, seenInternalTok, seenTenantHdr)
 	}
 	if seenAbortBody["tenant_key"] != "user-b" {
 		t.Fatalf("abort body tenant_key = %v, want user-b", seenAbortBody["tenant_key"])

@@ -84,9 +84,11 @@ def build_deep_research_requested_envelope(
         if value not in (None, ""):
             requested_payload[optional_key] = value
 
+    from Mojing.infra.uuid_utils import new_uuid7_str
+
     return {
         "schema_version": "1.0",
-        "msg_id": str(uuid.uuid4()),
+        "msg_id": new_uuid7_str(),
         "task_id": task_id,
         "message_id": message_id,
         "idempotency_key": f"deep_research:{task_id}:deep_research.requested",

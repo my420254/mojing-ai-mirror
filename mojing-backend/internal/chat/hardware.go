@@ -1,5 +1,5 @@
 // 本文件（hardware.go）实现小程序查看硬件魔镜对话历史与时间分段的只读聚合查询层：
-// 1. 直接跨 Schema 联合读取 agent.agent_messages、agent.agent_media_assets 与 backend.user_device_bindings；
+// 1. 直接跨 Schema 联合读取 agent.agent_messages、backend.media_assets 与 backend.user_device_bindings；
 // 2. 通过 PostgreSQL 窗口函数（hardwareSegmentsCTE）按 (device_id, binding_id) 分区，并以 2 小时（interval '2 hours'）空闲窗口自动切分对话段落（segments）与轮次（turns）；
 // 3. 提供基于 Keyset Cursor（游标分页：before / after）的硬件段落列表与段落内消息分页查询，避免深分页性能衰减；
 // 4. 在 listAgentHardwareSessions 与 agentHardwareMessages 中为 sessions.go 和 messages.go 提供 type=1 / main:{device_id} 硬件会话分支支持。
@@ -35,8 +35,8 @@ const hardwareHistoryVisibleSessionsSQL = `
 		  and m.session_id like 'main:%'
 		union
 		select a.session_id
-		from agent.agent_media_assets a
-		where a.owner_user_id::text = $1
+		from backend.media_assets a
+		where coalesce(a.owner_user_id, a.user_id)::text = $1
 		  and a.deleted = false
 		  and a.media_type = 'image'
 		  and nullif(a.media_url, '') is not null
@@ -76,12 +76,12 @@ with events as (
       and coalesce(m.visible_to_user, true) = true
       and nullif(btrim(coalesce(m.text_content, '')), '') is not null
     union all
-    select 'agent-media:' || a.media_id, a.session_id,
+    select 'agent-media:' || coalesce(a.media_id, a.id::text), a.session_id,
            coalesce(a.binding_id::text, ''), 'user', 'image', '', a.media_url,
            a.created_at, 1, 0::bigint
-    from agent.agent_media_assets a
+    from backend.media_assets a
     join agent.agent_sessions s on s.session_id = a.session_id and s.deleted = false
-    where a.owner_user_id::text = $1 and a.deleted = false
+    where coalesce(a.owner_user_id, a.user_id)::text = $1 and a.deleted = false
       ` + mediaSessionFilter + ` and a.media_type = 'image'
       and nullif(a.media_url, '') is not null
 ), activity as (
@@ -418,9 +418,9 @@ func (h *Handler) listAgentHardwareSessions(ctx context.Context, userID string, 
 		      and m.deleted = false
 		    union all
 		    select 'image' as message_type, '[图片]' as content, a.created_at
-		    from agent.agent_media_assets a
+		    from backend.media_assets a
 		    where a.session_id = s.session_id
-		      and a.owner_user_id::text = $1
+		      and coalesce(a.owner_user_id, a.user_id)::text = $1
 		      and a.media_type = 'image'
 		      and nullif(a.media_url, '') is not null
 		      and a.deleted = false
@@ -511,7 +511,7 @@ func (h *Handler) agentHardwareMessages(ctx context.Context, userID, sessionID s
 		    and coalesce(m.visible_to_user, true) = true
 		    and m.deleted = false
 		  union all
-		  select 'agent-media:' || a.media_id as message_id,
+		  select 'agent-media:' || coalesce(a.media_id, a.id::text) as message_id,
 		         'user' as sender_type,
 		         'image' as message_type,
 		         '' as content,
@@ -519,9 +519,9 @@ func (h *Handler) agentHardwareMessages(ctx context.Context, userID, sessionID s
 		         a.created_at,
 		         1 as event_kind,
 		         0::bigint as internal_seq
-		  from agent.agent_media_assets a
+		  from backend.media_assets a
 		  where a.session_id = $1
-		    and a.owner_user_id::text = $3
+		    and coalesce(a.owner_user_id, a.user_id)::text = $3
 		    and a.media_type = 'image'
 		    and nullif(a.media_url, '') is not null
 		    and a.deleted = false

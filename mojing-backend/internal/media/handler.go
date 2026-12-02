@@ -100,7 +100,7 @@ func (h *Handler) create(c *gin.Context) {
 	objectKey := strings.TrimSpace(body.ObjectKey)
 	if objectKey == "" {
 		// 统一按 uploads/<user_id>/<uuid> 规范分配对象键，避免路径遍历与覆盖冲突。
-		objectKey = "uploads/" + user.UserID + "/" + uuid.NewString()
+		objectKey = "uploads/" + user.UserID + "/" + uuid.Must(uuid.NewV7()).String()
 	}
 	mimeType := firstText(body.MimeType, "application/octet-stream")
 	// 向 TOS 生成限时 120s 的 PUT 预签名地址，客户端随后可直接上传至对象存储而无需经过后端带宽。
@@ -140,7 +140,7 @@ func (h *Handler) upload(c *gin.Context) {
 		return
 	}
 	sourceType := firstText(c.PostForm("source_type"), "app_chat_upload")
-	objectKey := "app-chat/" + user.UserID + "/" + uuid.NewString() + prepared.extension
+	objectKey := "app-chat/" + user.UserID + "/" + uuid.Must(uuid.NewV7()).String() + prepared.extension
 	client, err := h.tosClient()
 	if err != nil {
 		httpx.AppJSON(c, nil, err)

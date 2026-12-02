@@ -24,10 +24,8 @@ from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
 from Mojing.tools.runtime_status import CheckRuntimeStatusTool
 from Mojing.tools.skin_diary_generation import GenerateSkinDiaryTool
 from Mojing.tools.skincare_cabinet import (
-    ConfirmSkincareCabinetRecordTool,
-    ListSkincareCabinetProductsTool,
-    LookupSkincareCabinetProductStatusTool,
-    ResearchSkincareProductTool,
+    ListSkincareCabinetTool,
+    MutateSkincareCabinetTool,
 )
 
 
@@ -47,6 +45,8 @@ _FORBIDDEN_SCHEMA_FIELDS = {
     "binding_id",
     "authorized_location",
     "user_query",
+    "user_confirmed",
+    "prompt_surface",
 }
 
 
@@ -54,10 +54,12 @@ def _make_all_business_tools() -> list[Tool]:
     dummy_repo = AsyncMock()
     dummy_llm = AsyncMock()
     return [
-        ResearchSkincareProductTool(image_repo=dummy_repo, runtime_task_repo=dummy_repo),
-        ConfirmSkincareCabinetRecordTool(cabinet_repo=dummy_repo),
-        LookupSkincareCabinetProductStatusTool(cabinet_repo=dummy_repo, runtime_task_repo=dummy_repo),
-        ListSkincareCabinetProductsTool(cabinet_repo=dummy_repo),
+        ListSkincareCabinetTool(cabinet_repo=dummy_repo),
+        MutateSkincareCabinetTool(
+            cabinet_repo=dummy_repo,
+            image_repo=dummy_repo,
+            runtime_task_repo=dummy_repo,
+        ),
         DeviceCommandTool(api_url="http://127.0.0.1:9999/cmd"),
         DeviceStatusTool(api_url="http://127.0.0.1:9999/status"),
         RetrieveEvidenceTool(llm=dummy_llm, memory=dummy_repo, image_repo=dummy_repo),
@@ -92,7 +94,7 @@ def test_all_business_tools_hide_injected_context_from_llm_schema_and_declare_in
 
 @pytest.mark.asyncio
 async def test_8_concurrent_tenants_stateless_inline_tools_strip_spoofed_args():
-    # 1. ListSkincareCabinetProductsTool
+    # 1. ListSkincareCabinetTool
     cabinet_repo = AsyncMock()
 
     async def _list_scope(*, user_id: str, scope: str, limit: int):
@@ -100,7 +102,7 @@ async def test_8_concurrent_tenants_stateless_inline_tools_strip_spoofed_args():
         return [{"id": f"p-{user_id}", "brand": f"Brand-{user_id}", "product_name": "Cream", "in_cabinet": 1}]
 
     cabinet_repo.list_by_cabinet_scope.side_effect = _list_scope
-    list_tool = ListSkincareCabinetProductsTool(cabinet_repo=cabinet_repo)
+    list_tool = ListSkincareCabinetTool(cabinet_repo=cabinet_repo)
     runtime = ToolExecutionRuntime()
 
     async def _call_list(idx: int):
@@ -285,7 +287,11 @@ async def test_8_concurrent_tenants_stateless_durable_tools():
     runtime = ToolExecutionRuntime(runtime_services=rt_services)
 
     dr_tool = DeepResearchTool(document_repo=doc_repo, image_repo=img_repo)
-    cab_tool = ResearchSkincareProductTool(image_repo=img_repo)
+    cab_tool = MutateSkincareCabinetTool(
+        cabinet_repo=AsyncMock(),
+        image_repo=img_repo,
+        runtime_services=rt_services,
+    )
     img_tool = AnalyzeImageTool(image_repo=img_repo)
     diary_tool = GenerateSkinDiaryTool(document_repo=doc_repo)
 
@@ -311,7 +317,12 @@ async def test_8_concurrent_tenants_stateless_durable_tools():
             ToolCall(
                 id=f"cab-{idx}",
                 name=cab_tool.name,
-                arguments={"brand": "CeraVe", "product_name": f"Prod-{idx}", "tenant_key": "EVIL"},
+                arguments={
+                    "action": "research_and_add",
+                    "brand": "CeraVe",
+                    "product_name": f"Prod-{idx}",
+                    "tenant_key": "EVIL",
+                },
             ),
             cab_tool,
             [cab_tool.name],
@@ -339,10 +350,11 @@ async def test_8_concurrent_tenants_stateless_durable_tools():
 
     by_tool: dict[str, set[str]] = {}
     for tname, env in submitted_envelopes:
-        by_tool.setdefault(tname, set()).add(env.tenant_key)
+        key = tname or str(env.task_type)
+        by_tool.setdefault(key, set()).add(env.tenant_key)
         assert env.tenant_key != "EVIL"
     expected_tenants = {f"dur-{i}" for i in range(8)}
-    for tname in ("deep_research", "research_skincare_product", "analyze_image", "generate_skin_diary"):
+    for tname in ("deep_research", "cabinet_product_research", "analyze_image", "generate_skin_diary"):
         assert by_tool.get(tname) == expected_tenants
 
 
@@ -353,7 +365,7 @@ async def test_session_loop_always_uses_execution_runtime_even_with_simple_tool_
 
     cabinet_repo = AsyncMock()
     cabinet_repo.list_by_cabinet_scope.return_value = []
-    tool = ListSkincareCabinetProductsTool(cabinet_repo=cabinet_repo)
+    tool = ListSkincareCabinetTool(cabinet_repo=cabinet_repo)
 
     class _StubLLM:
         def bind_tools(self, _tools):

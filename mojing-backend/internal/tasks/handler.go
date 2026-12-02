@@ -300,7 +300,7 @@ func (s *Service) publish(ctx context.Context, userID, taskID string) {
 	if s.push == nil {
 		return
 	}
-	eventID := "evt_" + uuid.NewString()
+	eventID := "evt_" + uuid.Must(uuid.NewV7()).String()
 	traceID := firstText(platform.TraceID(ctx), "trace-"+eventID)
 	msg := push.NewUserEvent(userID, "tasks", push.Event{
 		EventID:    eventID,

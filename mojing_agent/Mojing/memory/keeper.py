@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import re
-from collections.abc import Sequence
+import weakref
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,8 +44,6 @@ class MemoryWriteOutcome:
 
 class MemoryKeeper:
 
-    _topic_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
-
     def __init__(
         self,
         db_or_memory: Any,
@@ -69,19 +69,28 @@ class MemoryKeeper:
             )
             self._tenant_key = clean_tenant
             self._source = source
+        self._ephemeral_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
 
     @property
     def memory(self) -> Any:
         return self._memory
 
-    @classmethod
-    def _lock_for(cls, tenant_key: str, source: str, topic: str) -> asyncio.Lock:
-        k = (str(tenant_key or ""), str(source or "main"), str(topic or ""))
-        lock = cls._topic_locks.get(k)
-        if lock is None:
-            lock = asyncio.Lock()
-            cls._topic_locks[k] = lock
-        return lock
+    @asynccontextmanager
+    async def _topic_guard(self, topic: str) -> AsyncIterator[None]:
+        lock_fn = getattr(self._memory, "topic_lock", None)
+        if callable(lock_fn):
+            async with lock_fn(topic):
+                yield
+            return
+        lock_key = f"{self._tenant_key}:{self._source}:{str(topic or '').strip()}"
+        guard = self._ephemeral_locks.get(lock_key)
+        if guard is None:
+            guard = asyncio.Lock()
+            self._ephemeral_locks[lock_key] = guard
+        async with guard:
+            yield
 
     async def _find_active_by_key(self, key: str) -> MemoryItem | None:
         getter = getattr(self._memory, "get_active", None)
@@ -132,7 +141,21 @@ class MemoryKeeper:
                 status="rejected", key=clean_key, reason="exact_record_protected"
             )
 
-        async with self._lock_for(self._tenant_key, self._source, clean_key):
+        if mtype != "record" and not is_exact_record_topic(clean_key):
+            direct_existing = await self._find_active_by_key(clean_key)
+            if direct_existing is None:
+                sim_fn = getattr(self._memory, "find_similar_active_topic", None)
+                if callable(sim_fn):
+                    near = await sim_fn(
+                        query_text=f"{clean_key} {description} {clean_content}".strip(),
+                        memory_type=mtype,
+                        exclude_key=clean_key,
+                        min_similarity=0.90,
+                    )
+                    if near is not None and not is_exact_record_topic(near.key):
+                        clean_key = near.key
+
+        async with self._topic_guard(clean_key):
             existing = await self._find_active_by_key(clean_key)
             if (
                 existing is not None
@@ -202,7 +225,8 @@ class MemoryKeeper:
             return MemoryWriteOutcome(
                 status="rejected", key=clean_key, reason="location_memory_forbidden"
             )
-        async with self._lock_for(self._tenant_key, self._source, clean_key):
+
+        async with self._topic_guard(clean_key):
             existing = await self._find_active_by_key(clean_key)
             if existing is None:
                 merged_content = addition
@@ -260,7 +284,7 @@ class MemoryKeeper:
                 status="rejected", key=target_key, reason="exact_record_protected"
             )
 
-        async with self._lock_for(self._tenant_key, self._source, target_key):
+        async with self._topic_guard(target_key):
             target_existing = await self._find_active_by_key(target_key)
             parts: list[str] = []
             if content_override.strip():
@@ -326,7 +350,8 @@ class MemoryKeeper:
             return MemoryWriteOutcome(
                 status="rejected", key=clean_key, reason="exact_record_protected"
             )
-        async with self._lock_for(self._tenant_key, self._source, clean_key):
+
+        async with self._topic_guard(clean_key):
             await self._memory.delete(clean_key)
             return MemoryWriteOutcome(status="deleted", key=clean_key)
 
@@ -338,7 +363,7 @@ class MemoryKeeper:
         existing = {item.key: item for item in existing_items}
         written: list[str] = []
         for fact in facts:
-            async with self._lock_for(self._tenant_key, self._source, fact.key):
+            async with self._topic_guard(fact.key):
                 merged = merge_exact_fact(existing.get(fact.key), fact)
                 if merged is None:
                     continue

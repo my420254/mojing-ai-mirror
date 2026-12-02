@@ -275,7 +275,11 @@ class DeepResearchTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
-        where = "小程序「报告」页面"
+        is_device = str(task.session_key or "").startswith("main:") or bool(
+            (task.payload or {}).get("device_id")
+        )
+        where = "魔镜语音同步" if is_device else "小程序「报告」页面"
+        tail = "完成后我会同步告诉你。" if is_device else f"完成后可以在{where}查看完整内容。"
         return tool_submitted(
             tool=self.name,
             task_id=task.task_id,
@@ -283,8 +287,7 @@ class DeepResearchTool(Tool):
             estimated_minutes=self._estimated_total_min,
             where=where,
             message_focus=(
-                f"深度报告已经帮你提交生成啦，预计 {self._estimated_total_min} 分钟内完成，"
-                f"完成后可以在{where}查看完整内容。"
+                f"深度报告已经帮你提交生成啦，预计 {self._estimated_total_min} 分钟内完成，{tail}"
             ),
             card=task_card(
                 card_id=f"deep_report:task:{task.task_id}",

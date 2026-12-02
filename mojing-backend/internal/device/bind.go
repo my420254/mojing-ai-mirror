@@ -189,7 +189,7 @@ func (h *Handler) bindDeviceForUser(ctx context.Context, tx pgx.Tx, deviceID, us
 		insert into backend.user_device_bindings (id,user_id,device_id,device_alias,is_primary,status,bind_source)
 		values ($1,$2,$3,$4,$5,'active',$6)
 		returning id::text, user_id::text, coalesce(device_alias,''), is_primary, bound_at
-	`, uuid.NewString(), userID, deviceID, nullText(alias), count == 0, source).Scan(
+	`, uuid.Must(uuid.NewV7()).String(), userID, deviceID, nullText(alias), count == 0, source).Scan(
 		&out.BindingID, &out.UserID, &out.DeviceAlias, &out.IsPrimary, &out.BoundAt,
 	)
 	return out, err
@@ -331,7 +331,7 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 		values ($1, $2, 'offline', 'disconnected', now())
 		on conflict (device_id) where deleted=false
 		do update set online_state='offline', mqtt_state='disconnected', updated_at=now()
-	`, uuid.NewString(), deviceID); err != nil {
+	`, uuid.Must(uuid.NewV7()).String(), deviceID); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(dbCtx, `

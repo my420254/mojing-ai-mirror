@@ -232,8 +232,8 @@ func (h *Handler) startOTAForRelease(ctx context.Context, deviceID, userID strin
 		"file_md5":            fileMD5,
 		"file_size":           fileSize,
 	}
-	// 生成全局唯一的指令 ID：`cmd_<deviceID哈希前12位>_<毫秒时间戳>_<8位随机UUID>`，便于端云幂等追踪。
-	commandID := fmt.Sprintf("cmd_%s_%d_%s", auth.HashSecret(deviceID)[:12], time.Now().UnixMilli(), strings.ReplaceAll(uuid.NewString(), "-", "")[:8])
+	// 生成全局唯一的指令 ID：`cmd_<deviceID哈希前12位>_<毫秒时间戳>_<UUIDv7尾部8位CSPRNG熵>`，便于端云幂等追踪。
+	commandID := fmt.Sprintf("cmd_%s_%d_%s", auth.HashSecret(deviceID)[:12], time.Now().UnixMilli(), strings.ReplaceAll(uuid.Must(uuid.NewV7()).String(), "-", "")[24:])
 	if source == "" {
 		source = "app"
 	}

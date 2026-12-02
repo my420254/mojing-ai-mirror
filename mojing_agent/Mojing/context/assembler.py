@@ -135,7 +135,7 @@ class ContextBudgetPolicy:
             "authorized_user_location": 240,
             "skincare_cabinet_warm": 500,
             "anchored_compression": 700,
-            "main_agent": 1300,
+            "main_agent": 400,
             "personal_memory": 600,
             "leak_canary": 160,
         }
@@ -148,6 +148,15 @@ class ContextBudgetPolicy:
         "anchored_compression",
         "main_agent",
         "personal_memory",
+    )
+    warm_render_order: tuple[str, ...] = (
+        "main_agent",
+        "skincare_cabinet_warm",
+        "anchored_compression",
+        "personal_memory",
+        "authorized_user_location",
+        "current_time",
+        "leak_canary",
     )
     max_attention_tokens: int = 900
     max_history_tokens: int = 2200
@@ -221,14 +230,22 @@ class ContextAssembler:
     def __init__(
         self,
         *,
-        max_history_tokens: int = 6000,
+        max_history_tokens: int | None = None,
         budget_policy: ContextBudgetPolicy | None = None,
     ) -> None:
-        self.max_history_tokens = max_history_tokens
         if budget_policy is not None:
             self.budget_policy = budget_policy
-        else:
+            self.max_history_tokens = (
+                max_history_tokens
+                if max_history_tokens is not None
+                else budget_policy.max_history_tokens
+            )
+        elif max_history_tokens is not None:
             self.budget_policy = ContextBudgetPolicy(max_history_tokens=max_history_tokens)
+            self.max_history_tokens = max_history_tokens
+        else:
+            self.budget_policy = ContextBudgetPolicy()
+            self.max_history_tokens = self.budget_policy.max_history_tokens
         self.last_stats: ContextBucketStats | None = None
 
     def _apply_warm_budget(
@@ -286,7 +303,10 @@ class ContextAssembler:
             st_entry["sections"] += 1
             kept_entries.append((orig_idx, src, bounded_txt))
 
-        kept_entries.sort(key=lambda row: row[0])
+        render_map = {name: i for i, name in enumerate(policy.warm_render_order)}
+        kept_entries.sort(
+            key=lambda row: (render_map.get(row[1], len(render_map)), row[0])
+        )
         return [txt for _, _, txt in kept_entries], sub_stats, trimmed_count
 
     def assemble(
@@ -489,7 +509,7 @@ class ContextBuilder:
         cache_session_key: str = "",
         prefix_cache_tenant_key: str | None = None,
         prefix_cache_session_key: str | None = None,
-        max_history_tokens: int = 6000,
+        max_history_tokens: int | None = None,
         budget_policy: ContextBudgetPolicy | None = None,
         **_: Any,
     ) -> None:

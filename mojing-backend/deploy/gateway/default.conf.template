@@ -9,9 +9,14 @@ upstream mojing_backend {
     keepalive 32;
 }
 
-map $http_x_trace_id $trace_id {
+map $http_x_trace_id $internal_trace_id {
     "~^[A-Za-z0-9_-]{1,64}$" $http_x_trace_id;
-    default                  $request_id;
+    default                  "";
+}
+
+map $upstream_http_x_trace_id $log_trace_id {
+    ""      $request_id;
+    default $upstream_http_x_trace_id;
 }
 
 map $http_upgrade $connection_upgrade {
@@ -19,7 +24,7 @@ map $http_upgrade $connection_upgrade {
     ""      "";
 }
 
-log_format gateway escape=json '{"time":"$time_iso8601","trace_id":"$trace_id","method":"$request_method",'
+log_format gateway escape=json '{"time":"$time_iso8601","trace_id":"$log_trace_id","method":"$request_method",'
     '"uri":"$uri","status":$status,"upstream":"$upstream_addr","upstream_status":"$upstream_status",'
     '"request_time":$request_time,"upstream_time":"$upstream_response_time","bytes":$body_bytes_sent}';
 
@@ -37,8 +42,7 @@ server {
     proxy_set_header X-Real-IP         $remote_addr;
     proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Trace-Id        $trace_id;
-    proxy_hide_header X-Trace-Id;
+    proxy_set_header X-Trace-Id        "";
     proxy_connect_timeout 3s;
     proxy_send_timeout    60s;
     proxy_read_timeout    60s;
@@ -55,92 +59,74 @@ server {
 
     location ^~ /api/mojing/tasks {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/tasks/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/skin-analyses/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/skin-diaries/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location = /api/mojing/deep-reports {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/deep-reports/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/skincare-cabinet/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/personal-docs {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/media/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/realtime/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/skin-photos/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/auth/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/user/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location = /api/mojing/devices/my {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ~ ^/api/mojing/devices/[^/]+/(default|snapshot|bind|commands|license|firmware)(/.*)?$ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/v1/app-events/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location = /api/agent/journey/event {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/device-pairing/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/chat/ {
@@ -150,41 +136,40 @@ server {
             proxy_cache off;
             proxy_read_timeout 600s;
             proxy_send_timeout 600s;
-            add_header X-Trace-Id $trace_id always;
             add_header X-Mojing-Upstream mojing-backend always;
         }
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/messages/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /api/mojing/firmware/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /mojing/app-api/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /internal/ {
+        proxy_set_header Connection        $connection_upgrade;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Trace-Id        $internal_trace_id;
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /media/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /vendor/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /agent/ {
@@ -193,19 +178,16 @@ server {
         proxy_cache off;
         proxy_read_timeout 600s;
         proxy_send_timeout 600s;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location ^~ /volc/ {
         proxy_pass http://mojing_backend;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
     location = /connection/websocket {
         proxy_pass http://mojing_backend;
         proxy_read_timeout 86400s;
         proxy_send_timeout 86400s;
-        add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
 

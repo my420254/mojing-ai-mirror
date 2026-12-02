@@ -334,7 +334,7 @@ func (h *Handler) appendChatMessageFull(
 		)
 		on conflict (user_id, idempotency_key) where (deleted = false and idempotency_key is not null) do nothing
 		returning created_at
-	`, uuid.NewString(), messageID, sessionID, messageSeq, userID, nullText(device), senderType, messageType, content,
+	`, uuid.Must(uuid.NewV7()).String(), messageID, sessionID, messageSeq, userID, nullText(device), senderType, messageType, content,
 		nullText(mediaAssetID), nullText(imageURL), nullText(voiceURL), nullText(commandID), traceID, nullText(idempotencyKey), cardValue,
 	).Scan(&createdAt)
 	if err == pgx.ErrNoRows {

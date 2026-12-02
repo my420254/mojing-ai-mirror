@@ -44,7 +44,7 @@ func RandomHexToken(byteLen int) string {
 	buf := make([]byte, byteLen)
 	if _, err := rand.Read(buf); err != nil {
 		slog.Warn("dbutil crypto/rand.Read failed, falling back to UUIDv4", "err", err)
-		return strings.ReplaceAll(uuid.NewString(), "-", "")
+		return strings.ReplaceAll(uuid.Must(uuid.NewV7()).String(), "-", "")
 	}
 	return hex.EncodeToString(buf)
 }

@@ -112,7 +112,7 @@ func (s *Service) insertBatch(ctx context.Context, userID, traceID string, event
 		if err != nil {
 			return 0, err
 		}
-		batch.Queue(insertSQL, uuid.NewString(), event.SchemaVersion, event.EventID, userID, event.MiniSessionID,
+		batch.Queue(insertSQL, uuid.Must(uuid.NewV7()).String(), event.SchemaVersion, event.EventID, userID, event.MiniSessionID,
 			nullText(event.PageViewID), event.PageID, event.EventType, event.TriggerID,
 			nullText(event.SourcePageID), event.OccurredAt, nullText(event.DeviceID),
 			valueJSON, event.AppVersion, nullText(traceID))

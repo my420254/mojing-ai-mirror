@@ -239,7 +239,7 @@ func (h *Handler) createChatSession(ctx context.Context, userID, deviceID, sessi
 		  $1::uuid, $2, $3::uuid, $4::uuid, $5, $6, 'active', $7, now(), now(), false
 		)
 		returning created_at
-	`, uuid.NewString(), sessionID, userID, nullText(deviceID), sessionType, title, traceID).Scan(&createdAt)
+	`, uuid.Must(uuid.NewV7()).String(), sessionID, userID, nullText(deviceID), sessionType, title, traceID).Scan(&createdAt)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func (h *Handler) publishMessagesChanged(ctx context.Context, userID, sessionID,
 	if h.push == nil {
 		return
 	}
-	eventID := "evt_" + uuid.NewString()
+	eventID := "evt_" + uuid.Must(uuid.NewV7()).String()
 	if strings.TrimSpace(traceID) == "" {
 		traceID = "trace-" + eventID
 	}

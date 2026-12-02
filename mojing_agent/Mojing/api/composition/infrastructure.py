@@ -92,6 +92,7 @@ class InfrastructureBundle:
     redis_client: Any | None = None
     token_ledger: Any | None = None
     mini_llm: VolcengineChatModel | None = None
+    chat_mini_llm: VolcengineChatModel | None = None
 
 
 async def build_infrastructure() -> InfrastructureBundle:
@@ -131,6 +132,16 @@ async def build_infrastructure() -> InfrastructureBundle:
     )
     mini_llm = VolcengineChatModel(
         config=replace(make_mini_agent_llm_config(), prefix_cache_lane="agent_mini"),
+        fallback_model=lite_llm,
+    )
+    chat_mini_llm = VolcengineChatModel(
+        config=replace(
+            make_mini_agent_llm_config(),
+            max_tokens=96,
+            temperature=0.5,
+            thinking=False,
+            prefix_cache_lane="agent_chat_mini",
+        ),
         fallback_model=lite_llm,
     )
     hook_llm = VolcengineChatModel(
@@ -312,6 +323,7 @@ async def build_infrastructure() -> InfrastructureBundle:
         redis_client=redis_client,
         token_ledger=token_ledger,
         mini_llm=mini_llm,
+        chat_mini_llm=chat_mini_llm,
     )
 
 
