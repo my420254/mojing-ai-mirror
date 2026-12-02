@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
 
-from Mojing.services.weather import VolcengineWeatherSearchService, _clean_city_label
+from Mojing.services.weather import QWeatherService, _clean_city_label
 from Mojing.tools.base import InjectedToolArg, Tool, ToolResult
 
 AUTHORIZED_LOCATION_PLACEHOLDER = "current"
@@ -118,15 +118,11 @@ class QueryWeatherTool(Tool):
     def __init__(
         self,
         *,
-        api_url: str = "",
-        api_key: str = "",
-        timeout_s: float = 3.0,
+        timeout_s: float = 4.0,
         transport: Any | None = None,
-        weather_service: VolcengineWeatherSearchService | None = None,
+        weather_service: QWeatherService | None = None,
     ) -> None:
-        self._weather_service = weather_service or VolcengineWeatherSearchService(
-            api_url=api_url,
-            api_key=api_key,
+        self._weather_service = weather_service or QWeatherService(
             timeout_s=timeout_s,
             transport=transport,
         )

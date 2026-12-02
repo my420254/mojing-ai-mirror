@@ -280,16 +280,6 @@ def _make_backend_api_url(override_key: str, path: str) -> str:
     return f"{base_url}{path}"
 
 
-def make_volcengine_search_url() -> str:
-
-    return os.getenv("VOLCENGINE_SEARCH_URL", "https://open.feedcoopapi.com/search_api/web_search").strip()
-
-
-def make_volcengine_search_api_key() -> str:
-
-    return os.getenv("VOLCENGINE_SEARCH_API_KEY", "").strip()
-
-
 def make_weather_timeout_s() -> float:
     return float(os.getenv("WEATHER_TIMEOUT_S", "3"))
 

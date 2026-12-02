@@ -57,7 +57,7 @@ from Mojing.safety.untrusted import (
     scrub_assistant_canary,
 )
 from Mojing.storage.image_repo import normalize_image_ref
-from Mojing.subagent.cabinet_hitl import (
+from Mojing.tools.cabinet_hitl import (
     CABINET_HITL_APPROVE_OPTIONS,
     find_latest_pending_cabinet_hitl,
     is_cabinet_hitl_card_decision,

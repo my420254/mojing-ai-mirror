@@ -12,8 +12,11 @@ from typing import Any
 import asyncpg
 import pytest
 
+from pathlib import Path
+
+import Mojing
 from Mojing.storage.postgres_database import PostgresDatabase
-from Mojing.subagent.cabinet_hitl import (
+from Mojing.tools.cabinet_hitl import (
     CABINET_HITL_ACTION_DELETE,
     CABINET_HITL_ACTION_REPLACE,
     create_cabinet_hitl_ticket,
@@ -22,6 +25,11 @@ from Mojing.subagent.cabinet_hitl import (
     resolve_cabinet_hitl_action,
 )
 from Mojing.tools.skincare_cabinet import MutateSkincareCabinetTool
+
+
+def test_vestigial_subagent_package_removed() -> None:
+    subagent_dir = Path(Mojing.__file__).resolve().parent / "subagent"
+    assert not subagent_dir.exists(), f"vestigial subagent package still exists: {subagent_dir}"
 
 
 class _InMemoryHitlDB:

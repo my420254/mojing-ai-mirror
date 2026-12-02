@@ -198,7 +198,7 @@ async def decide_hitl_approval(approval_id: str, request: Request):
             "already_resolved": True,
         }
 
-    from Mojing.subagent.cabinet_hitl import (
+    from Mojing.tools.cabinet_hitl import (
         CABINET_HITL_ACTION_DELETE,
         CABINET_HITL_ACTION_REPLACE,
         resolve_cabinet_hitl_action,

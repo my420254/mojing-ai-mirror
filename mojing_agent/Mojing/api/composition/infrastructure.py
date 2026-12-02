@@ -26,8 +26,6 @@ from Mojing.config import (
     make_task_consumer_group,
     make_task_queue,
     make_task_stream_prefix,
-    make_volcengine_search_api_key,
-    make_volcengine_search_url,
     make_weather_timeout_s,
 )
 from Mojing.llm.volcengine_chat_model import VolcengineChatModel
@@ -38,7 +36,7 @@ from Mojing.services.deep_research import DeepResearchServiceClient
 from Mojing.services.skin_diary import SkinDiaryServiceClient
 from Mojing.services.skin_processor import SkinProcessorProfileService
 from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
-from Mojing.services.weather import VolcengineWeatherSearchService
+from Mojing.services.weather import QWeatherService
 from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.document_repo import DocumentRepository
@@ -78,7 +76,7 @@ class InfrastructureBundle:
     cron_repo: CronRepository
     runtime_task_repo: PostgresRuntimeTaskRepository
     completion_event_repo: PostgresCompletionEventRepository
-    weather_service: VolcengineWeatherSearchService
+    weather_service: QWeatherService
     skin_diary_service: SkinDiaryServiceClient
     deep_research_service: DeepResearchServiceClient
     messaging: MessagingBundle
@@ -170,11 +168,8 @@ async def build_infrastructure() -> InfrastructureBundle:
     runtime_task_repo = PostgresRuntimeTaskRepository(db)
     completion_event_repo = PostgresCompletionEventRepository(db)
 
-    weather_service = VolcengineWeatherSearchService(
-        api_url=make_volcengine_search_url(),
-        api_key=make_volcengine_search_api_key(),
+    weather_service = QWeatherService(
         timeout_s=make_weather_timeout_s(),
-        fallback_enabled=True,
     )
     skin_diary_service = SkinDiaryServiceClient(
         base_url=make_skin_diary_service_base_url(),

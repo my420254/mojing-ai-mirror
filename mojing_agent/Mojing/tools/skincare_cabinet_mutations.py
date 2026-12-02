@@ -6,7 +6,7 @@ from typing import Any
 from Mojing.delivery.cards import info_card
 from Mojing.runtime.tool_runtime.results import json_tool_result, tool_no_change
 from Mojing.services.skincare_cabinet import CabinetQueryError
-from Mojing.subagent.cabinet_hitl import (
+from Mojing.tools.cabinet_hitl import (
     CABINET_HITL_ACTION_DELETE,
     CABINET_HITL_ACTION_REPLACE,
     create_cabinet_hitl_ticket,

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
@@ -335,155 +333,8 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
     )
 
 
-async def _fetch_session_messages_history(
-    c,
-    session_id: str,
-    limit: int = 50,
-    *,
-    tenant_key: str | None = None,
-) -> list[dict]:
-    db = getattr(c, "agent_pg_db", None) or getattr(
-        getattr(c, "session_repo", None), "_db", None
-    )
-    if db is None:
-        return []
-
-    clean_id = str(session_id or "local_main_session").strip()
-    if clean_id.startswith("main:"):
-        k1 = clean_id
-        k2 = clean_id.removeprefix("main:")
-    else:
-        k1 = f"main:{clean_id}"
-        k2 = clean_id
-
-    clean_tenant = str(tenant_key or "").strip()
-    if not clean_tenant:
-        return []
-
-    try:
-        async with db.acquire_readonly(tenant_key=clean_tenant) as conn:
-            rows = await conn.fetch(
-                """
-                SELECT message_id, seq, role, message_type, text_content, message_json, created_at
-                FROM (
-                    SELECT message_id, seq, role, message_type, text_content, message_json, created_at
-                    FROM agent.agent_messages
-                    WHERE session_id IN ($1, $2)
-                      AND role IN ('user', 'assistant')
-                      AND (tenant_key = $4 OR owner_user_id::text = $4 OR user_id = $4)
-                      AND deleted = false
-                    ORDER BY seq DESC, created_at DESC
-                    LIMIT $3
-                ) sub
-                ORDER BY seq ASC, created_at ASC
-                """,
-                k1,
-                k2,
-                limit,
-                clean_tenant,
-            )
-            items = []
-            for r in rows:
-                role = r["role"]
-                sender_type = "user" if role == "user" else "assistant"
-                content = (r["text_content"] or "").strip()
-                image_url = ""
-                message_type = r["message_type"] or "text"
-
-                raw_json = r["message_json"]
-                if raw_json:
-                    try:
-                        msg_data = (
-                            json.loads(raw_json)
-                            if isinstance(raw_json, str)
-                            else raw_json
-                        )
-                        if isinstance(msg_data, dict):
-                            c_val = msg_data.get("content")
-                            if isinstance(c_val, list):
-                                for part in c_val:
-                                    if isinstance(part, dict):
-                                        if part.get("type") == "image_url":
-                                            img_info = part.get("image_url", {})
-                                            image_url = img_info.get("url", "")
-                                            message_type = "image"
-                                        elif part.get("type") == "text" and not content:
-                                            content = part.get("text", "").strip()
-                            elif isinstance(c_val, str) and not content:
-                                content = c_val.strip()
-                    except Exception as exc:
-                        logger.debug("Failed to extract message content part: {}", exc)
-
-                if not content and image_url:
-                    content = "[图片]"
-                if not content and not image_url:
-                    continue
-
-                created_iso = r["created_at"].isoformat() if r["created_at"] else ""
-                items.append(
-                    {
-                        "messageId": r["message_id"] or f"msg-{len(items)}",
-                        "senderType": sender_type,
-                        "messageType": message_type,
-                        "content": content,
-                        "imageUrl": image_url,
-                        "sendTime": created_iso,
-                    }
-                )
-            return items
-    except Exception as exc:
-        logger.warning("Failed to fetch session messages history: {}", exc)
-        return []
-
-
-@router.get("/agent/history", response_model=None)
-async def get_agent_history(
-    request: Request,
-    session_id: str = "local_main_session",
-    session_key: str | None = None,
-    tenant_key: str | None = None,
-    limit: int = 50,
-) -> JSONResponse:
-    sid = session_key or session_id
-    tk = tenant_key or request.headers.get("X-Tenant-Key")
-    items = await _fetch_session_messages_history(
-        _get_container(request), sid, limit, tenant_key=tk
-    )
-    return JSONResponse(
-        {
-            "code": 0,
-            "data": {
-                "total": len(items),
-                "list": items,
-            },
-        }
-    )
-
-
-@router.get("/mojing/chat/sessions/{session_id}/messages", response_model=None)
-async def get_mojing_session_messages(
-    request: Request,
-    session_id: str,
-    tenant_key: str | None = None,
-    limit: int = 50,
-) -> JSONResponse:
-    tk = tenant_key or request.headers.get("X-Tenant-Key")
-    items = await _fetch_session_messages_history(
-        _get_container(request), session_id, limit, tenant_key=tk
-    )
-    return JSONResponse(
-        {
-            "code": 0,
-            "data": {
-                "total": len(items),
-                "list": items,
-            },
-        }
-    )
-
-
 async def _has_session_owner_mismatch(
-    c: Any, candidate_keys: set[str], caller_tenant: str
+    c: object, candidate_keys: set[str], caller_tenant: str
 ) -> bool:
     clean_caller = str(caller_tenant or "").strip()
     if not clean_caller or clean_caller in {"local_user", "__default__"}:
@@ -630,7 +481,6 @@ async def record_session_boundary(
     )
 
 
-@router.post("/chat/sessions/{session_id}/abort")
 @router.post("/agent/sessions/{session_id}/abort")
 async def abort_session(session_id: str, request: Request) -> JSONResponse:
     c = _get_container(request)

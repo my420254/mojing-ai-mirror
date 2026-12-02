@@ -14,7 +14,6 @@ from Mojing.api.composition import build_container
 from Mojing.api.request_link import install_health_access_filter, parse_w3c_traceparent
 from Mojing.api.routes.cabinet import router as cabinet_router
 from Mojing.api.routes.chat import router as chat_router
-from Mojing.api.routes.deep_report import router as deep_report_router
 from Mojing.api.routes.health import router as health_router
 from Mojing.api.routes.personal_docs import router as personal_docs_router
 from Mojing.api.routes.task_actions import router as task_actions_router
@@ -213,7 +212,6 @@ async def trace_header_middleware(request: Request, call_next):
 
 app.include_router(cabinet_router)
 app.include_router(chat_router)
-app.include_router(deep_report_router)
 app.include_router(health_router)
 app.include_router(personal_docs_router)
 app.include_router(task_actions_router)

@@ -23,28 +23,24 @@ def test_g_eng_01_internal_deep_report_regenerate_retired(monkeypatch) -> None:
             "topic": "屏障修护",
         },
     )
-    assert resp.status_code == 410
+    assert resp.status_code == 404
 
 
 def test_g_eng_02_internal_cabinet_recognize_retired(monkeypatch) -> None:
     monkeypatch.setenv("MOJING_AGENT_PROJECTION_TOKEN", "test-internal-token")
     from Mojing.api.server import app
 
-    with patch(
-        "Mojing.api.routes.cabinet._make_cabinet_llm",
-        side_effect=AssertionError("must never invoke local VLM cabinet recognize"),
-    ):
-        client = TestClient(app)
-        resp = client.post(
-            "/internal/cabinet/recognize",
-            headers={"X-Mojing-Internal-Token": "test-internal-token"},
-            json={
-                "user_id": "00000000-0000-0000-0000-000000000001",
-                "image_base64": "AAAA",
-                "mime_type": "image/jpeg",
-            },
-        )
-    assert resp.status_code == 410
+    client = TestClient(app)
+    resp = client.post(
+        "/internal/cabinet/recognize",
+        headers={"X-Mojing-Internal-Token": "test-internal-token"},
+        json={
+            "user_id": "00000000-0000-0000-0000-000000000001",
+            "image_base64": "AAAA",
+            "mime_type": "image/jpeg",
+        },
+    )
+    assert resp.status_code == 404
 
 
 def test_g_eng_03_skinvault_research_rejects_empty_ingredients_and_unknown_product() -> None:

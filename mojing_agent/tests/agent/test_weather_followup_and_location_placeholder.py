@@ -103,72 +103,120 @@ class TestWeatherFollowupAndLocationPlaceholder(unittest.IsolatedAsyncioTestCase
             )
             self.assertEqual(dec.lane, "standard", msg=f"{q!r} routed to {dec.lane}")
 
-    async def test_open_meteo_7day_forecast_and_coord_cache_reused_across_followups(self) -> None:
-        weather_mod._OM_RAW_CACHE.clear()
+    async def test_qweather_7day_multi_scope_redis_and_stale_cache_without_scrapers(self) -> None:
+        self.assertFalse(hasattr(weather_mod, "VolcengineWeatherSearchService"))
+        self.assertFalse(hasattr(weather_mod, "_query_wttr_fallback"))
+        weather_mod._QWEATHER_LOC_ID_CACHE.clear()
         now_cn = datetime.now(timezone(timedelta(hours=8)))
         dates = [(now_cn + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)]
-        http_calls = 0
+        http_calls = {"geo": 0, "now": 0, "daily": 0, "indices": 0}
+        redis_mem: dict[str, str] = {}
+
+        class _FakeRedis:
+            async def get(self, key: str):
+                return redis_mem.get(key)
+
+            async def set(self, key: str, value: str, ex: int | None = None):
+                del ex
+                redis_mem[key] = value
 
         def _handler(request: httpx.Request) -> httpx.Response:
-            nonlocal http_calls
-            http_calls += 1
-            self.assertEqual(request.url.params.get("forecast_days"), "7")
-            return httpx.Response(
-                200,
-                json={
-                    "current": {
-                        "temperature_2m": 3.0,
-                        "relative_humidity_2m": 55,
-                        "apparent_temperature": 0.0,
-                        "weather_code": 3,
-                        "wind_speed_10m": 8,
-                        "uv_index": 1.0,
+            path = request.url.path
+            if path.endswith("/geo/v2/city/lookup"):
+                http_calls["geo"] += 1
+                return httpx.Response(
+                    200,
+                    json={"code": "200", "location": [{"id": "101070101", "name": "沈阳", "adm2": "沈阳"}]},
+                )
+            if path.endswith("/v7/weather/now"):
+                http_calls["now"] += 1
+                return httpx.Response(
+                    200,
+                    json={
+                        "code": "200",
+                        "now": {
+                            "temp": "3",
+                            "feelsLike": "0",
+                            "text": "阴",
+                            "humidity": "55",
+                            "windDir": "北风",
+                            "windScale": "3",
+                        },
                     },
-                    "daily": {
-                        "time": dates,
-                        "temperature_2m_max": [6, 3, 9, 12, 10, 8, 7],
-                        "temperature_2m_min": [-8, -4, -1, 1, 0, -2, -3],
-                        "uv_index_max": [1.5, 1.2, 4.0, 5.0, 3.0, 2.0, 2.0],
-                        "precipitation_probability_max": [5, 60, 10, 0, 0, 20, 10],
-                        "weather_code": [3, 71, 0, 1, 2, 2, 0],
+                )
+            if path.endswith("/v7/weather/7d"):
+                http_calls["daily"] += 1
+                return httpx.Response(
+                    200,
+                    json={
+                        "code": "200",
+                        "daily": [
+                            {
+                                "fxDate": dates[i],
+                                "tempMax": str([6, 3, 9, 12, 10, 8, 7][i]),
+                                "tempMin": str([-8, -4, -1, 1, 0, -2, -3][i]),
+                                "textDay": ["阴", "小雪", "晴", "晴", "多云", "多云", "晴"][i],
+                                "textNight": ["阴", "小雪", "晴", "晴", "多云", "多云", "晴"][i],
+                                "uvIndex": str([2, 1, 4, 5, 3, 2, 2][i]),
+                            }
+                            for i in range(7)
+                        ],
                     },
-                },
-            )
+                )
+            if path.endswith("/v7/indices/1d"):
+                http_calls["indices"] += 1
+                return httpx.Response(
+                    200,
+                    json={"code": "200", "daily": [{"name": "紫外线指数", "category": "最弱"}]},
+                )
+            return httpx.Response(404)
 
-        svc = weather_mod.VolcengineWeatherSearchService(
-            api_url="",
-            api_key="",
+        fake_redis = _FakeRedis()
+        svc = weather_mod.QWeatherService(
             transport=httpx.MockTransport(_handler),
-            fallback_enabled=True,
+            redis_client=fake_redis,
         )
 
         r_today = await svc.query(location="41.6772,123.4631", focus="skincare", time_scope="today")
-        r_tomorrow = await svc.query(location="41.6772,123.4631", focus="skincare", time_scope="tomorrow")
-        r_next = await svc.query(location="41.6772,123.4631", focus="skincare", time_scope="next_days")
+        r_tomorrow = await svc.query(location="沈阳", focus="skincare", time_scope="tomorrow")
+        r_next = await svc.query(location="沈阳", focus="skincare", time_scope="next_days")
 
         self.assertTrue(r_today["ok"])
+        self.assertEqual(r_today["provider"], "qweather")
         self.assertTrue(r_tomorrow["ok"])
         self.assertTrue(r_next["ok"])
         self.assertIn("3℃", r_today["user_visible_summary"])
         self.assertNotIn("41.6772", r_today["user_visible_summary"])
         self.assertIn(dates[2], r_next["user_visible_summary"])
-        self.assertEqual(http_calls, 1)
+        # Multi-scope write populated today/tomorrow/next_days in 1 QWeather round!
+        self.assertEqual(http_calls["now"], 1)
+        self.assertEqual(http_calls["daily"], 1)
+
+        # Simulate primary Redis key expiry -> must serve from :stale key honestly!
+        for k in list(redis_mem):
+            if not k.endswith(":stale") and "weather_data:v1:" in k:
+                redis_mem.pop(k)
+        r_stale = await svc.query(location="沈阳", focus="skincare", time_scope="today")
+        self.assertTrue(r_stale["ok"])
+        self.assertIn("3℃", r_stale["user_visible_summary"])
 
     async def test_weather_refuses_to_fabricate_defaults_when_temperature_missing(self) -> None:
-        weather_mod._OM_RAW_CACHE.clear()
+        weather_mod._QWEATHER_LOC_ID_CACHE.clear()
 
-        def _missing_temp_handler(_request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json={"current": {}, "daily": {}})
+        def _missing_temp_handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/geo/v2/city/lookup"):
+                return httpx.Response(
+                    200,
+                    json={"code": "200", "location": [{"id": "101020100", "name": "上海"}]},
+                )
+            return httpx.Response(200, json={"code": "200", "now": {}, "daily": []})
 
-        svc = weather_mod.VolcengineWeatherSearchService(
-            api_url="",
-            api_key="",
+        svc = weather_mod.QWeatherService(
             transport=httpx.MockTransport(_missing_temp_handler),
-            fallback_enabled=True,
         )
         res = await svc.query(location="31.2304,121.4737", focus="skincare", time_scope="today")
         self.assertFalse(res["ok"])
-        self.assertEqual(res["status"], "weather_incomplete")
+        self.assertIn(res["status"], {"weather_incomplete", "weather_unavailable"})
         self.assertNotIn("18℃", str(res))
 
 

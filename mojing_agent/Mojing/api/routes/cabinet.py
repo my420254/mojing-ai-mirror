@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -44,12 +44,6 @@ class _CabinetRecognizeResult(BaseModel):
         default_factory=list, description="需要注意的刺激性或致痘风险成分"
     )
     reason: str = Field(default="", description="若未识别出护肤品，说明原因")
-
-
-class _RecognizeRequest(BaseModel):
-    user_id: str = ""
-    image_base64: str = ""
-    mime_type: str = "image/jpeg"
 
 
 class _BarcodeLookupRequest(BaseModel):
@@ -118,20 +112,6 @@ def _serialize_cabinet_draft(
         "coreIngredients": ingredients,
         "riskIngredients": risks,
     }
-
-
-@router.post("/internal/cabinet/recognize")
-async def recognize_cabinet_product(
-    body: _RecognizeRequest, request: Request
-) -> JSONResponse:
-    del body, request
-    return JSONResponse(
-        status_code=410,
-        content={
-            "ok": False,
-            "msg": "internal cabinet recognize is retired; use external product recognition engine",
-        },
-    )
 
 
 def _format_barcode_url(barcode: str) -> str:

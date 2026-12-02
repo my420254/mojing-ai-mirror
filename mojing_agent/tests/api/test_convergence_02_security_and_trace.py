@@ -72,9 +72,8 @@ def test_g_sec_01_direct_8003_blocked_without_internal_token_and_health_exempt(
         for method, path in [
             ("POST", "/agent/ingress"),
             ("GET", "/agent/personal-docs"),
-            ("POST", "/internal/deep-report/regenerate"),
-            ("POST", "/internal/cabinet/recognize"),
-            ("GET", "/agent/history"),
+            ("POST", "/internal/cabinet/barcode"),
+            ("POST", "/agent/sessions/s-probe/abort"),
         ]:
             t0 = time.perf_counter()
             resp = client.request(
@@ -94,14 +93,28 @@ def test_g_sec_01_direct_8003_blocked_without_internal_token_and_health_exempt(
             assert h_resp.status_code != 401
             assert h_resp.status_code != 403
 
-        # Valid X-Mojing-Internal-Token or Bearer token passes the gateway auth gate
-        authed_resp = client.get(
-            "/agent/history",
-            params={"tenant_key": "user-1"},
+        # Valid X-Mojing-Internal-Token passes the gateway auth gate on active internal routes
+        authed_resp = client.post(
+            "/agent/sessions/s-probe/abort",
             headers={"X-Mojing-Internal-Token": "sec01-shared-token", "X-Trace-Id": trace_id},
         )
         assert authed_resp.status_code == 200
         assert authed_resp.headers.get("X-Trace-Id") == trace_id
+
+        # Retired dead routes must be unmounted (404 even when authenticated)
+        for dead_method, dead_path in [
+            ("GET", "/agent/history"),
+            ("GET", "/mojing/chat/sessions/s-probe/messages"),
+            ("POST", "/chat/sessions/s-probe/abort"),
+            ("POST", "/internal/deep-report/regenerate"),
+            ("POST", "/internal/cabinet/recognize"),
+        ]:
+            dead_resp = client.request(
+                dead_method,
+                dead_path,
+                headers={"X-Mojing-Internal-Token": "sec01-shared-token", "X-Trace-Id": trace_id},
+            )
+            assert dead_resp.status_code == 404, f"{dead_method} {dead_path} still mounted ({dead_resp.status_code})"
 
 
 def test_g_sec_01_local_benchmark_bypass_requires_explicit_env_and_header_and_non_prod(
@@ -109,24 +122,25 @@ def test_g_sec_01_local_benchmark_bypass_requires_explicit_env_and_header_and_no
 ) -> None:
     with _build_isolated_server_client(monkeypatch, token="sec01-shared-token") as client:
         # Header alone without env switch must still fail 401
-        r1 = client.get("/agent/history", headers={"X-Mojing-Direct-Benchmark": "virtual-mirror-local"})
+        r1 = client.post(
+            "/agent/sessions/bench-sess/abort",
+            headers={"X-Mojing-Direct-Benchmark": "virtual-mirror-local"},
+        )
         assert r1.status_code == 401
 
         # Env switch + benchmark header in dev/local passes
         monkeypatch.setenv("MOJING_ALLOW_LOCAL_BENCHMARK_DIRECT", "true")
         monkeypatch.setenv("ENV", "development")
-        r2 = client.get(
-            "/agent/history",
-            params={"tenant_key": "bench-user"},
+        r2 = client.post(
+            "/agent/sessions/bench-sess/abort",
             headers={"X-Mojing-Direct-Benchmark": "virtual-mirror-local"},
         )
         assert r2.status_code == 200
 
         # In production env, bypass is strictly disabled even if env switch is set
         monkeypatch.setenv("ENV", "production")
-        r3 = client.get(
-            "/agent/history",
-            params={"tenant_key": "bench-user"},
+        r3 = client.post(
+            "/agent/sessions/bench-sess/abort",
             headers={"X-Mojing-Direct-Benchmark": "virtual-mirror-local"},
         )
         assert r3.status_code == 401

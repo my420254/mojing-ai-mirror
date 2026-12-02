@@ -146,9 +146,9 @@ def test_g_loop_01_trim_messages_preserves_tool_pairs_via_langchain() -> None:
 
 
 def test_g_loop_02_weather_circuit_breaker_opens_on_consecutive_failures() -> None:
-    from Mojing.services.weather import VolcengineWeatherSearchService
+    from Mojing.services.weather import QWeatherService
 
-    svc = VolcengineWeatherSearchService(api_url="", api_key="")
+    svc = QWeatherService()
     calls = 0
 
     async def _failing_query(**kwargs: Any) -> dict[str, Any]:
