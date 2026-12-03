@@ -1,18 +1,25 @@
 package behavior_test
 
 import (
+	"net/http"
 	"testing"
 
-	"mojing-backend/internal/auth"
+	"github.com/gin-gonic/gin"
+
 	"mojing-backend/internal/behavior"
-	"mojing-backend/internal/config"
-	"mojing-backend/internal/contract"
-	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/pgtest"
 )
 
-func TestMatchesRecording(t *testing.T) {
-	contract.ReplayRoutes(t, contract.Behavior, func(r contract.Routes) {
-		group := r.API.Group("", auth.NewAuthenticator(r.DB, config.Auth{}, nil).Require(httpx.AppJSON))
-		behavior.Register(group, behavior.NewService(r.DB))
+func TestBehaviorRealPGContract(t *testing.T) {
+	pool := pgtest.OpenPool(t)
+	uid := pgtest.SeedUser(t, pool)
+
+	r := pgtest.NewRouter(uid, func(api *gin.RouterGroup) {
+		behavior.Register(api, behavior.NewService(pool))
 	})
+
+	w := pgtest.DoJSON(r, http.MethodPost, "/api/mojing/v1/app-events/batch", `{"events":[{"eventName":"page_view","pageName":"home"}]}`, uid)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for behavior batch, got %d body=%s", w.Code, w.Body.String())
+	}
 }

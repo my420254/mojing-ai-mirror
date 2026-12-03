@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tidwall/gjson"
 
-	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/upstream"
 )
 
@@ -73,71 +71,7 @@ func (h *Handler) today(c *gin.Context) {
 		if date == "" {
 			date = time.Now().In(loc).Format("2006-01-02")
 		}
-		if h.pool != nil {
-			return h.localToday(ctx, userID, strings.TrimSpace(q.DiaryID), date, loc)
-		}
-		if h.diary == nil || !h.diary.Configured() {
-			return nil, httpx.Business("SKIN_DIARY_BASE_URL_REQUIRED")
-		}
-		var (
-			doc gjson.Result
-			err error
-		)
-		if id := strings.TrimSpace(q.DiaryID); id != "" {
-			doc, err = h.diary.Get(ctx, upstream.Request{
-				Path: "/v2/care-plans/by-diary/{id}", PathParams: map[string]string{"id": id},
-				Query: url.Values{"user_id": {userID}}, NotFound: "SKIN_DIARY_PLAN_NOT_FOUND",
-			})
-		} else {
-			doc, err = h.diary.Get(ctx, upstream.Request{
-				Path:  "/v2/care-plans/active",
-				Query: url.Values{"user_id": {userID}, "date": {date}}, NotFound: "SKIN_DIARY_PLAN_NOT_FOUND",
-			})
-		}
-		if err != nil {
-			return nil, err
-		}
-		data := doc.Get("data")
-		if !data.IsObject() {
-			data = doc
-		}
-		plan := upstream.Object(data, "plan")
-		out := &todayModel{
-			BusinessDate: date, Timezone: loc.String(),
-			Morning: []*todayItem{}, Evening: []*todayItem{},
-			Generation: generationOf(data),
-		}
-		// 若尚未生成护理方案，直接返回 planStatus="no_plan" 与当前 generation 状态。
-		if !plan.Exists() || len(plan.Map()) == 0 {
-			out.PlanStatus = "no_plan"
-			return out, nil
-		}
-		out.DiaryID = upstream.Text(plan, "diary_id", "diaryId", "id")
-		out.PlanVersion = int(plan.Get("version").Int())
-		if link := upstream.Text(data, "link_status", "linkStatus"); link == "legacy_unlinked" {
-			out.PlanStatus = "legacy_unlinked"
-		} else {
-			out.PlanStatus = "ready"
-		}
-		// 收集并去重步骤中引用的柜内产品 ID，批量向 skin_vault 一次拉取（避免 N+1 查询）。
-		ids := collectProductIDs(plan)
-		products, warn := h.batchProducts(ctx, userID, ids)
-		if warn {
-			// skin_vault 异常时走柔性降级：仍返回护理步骤文案，通过 warnings 提示前端可重试。
-			out.Warnings = append(out.Warnings, map[string]any{"code": "CABINET_UNAVAILABLE", "retryable": true})
-		}
-		out.Morning = projectSteps(upstream.Array(plan, "morning_steps", "morningSteps"), products, date, warn)
-		out.Evening = projectSteps(upstream.Array(plan, "evening_steps", "eveningSteps"), products, date, warn)
-		// 汇总整套方案的置入标识与是否需要用户复核标志。
-		for _, step := range append(out.Morning, out.Evening...) {
-			if step.CabinetProductID != "" {
-				out.HasPlacement = true
-			}
-			if step.ChangeStatus == "changed" || step.Availability == "unconfirmed" || step.Availability == "not_recorded" {
-				out.RequiresReview = true
-			}
-		}
-		return out, nil
+		return h.localToday(ctx, userID, strings.TrimSpace(q.DiaryID), date, loc)
 	})
 }
 
@@ -284,38 +218,7 @@ func collectProductIDs(plan gjson.Result) []string {
 	return ids
 }
 
-// batchProducts 调用 skin_vault 批量获取接口（:batch-get）并按产品 ID 建索引。
-// 第二个返回值 bool 表示是否发生下游异常（true 时触发调用方的优雅降级逻辑）。
-func (h *Handler) batchProducts(ctx context.Context, userID string, ids []string) (map[string]*product, bool) {
-	out := map[string]*product{}
-	if len(ids) == 0 {
-		return out, false
-	}
-	anyIDs := make([]any, 0, len(ids))
-	for _, id := range ids {
-		anyIDs = append(anyIDs, id)
-	}
-	doc, err := h.call(ctx, "POST", upstream.Request{
-		Path:     "/api/v2/cabinet/products:batch-get",
-		Body:     map[string]any{"user_id": userID, "product_ids": anyIDs},
-		NotFound: notFoundProduct,
-	})
-	if err != nil {
-		return out, true
-	}
-	data := doc.Get("data")
-	if !data.IsObject() {
-		data = doc
-	}
-	for _, item := range upstream.Array(data, "products") {
-		if p := productOf(item); p != nil && p.ID != "" {
-			out[p.ID] = p
-		}
-	}
-	return out, false
-}
-
-// projectSteps 将原始护理步骤投影为前端 todayItem 列表，并结合批量查询的产品字典计算实时状态。
+// projectSteps 将原始护理步骤投影为前端 todayItem 列表，并结合本地查询的产品字典计算实时状态。
 func projectSteps(steps []gjson.Result, products map[string]*product, businessDate string, vaultDown bool) []*todayItem {
 	out := make([]*todayItem, 0, len(steps))
 	for i, step := range steps {

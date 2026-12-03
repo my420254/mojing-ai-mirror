@@ -28,10 +28,6 @@ func TestRegenerateNeverCallsAgentAndUsesExternalEngineQueued(t *testing.T) {
 	var extGenerateHits atomic.Int32
 	researchSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/deep-report/reports/") {
-			_, _ = w.Write([]byte(`{"data":{"reportId":"dr-1","skinImageUrl":"https://example.com/face.jpg"}}`))
-			return
-		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/deep-report/generate" {
 			extGenerateHits.Add(1)
 			w.WriteHeader(http.StatusAccepted)

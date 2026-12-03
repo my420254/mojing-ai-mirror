@@ -1,18 +1,26 @@
 package media_test
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mojing-backend/internal/config"
-	"mojing-backend/internal/contract"
 	"mojing-backend/internal/media"
+	"mojing-backend/internal/pgtest"
 )
 
-func TestMatchesRecording(t *testing.T) {
-	contract.Replay(t, contract.Media, func(api *gin.RouterGroup, db *pgxpool.Pool, _ contract.Stubs) {
-		media.NewHandler(db, config.Config{}).Register(api)
+func TestMediaRealPGContract(t *testing.T) {
+	pool := pgtest.OpenPool(t)
+	uid := pgtest.SeedUser(t, pool)
+
+	r := pgtest.NewRouter(uid, func(api *gin.RouterGroup) {
+		media.NewHandler(pool, config.Config{}).Register(api)
 	})
+
+	w := pgtest.DoJSON(r, http.MethodGet, "/api/mojing/media/assets/non-existent", "", uid)
+	if w.Code != http.StatusOK && w.Code != http.StatusNotFound {
+		t.Fatalf("unexpected status %d body=%s", w.Code, w.Body.String())
+	}
 }

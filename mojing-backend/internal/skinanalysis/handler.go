@@ -6,11 +6,9 @@ package skinanalysis
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/httpx"
@@ -99,95 +97,41 @@ func (h *Handler) detail(c *gin.Context) {
 }
 
 func (h *Handler) cardByRequest(ctx context.Context, userID string, q byRequestQuery) (*cardModel, error) {
-	if h.pool != nil {
-		card, ok, err := h.localByRequest(ctx, userID, q)
-		if err != nil {
-			return nil, err
-		}
-		if !ok || card == nil {
-			return nil, httpx.NotFound(notFound)
-		}
-		return card, nil
+	card, ok, err := h.localByRequest(ctx, userID, q)
+	if err != nil {
+		return nil, err
 	}
-	if !h.processor.Configured() {
+	if !ok || card == nil {
 		return nil, httpx.NotFound(notFound)
 	}
-	doc, err := h.processor.Get(ctx, upstream.Request{
-		Path:     "/skin-analysis/service-contents",
-		Query:    url.Values{"task_id": {q.TaskID}, "user_id": {userID}, "session_id": {q.SessionID}, "message_id": {q.MessageID}},
-		NotFound: notFound,
-	})
-	return firstCardOf(doc, err)
+	return card, nil
 }
 
 func (h *Handler) cardByTask(ctx context.Context, userID, taskID string) (*cardModel, error) {
-	if h.pool != nil {
-		card, ok, err := h.localByTask(ctx, userID, taskID)
-		if err != nil {
-			return nil, err
-		}
-		if !ok || card == nil {
-			return nil, httpx.NotFound(notFound)
-		}
-		return card, nil
+	card, ok, err := h.localByTask(ctx, userID, taskID)
+	if err != nil {
+		return nil, err
 	}
-	if !h.processor.Configured() {
+	if !ok || card == nil {
 		return nil, httpx.NotFound(notFound)
 	}
-	doc, err := h.processor.Get(ctx, upstream.Request{
-		Path:       "/skin-analysis/service-contents/by-task/{task_id}",
-		PathParams: map[string]string{"task_id": taskID},
-		Query:      url.Values{"user_id": {userID}},
-		NotFound:   notFound,
-	})
-	return firstCardOf(doc, err)
+	return card, nil
 }
 
 func (h *Handler) cardByID(ctx context.Context, userID, analysisID string) (*cardModel, error) {
-	if h.pool != nil {
-		card, ok, err := h.localDetail(ctx, userID, analysisID)
-		if err != nil {
-			return nil, err
-		}
-		if !ok || card == nil {
-			return nil, httpx.NotFound(notFound)
-		}
-		return card, nil
+	card, ok, err := h.localDetail(ctx, userID, analysisID)
+	if err != nil {
+		return nil, err
 	}
-	if !h.processor.Configured() {
+	if !ok || card == nil {
 		return nil, httpx.NotFound(notFound)
 	}
-	doc, err := h.processor.Get(ctx, upstream.Request{
-		Path:       "/skin-analysis/service-contents/{id}",
-		PathParams: map[string]string{"id": analysisID},
-		Query:      url.Values{"user_id": {userID}},
-		NotFound:   notFound,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if card := cardFromRecord(upstream.Object(doc, "service_content")); card != nil {
-		return card, nil
-	}
-	return cardFromRecord(doc), nil
+	return card, nil
 }
 
-// firstCardOf 是辅助适配器：若上游调用失败直接透传 err，否则提取第一张有效分析卡片。
-func firstCardOf(doc gjson.Result, err error) (*cardModel, error) {
-	if err != nil {
-		return nil, err
-	}
-	return firstCard(doc), nil
-}
-
-// serve 是统一执行模板：
-// 1. 校验 skin_processor 上游客户端是否已配置 BaseURL；
-// 2. 从认证中间件注入的上下文读取当前用户 UserID（防止越权访问他人数据）；
-// 3. 若未查到有效卡片（err == nil && card == nil），统一补齐 SKIN_ANALYSIS_CONTENT_NOT_FOUND 错误；
-// 4. 统一通过 httpx.AppJSON 写入 HotGo 兼容信封。
 func (h *Handler) serve(c *gin.Context, fetch func(context.Context, string) (*cardModel, error)) {
-	if h.pool == nil && !h.processor.Configured() {
-		httpx.AppJSON(c, nil, h.processor.NotConfigured())
+	if h.pool == nil {
+		httpx.AppJSON(c, nil, httpx.Unavailable("SKIN_ANALYSIS_STORE_UNAVAILABLE"))
 		return
 	}
 	card, err := fetch(c.Request.Context(), auth.Current(c).UserID)

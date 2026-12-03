@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
@@ -144,50 +143,14 @@ func (h *Handler) list(c *gin.Context) {
 }
 
 func (h *Handler) listProducts(ctx context.Context, userID string, q listQuery) (*productList, error) {
-	if h.pool != nil {
-		local, _, err := h.localList(ctx, userID, q)
-		if err != nil {
-			return nil, err
-		}
-		if local == nil {
-			return &productList{List: []*product{}, Total: 0}, nil
-		}
-		return local, nil
-	}
-	if h.vault == nil || !h.vault.Configured() {
-		return &productList{List: []*product{}, Total: 0}, nil
-	}
-	scope := q.Scope
-	if scope == "" {
-		scope = "in_cabinet"
-	}
-	values := url.Values{"user_id": {userID}, "scope": {scope}, "limit": {strconv.Itoa(q.Limit)}, "offset": {strconv.Itoa(q.Offset)}}
-	if q.Category != "" {
-		values.Set("category", q.Category)
-	}
-	doc, err := h.call(ctx, http.MethodGet, upstream.Request{Path: "/api/v2/cabinet/products", Query: values, NotFound: notFoundProduct})
+	local, _, err := h.localList(ctx, userID, q)
 	if err != nil {
 		return nil, err
 	}
-	data := doc
-	if d := doc.Get("data"); d.IsObject() {
-		data = d
+	if local == nil {
+		return &productList{List: []*product{}, Total: 0}, nil
 	}
-	items := upstream.Array(data, "products", "list")
-	out := &productList{List: make([]*product, 0, len(items))}
-	for _, item := range items {
-		if p := productOf(item); p != nil {
-			out.List = append(out.List, p)
-		}
-	}
-	out.Total = int(data.Get("total").Int())
-	if out.Total == 0 {
-		out.Total = int(data.Get("count").Int())
-	}
-	if out.Total == 0 {
-		out.Total = len(out.List)
-	}
-	return out, nil
+	return local, nil
 }
 
 func (h *Handler) count(c *gin.Context) {
@@ -268,20 +231,7 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.pool != nil {
-			return h.localCreate(ctx, userID, body)
-		}
-		p := "/api/cabinet/products"
-		if body.APIVersion == 2 {
-			p = "/api/v2/cabinet/products"
-		}
-		doc, err := h.call(ctx, http.MethodPost, upstream.Request{
-			Path: p, Body: mutationPayload(userID, body, true), NotFound: notFoundProduct,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return productFromDoc(doc), nil
+		return h.localCreate(ctx, userID, body)
 	})
 }
 
@@ -297,31 +247,14 @@ func (h *Handler) update(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.pool != nil {
-			updated, ok, err := h.localUpdate(ctx, userID, uri.ID, body)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, httpx.NotFound(notFoundProduct)
-			}
-			return updated, nil
-		}
-		p := "/api/cabinet/products/{id}"
-		if body.APIVersion == 2 || body.ExpectedVersion > 0 {
-			if body.ExpectedVersion <= 0 {
-				return nil, httpx.InvalidParameter(needRefresh)
-			}
-			p = "/api/v2/cabinet/products/{id}"
-		}
-		doc, err := h.call(ctx, http.MethodPatch, upstream.Request{
-			Path: p, PathParams: map[string]string{"id": uri.ID},
-			Body: mutationPayload(userID, body, false), NotFound: notFoundProduct,
-		})
+		updated, ok, err := h.localUpdate(ctx, userID, uri.ID, body)
 		if err != nil {
 			return nil, err
 		}
-		return productFromDoc(doc), nil
+		if !ok {
+			return nil, httpx.NotFound(notFoundProduct)
+		}
+		return updated, nil
 	})
 }
 
@@ -334,32 +267,14 @@ func (h *Handler) confirm(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.pool != nil {
-			updated, ok, err := h.localConfirm(ctx, userID, uri.ID, body.UsageStatus, body.ExpectedVersion)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, httpx.NotFound(notFoundProduct)
-			}
-			return updated, nil
-		}
-		payload := map[string]any{"user_id": userID}
-		if body.UsageStatus != "" {
-			payload["usage_status"] = body.UsageStatus
-		}
-		p := "/api/cabinet/products/{id}/confirm"
-		if body.ExpectedVersion > 0 {
-			p = "/api/v2/cabinet/products/{id}/confirm"
-			payload["expected_version"] = body.ExpectedVersion
-		}
-		doc, err := h.call(ctx, http.MethodPost, upstream.Request{
-			Path: p, PathParams: map[string]string{"id": uri.ID}, Body: payload, NotFound: notFoundProduct,
-		})
+		updated, ok, err := h.localConfirm(ctx, userID, uri.ID, body.UsageStatus, body.ExpectedVersion)
 		if err != nil {
 			return nil, err
 		}
-		return productFromDoc(doc), nil
+		if !ok {
+			return nil, httpx.NotFound(notFoundProduct)
+		}
+		return updated, nil
 	})
 }
 
@@ -370,22 +285,12 @@ func (h *Handler) delete(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.pool != nil {
-			ok, err := h.localDelete(ctx, userID, uri.ID)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, httpx.NotFound(notFoundProduct)
-			}
-			return gin.H{"deleted": true}, nil
-		}
-		_, err := h.call(ctx, http.MethodDelete, upstream.Request{
-			Path: "/api/cabinet/products/{id}", PathParams: map[string]string{"id": uri.ID},
-			Query: url.Values{"user_id": {userID}}, NotFound: notFoundProduct,
-		})
+		ok, err := h.localDelete(ctx, userID, uri.ID)
 		if err != nil {
 			return nil, err
+		}
+		if !ok {
+			return nil, httpx.NotFound(notFoundProduct)
 		}
 		return gin.H{"deleted": true}, nil
 	})
@@ -430,21 +335,7 @@ func (h *Handler) research(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.pool != nil {
-			return h.localProductByResearchTask(ctx, userID, uri.TaskID)
-		}
-		doc, err := h.call(ctx, http.MethodGet, upstream.Request{
-			Path: "/api/v2/cabinet/tasks/{taskId}/product", PathParams: map[string]string{"taskId": uri.TaskID},
-			Query: url.Values{"user_id": {userID}}, NotFound: "产品资料暂未同步",
-		})
-		if err != nil {
-			return nil, err
-		}
-		p := productFromDoc(doc)
-		if p == nil || p.ID == "" {
-			return nil, httpx.InvalidParameter("产品资料暂未同步")
-		}
-		return p, nil
+		return h.localProductByResearchTask(ctx, userID, uri.TaskID)
 	})
 }
 
@@ -564,52 +455,20 @@ func (h *Handler) lookupBarcode(c *gin.Context) {
 	})
 }
 
-func (h *Handler) call(ctx context.Context, method string, req upstream.Request) (gjson.Result, error) {
-	req.MapError = mapVaultError
-	switch method {
-	case http.MethodPost:
-		return h.vault.Post(ctx, req)
-	case http.MethodPatch:
-		return h.vault.Patch(ctx, req)
-	case http.MethodDelete:
-		return h.vault.Delete(ctx, req)
-	default:
-		return h.vault.Get(ctx, req)
-	}
-}
-
 func (h *Handler) productByID(ctx context.Context, userID, productID string) (*product, error) {
-	if h.pool != nil {
-		localP, ok, err := h.localGet(ctx, userID, productID)
-		if err != nil {
-			return nil, err
-		}
-		if !ok || localP == nil || localP.ID == "" {
-			return nil, httpx.NotFound(notFoundProduct)
-		}
-		return localP, nil
-	}
-	doc, err := h.call(ctx, http.MethodGet, upstream.Request{
-		Path: "/api/v2/cabinet/products/{id}", PathParams: map[string]string{"id": productID},
-		Query: url.Values{"user_id": {userID}}, NotFound: notFoundProduct,
-	})
+	localP, ok, err := h.localGet(ctx, userID, productID)
 	if err != nil {
 		return nil, err
 	}
-	p := productFromDoc(doc)
-	if p == nil || p.ID == "" {
+	if !ok || localP == nil || localP.ID == "" {
 		return nil, httpx.NotFound(notFoundProduct)
 	}
-	return p, nil
+	return localP, nil
 }
 
 func (h *Handler) serve(c *gin.Context, fetch func(context.Context, string) (any, error)) {
-	if h.pool == nil && (h.vault == nil || !h.vault.Configured()) {
-		if h.vault == nil {
-			httpx.AppJSON(c, nil, httpx.Business("SKIN_VAULT_NOT_CONFIGURED"))
-			return
-		}
-		httpx.AppJSON(c, nil, h.vault.NotConfigured())
+	if h.pool == nil && h.recognize == nil && h.agentRecognize == nil {
+		httpx.AppJSON(c, nil, httpx.Unavailable("SKIN_CABINET_STORE_UNAVAILABLE"))
 		return
 	}
 	data, err := fetch(c.Request.Context(), auth.Current(c).UserID)

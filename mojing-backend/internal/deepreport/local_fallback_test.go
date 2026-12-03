@@ -13,6 +13,7 @@ import (
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/media"
+	"mojing-backend/internal/pgtest"
 	"mojing-backend/internal/upstream"
 )
 
@@ -89,37 +90,40 @@ func TestReportDetailAndGrowthDoNotCallResearch(t *testing.T) {
 }
 
 func TestDetailPopulatesSkinImageURLAndOverviewSignal(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{
-			"report_id": "rep-img-1",
-			"summary": "肤况报告",
-			"content": "# 个人护肤方案报告",
-			"skin_image_url": "https://example.com/face.jpg",
-			"overview_json": {
-				"introText": "概览",
-				"signal": {
-					"count": 2,
-					"tags": ["黑头", "闭口"]
+	pool := pgtest.OpenPool(t)
+	uid := pgtest.SeedUser(t, pool)
+	reportID := "rep-img-" + pgtest.NewUUID()
+	t.Cleanup(func() {
+		_, _ = pool.Exec(t.Context(), `DELETE FROM backend.deep_reports WHERE report_id = $1`, reportID)
+	})
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO backend.deep_reports (
+			report_id, user_id, task_id, title, summary, content_markdown, read_status, payload_json, deleted
+		) VALUES (
+			$1, $2::uuid, $1, '个人护肤方案报告', '肤况报告', '# 个人护肤方案报告', 0,
+			'{
+				"report_id": "`+reportID+`",
+				"summary": "肤况报告",
+				"content": "# 个人护肤方案报告",
+				"skin_image_url": "https://example.com/face.jpg",
+				"overview_json": {
+					"introText": "概览",
+					"signal": {"count": 2, "tags": ["黑头", "闭口"]}
 				}
-			}
-		}`))
-	}))
-	t.Cleanup(srv.Close)
+			}'::jsonb,
+			FALSE
+		)
+	`, reportID, uid); err != nil {
+		t.Fatalf("seed deep_report: %v", err)
+	}
 
-	h := New(
-		upstream.New("deep_research", "DEEP_RESEARCH", srv.URL, time.Second, nil),
-		upstream.New("skin_processor", "SKIN_PROCESSOR", "", time.Second, nil),
-		media.NewStable(nil),
-		"",
-		nil,
-	)
+	gin.SetMode(gin.TestMode)
+	h := New(nil, nil, media.NewStable(pool), "", nil).WithStore(pool)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodGet, "/deep-reports/rep-img-1", nil)
-	c.Params = gin.Params{{Key: "report_id", Value: "rep-img-1"}}
-	c.Set("auth.user", auth.User{UserID: "00000000-0000-0000-0000-000000000001"})
+	c.Request = httptest.NewRequest(http.MethodGet, "/deep-reports/"+reportID, nil)
+	c.Params = gin.Params{{Key: "report_id", Value: reportID}}
+	c.Set("auth.user", auth.User{UserID: uid})
 	h.detail(c)
 
 	if rec.Code != http.StatusOK {

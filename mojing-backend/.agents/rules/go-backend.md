@@ -12,8 +12,8 @@ globs: "**/*.go"
 - **严禁吞错与裸 Panic**：严禁使用 `_` 丢弃 `error`，生产代码禁止 `panic`；所有接口类型断言必须使用 `v, ok := val.(T)`。
 - **业务错误诚实透传**：当下游 `mojing_agent` 返回非 2xx 或无新产物 ID（如 `deepreport` 重新生成失败）时，必须原样透传业务错误，严禁用旧编号或默认值伪装成功。
 
-## 2. 双轨数据源契约与媒体重写保护（冻结边界）
-- **本地 PG 优先 + 保留 HTTP 契约分支**：当本地数据库连接池 `pool != nil` 时，护肤柜、肌肤日记、深度报告、测肤统一走 Postgres；`pool == nil` 的 HTTP 分支仅供契约测试使用，**严禁删除**。
+## 2. 本地 PostgreSQL 单轨数据源与媒体重写保护（冻结边界）
+- **本地 PostgreSQL 单轨权威数据源**：护肤柜、肌肤日记、深度报告、测肤等全部业务查询与持久化统一走本地 PostgreSQL（`h.pool`）；已退役旧 PHP HotGo `pool == nil` HTTP 代理分支与静态 JSON 回放桩（`internal/contract`），仅保留面向现役 AI 微服务（如 `mojing_agent`、`SkinVault` 相机识别、`SkinPhotoProcessor`、`DeepResearch` 生成）的真实 HTTP 调用。
 - **媒体 URL 重写容错**：`internal/media/stable.go` 的 `Rewrite` 在查询失败时打日志并保留原签名 URL，父请求继续成功（对应 `TestRewriteKeepsSignedURLWhenLookupFails`），严禁改成整次日记或聊天失败。
 - **设备注册安全**：`internal/device/registration.go` 密钥为空仅在非 `prod/production` 放行，生产环境必须返回 `DEVICE_REGISTER_SECRET_UNCONFIGURED`；RTC 复用会话时 token 写入失败必须返回错误。
 

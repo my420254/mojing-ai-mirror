@@ -9,8 +9,6 @@ package skindiary
 
 import (
 	"context"
-	"net/url"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -75,28 +73,14 @@ func (h *Handler) byRequest(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.pool != nil {
-			d, ok, err := h.localByRequest(ctx, userID, q)
-			if err != nil {
-				return nil, err
-			}
-			if !ok || d == nil {
-				return nil, httpx.NotFound(notFound)
-			}
-			return d, nil
-		}
-		doc, err := h.diary.GetFirst(ctx, []string{"/render-views/by-request", "/service-contents/by-request"}, upstream.Request{
-			Query:    url.Values{"task_id": {q.TaskID}, "user_id": {userID}, "session_id": {q.SessionID}, "message_id": {q.MessageID}},
-			NotFound: notFound,
-		})
+		d, ok, err := h.localByRequest(ctx, userID, q)
 		if err != nil {
 			return nil, err
 		}
-		found := diaries(doc)
-		if len(found) == 0 {
-			return nil, httpx.NotFound(contentNotFound)
+		if !ok || d == nil {
+			return nil, httpx.NotFound(notFound)
 		}
-		return h.withStableImages(ctx, userID, found[0]), nil
+		return d, nil
 	})
 }
 
@@ -134,65 +118,24 @@ func (h *Handler) detail(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.pool != nil {
-			d, ok, err := h.localDetail(ctx, userID, uri.ID)
-			if err != nil {
-				return nil, err
-			}
-			if !ok || d == nil {
-				return nil, httpx.NotFound(notFound)
-			}
-			return d, nil
-		}
-		doc, err := h.diary.GetFirst(ctx, []string{"/render-views/{id}", "/service-contents/{id}"}, upstream.Request{
-			PathParams: map[string]string{"id": uri.ID},
-			Query:      url.Values{"user_id": {userID}},
-			NotFound:   contentNotFound,
-		})
+		d, ok, err := h.localDetail(ctx, userID, uri.ID)
 		if err != nil {
 			return nil, err
 		}
-		found := fromRecord(upstream.Object(doc, "render_view", "service_content"))
-		if found == nil {
-			found = fromRecord(doc)
+		if !ok || d == nil {
+			return nil, httpx.NotFound(notFound)
 		}
-		if found == nil {
-			return nil, httpx.NotFound(contentNotFound)
-		}
-		return h.withStableImages(ctx, userID, found), nil
+		return d, nil
 	})
 }
 
-// list 读取一页肌肤日记列表并统一改写所有条目的源图片 URL。
-// 总条数按 total -> count -> len(page.List) 顺序兜底。
 func (h *Handler) list(ctx context.Context, userID string, limit, offset int) (*history, error) {
-	if h.pool != nil {
-		page, ok, err := h.localList(ctx, userID, limit, offset)
-		if err != nil {
-			return nil, err
-		}
-		if !ok || page == nil {
-			return &history{List: []*diary{}, Total: 0}, nil
-		}
-		return page, nil
-	}
-	doc, err := h.diary.GetFirst(ctx, []string{"/render-views", "/service-contents"}, upstream.Request{
-		Query:    url.Values{"user_id": {userID}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}},
-		NotFound: notFound,
-	})
+	page, ok, err := h.localList(ctx, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
-	page := &history{List: diaries(doc)}
-	for _, d := range page.List {
-		h.withStableImages(ctx, userID, d)
-	}
-	page.Total = int(doc.Get("total").Int())
-	if page.Total == 0 {
-		page.Total = int(doc.Get("count").Int())
-	}
-	if page.Total == 0 {
-		page.Total = len(page.List)
+	if !ok || page == nil {
+		return &history{List: []*diary{}, Total: 0}, nil
 	}
 	return page, nil
 }
@@ -203,10 +146,10 @@ func (h *Handler) withStableImages(ctx context.Context, userID string, d *diary)
 	return d
 }
 
-// serve 是肌肤日记通用执行模板：校验客户端配置、读取鉴权用户并输出 AppJSON 响应。
+// serve 是肌肤日记通用执行模板：校验本地数据库、读取鉴权用户并输出 AppJSON 响应。
 func (h *Handler) serve(c *gin.Context, fetch func(context.Context, string) (any, error)) {
-	if h.pool == nil && !h.diary.Configured() {
-		httpx.AppJSON(c, nil, h.diary.NotConfigured())
+	if h.pool == nil {
+		httpx.AppJSON(c, nil, httpx.Unavailable("SKIN_DIARY_STORE_UNAVAILABLE"))
 		return
 	}
 	data, err := fetch(c.Request.Context(), auth.Current(c).UserID)

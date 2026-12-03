@@ -11,18 +11,11 @@ import (
 	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/auth"
-	"mojing-backend/internal/upstream"
 )
 
 func newTestBarcodeHandler(t *testing.T, agentServerURL string) *Handler {
 	t.Helper()
-	// h.serve requires either h.pool or a configured vault upstream; use a local unreachable stub since lookupBarcode uses agentRecognize.
-	vaultSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "vault should not be called by barcode lookup", http.StatusInternalServerError)
-	}))
-	t.Cleanup(vaultSrv.Close)
-	vault := upstream.New("skin_vault", "SKIN_VAULT", vaultSrv.URL, time.Second, nil)
-	return New(vault, vault, time.Local).WithAgentBase(agentServerURL)
+	return New(nil, nil, time.Local).WithAgentBase(agentServerURL)
 }
 
 func performBarcodeRequest(t *testing.T, h *Handler, barcode string) (int, gjson.Result) {
