@@ -1,24 +1,96 @@
-// 文件定位：设备领域公共基础辅助工具与分布式咨询锁（internal/device/helpers.go）。
-// 在三端架构（Mini Program <-> mojing-backend <-> mojing_agent <-> virtual-mirror）中，
-// 提供密码学安全随机令牌生成、平台来源映射、用户手机号前置校验、用户绑定摘要冗余刷新、
-// PostgreSQL 事务级/会话级咨询锁（pg_advisory_xact_lock / pg_advisory_lock）以及指令 ID/终态校验工具。
+// 文件定位：设备模块公共参数解析、防碰撞短哈希与咨询锁辅助工具（internal/device/utils.go）。
 package device
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"log/slog"
-	"strings"
-	"time"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
+	"log/slog"
+	"mojing-backend/internal/auth"
 	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
+	"strconv"
+	"strings"
+	"time"
 )
 
-// defaultPairingSessionTTLSeconds 定义配网会话默认有效时长（30 分钟，单位：秒）。
+var firstText = dbutil.FirstText
+
+// reqString 从 map[string]any 中安全读取字符串字段。
+//
+// 类型兼容策略：
+//   - string: 自动 TrimSpace；
+//   - float64（encoding/json 默认将 JSON 数字解码为 float64）: 转为十进制整数字符串；
+//   - 其他类型或缺失/nil map: 返回 ""。
+func reqString(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	switch v := m[key].(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		return strconv.FormatInt(int64(v), 10)
+	default:
+		return ""
+	}
+}
+
+// mapField 从 map[string]any 中安全读取嵌套的子对象 map[string]any。
+// 若键不存在、值为 nil 或类型不匹配则返回 nil。
+func mapField(m map[string]any, key string) map[string]any {
+	if m == nil {
+		return nil
+	}
+	raw, ok := m[key]
+	if !ok || raw == nil {
+		return nil
+	}
+	out, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+	return out
+}
+
+var intField = dbutil.Int64Field
+
+// numericResult 从 map[string]any 中提取可选整数及其存在性标志 (value, ok)。
+// 与 intField 的区别在于：能明确区分 "字段缺失/非法"（ok=false）与 "显式传入 0"（0, true），
+// 用于硬件状态/回执同步时避免将缺失字段误判为 0 覆盖数据库原有值。
+func numericResult(m map[string]any, key string) (int, bool) {
+	if m == nil {
+		return 0, false
+	}
+	v, ok := m[key]
+	if !ok {
+		return 0, false
+	}
+	switch t := v.(type) {
+	case float64:
+		return int(t), true
+	case int:
+		return t, true
+	case int64:
+		return int(t), true
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(t))
+		return n, err == nil
+	default:
+		return 0, false
+	}
+}
+
+// hashShort 对敏感或长标识字符串先执行 auth.HashSecret 加盐/标准哈希，再取 SHA-256 十六进制前 12 位。
+// 用于生成 device_code、command_id 或 secret_ref 的固定长度非可逆短指纹。
+func hashShort(secret string) string {
+	sum := sha256.Sum256([]byte(auth.HashSecret(secret)))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
 const defaultPairingSessionTTLSeconds = 30 * 60
 
 // randomToken 生成 24 字节密码学安全随机 hex 串（48 位）。

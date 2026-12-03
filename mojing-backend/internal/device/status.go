@@ -1,27 +1,23 @@
-// Package device ports HotGo's AgentDeviceStatus. SQL and response fields are
-// kept identical to internal/logic/mojing/device/device.go so mojing_agent's
-// device_status tool needs no change.
+// 文件定位：设备运行时状态与 Redis Cache-Aside 快照读取（internal/device/status.go）。
 package device
 
 import (
 	"context"
 	"errors"
-	"io"
-	"mojing-backend/internal/dbutil"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
-
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-
+	"io"
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/cache"
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
 )
 
 type Handler struct {
@@ -233,4 +229,61 @@ func scalar(v any) string {
 	default:
 		return ""
 	}
+}
+
+func (h *Handler) deviceSnapshot(ctx context.Context, deviceID string) (map[string]any, error) {
+	return cache.GetOrLoadJSON[map[string]any](
+		ctx,
+		h.cache,
+		"device_snapshot",
+		deviceSnapshotCacheKey(deviceID),
+		30*time.Second,
+		5*time.Second,
+		func(loadCtx context.Context) (map[string]any, error) {
+			var code, typ, life, name, fw, online, mqtt string
+			var lastConn, lastMsg *time.Time
+			var batt, sig, vol, bri, ct *int
+			// 左连接 device_state_current：即使设备刚注册尚未上报过心跳/状态，
+			// 也能通过 coalesce 兜底返回 online_state='unknown'、mqtt_state='unknown'。
+			err := h.pool.QueryRow(loadCtx, `
+		select d.device_code, d.device_type, d.lifecycle_status, coalesce(d.display_name,''),
+		       coalesce(d.current_firmware_version,''),
+		       coalesce(st.online_state,'unknown'), coalesce(st.mqtt_state,'unknown'),
+		       st.last_connected_at, st.last_message_at,
+		       st.battery_percent, st.signal_percent, st.volume_percent, st.brightness_percent, st.color_temp_percent
+		from backend.devices d
+		left join backend.device_state_current st on st.device_id=d.id and st.deleted=false
+		where d.id=$1 and d.deleted=false
+	`, deviceID).Scan(&code, &typ, &life, &name, &fw, &online, &mqtt, &lastConn, &lastMsg, &batt, &sig, &vol, &bri, &ct)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// 触发 IsNotFound 判断，进而写入缓存空哨兵以防缓存穿透。
+				return nil, httpx.NotFound("DEVICE_NOT_FOUND")
+			}
+			if err != nil {
+				return nil, err
+			}
+			// 组装统一硬件状态快照响应；可空指针字段通过 nilInt/isoTimePtr 保持 JSON null 语义。
+			return map[string]any{
+				"device_id": deviceID, "device_code": code, "device_type": typ,
+				"display_name": name, "lifecycle_state": life, "firmware": fw,
+				"runtime": map[string]any{
+					"online_state": online, "mqtt_state": mqtt,
+					"last_connected_at": isoTimePtr(lastConn), "last_message_at": isoTimePtr(lastMsg),
+					"battery_percent": nilInt(batt), "signal_percent": nilInt(sig),
+					"volume_percent": nilInt(vol), "brightness_percent": nilInt(bri),
+					"color_temp_percent": nilInt(ct),
+				},
+			}, nil
+		},
+		httpx.IsNotFound,
+		func() error { return httpx.NotFound("DEVICE_NOT_FOUND") },
+	)
+}
+
+// nilInt 将 *int 安全拆箱为 any：指针为 nil 时返回无类型 nil（序列化为 JSON null），否则返回具体整型值。
+func nilInt(v *int) any {
+	if v == nil {
+		return nil
+	}
+	return *v
 }
