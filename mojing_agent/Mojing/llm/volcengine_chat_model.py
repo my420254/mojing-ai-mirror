@@ -1050,8 +1050,9 @@ class VolcengineChatModel(LLMProvider):
                 or self._affinity
             )
 
+        explicit_tool_choice = bool(self.tool_choice and self.tool_choice != "auto")
         entry: PrefixCacheEntry | None = None
-        if stable_prefix and self.config.prefix_cache:
+        if stable_prefix and self.config.prefix_cache and not explicit_tool_choice:
             try:
                 if stream:
                     entry = await self._lookup_prefix_cache(
@@ -1099,8 +1100,6 @@ class VolcengineChatModel(LLMProvider):
                 ),
                 **self._reasoning_kwargs(),
             }
-            if self.tool_choice:
-                kwargs["tool_choice"] = self.tool_choice
             if prompt_cache_key:
                 kwargs["prompt_cache_key"] = prompt_cache_key
             trace_headers = _llm_trace_headers()

@@ -40,11 +40,10 @@ class VolcengineChatModelTest(unittest.IsolatedAsyncioTestCase):
 
         msgs = [
             SystemMessage(
-                content="full",
+                content="stable-prefix",
                 additional_kwargs={
-                    "cache_tenant_key": "t1",
-                    "cache_stable_prefix": "stable-prefix",
-                    "cache_dynamic_tail": "dynamic-tail",
+                    "cache_scope": "stable_prefix",
+                    "tenant_key": "t1",
                 },
             ),
             UserMessage(content="上海天气"),
@@ -59,6 +58,43 @@ class VolcengineChatModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.tool_calls[0]["name"], "query_weather")
         self.assertEqual(res.tool_calls[0]["args"], {"location": "上海"})
         self.assertIsNotNone(seen.get("tools") or getattr(chat_model, "bound_tools", None))
+
+    async def test_prepare_request_never_combines_previous_response_id_with_tool_choice(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        from Mojing.llm.volcengine_chat_model import PrefixCacheEntry
+
+        base_model = VolcengineChatModel(
+            config=VolcengineConfig(api_key="test", model="test-model", prefix_cache=True)
+        )
+        tools = [{"type": "function", "function": {"name": "query_weather", "parameters": {"type": "object"}}}]
+        msgs = [
+            SystemMessage(
+                content="stable-prefix",
+                additional_kwargs={
+                    "cache_scope": "stable_prefix",
+                    "tenant_key": "t1",
+                },
+            ),
+            UserMessage(content="上海天气"),
+        ]
+        cached_entry = PrefixCacheEntry(
+            response_id="resp_cached_1",
+            expire_at=9999999999.0,
+            created_at=0.0,
+            prefix_hash="ph",
+        )
+
+        with patch.object(VolcengineChatModel, "_lookup_prefix_cache", AsyncMock(return_value=cached_entry)):
+            auto_model = base_model.bind_tools(tools, tool_choice="auto")
+            auto_kwargs = await auto_model._prepare_request(msgs, tools=tools, stream=True)
+            self.assertEqual(auto_kwargs.get("previous_response_id"), "resp_cached_1")
+            self.assertNotIn("tool_choice", auto_kwargs)
+
+            none_model = base_model.bind_tools(tools, tool_choice="none")
+            none_kwargs = await none_model._prepare_request(msgs, tools=tools, stream=True)
+            self.assertNotIn("previous_response_id", none_kwargs)
+            self.assertEqual(none_kwargs.get("tool_choice"), "none")
+            self.assertIn("tools", none_kwargs)
 
     async def test_ainvoke_propagates_usage_metadata_from_stream_completed(self) -> None:
         from types import SimpleNamespace
