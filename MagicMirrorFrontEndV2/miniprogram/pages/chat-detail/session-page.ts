@@ -1255,11 +1255,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             }
             return
           }
-          const restBaseline = this._preKeyboardMsgListViewportPx > 0
-            ? this._preKeyboardMsgListViewportPx
-            : this.data.msgListBaseHeightPx
-          // 收起后视口若仍偏矮，保留弹起前的高度，否则输入栏下方会留下一条空白。
-          if (restBaseline > 0 && measuredHeight + 32 < restBaseline) {
+          const restBaseline = this._preKeyboardMsgListViewportPx
+          // 仅在键盘刚收起恢复期、视口仍偏矮时保留弹起前高度；
+          // 正常静息态下底栏增高（如快捷芯片/待传图出现）或键盘打开态必须允许列表收缩，避免末尾消息被输入栏遮挡。
+          if (keyboardBottom === 0 && restBaseline > 0 && measuredHeight + 32 < restBaseline) {
             return
           }
           if (keyboardBottom === 0) {
