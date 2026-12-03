@@ -14,18 +14,11 @@ class ReportQueryError(RuntimeError):
 
 
 class DeepResearchServiceClient:
+    """深度护肤报告纯 PostgreSQL 单轨查询服务。"""
 
-    def __init__(
-        self,
-        *,
-        base_url: str,
-        timeout_s: float = 5.0,
-        transport: Any | None = None,
-        db: Any | None = None,
-    ) -> None:
-        self._base_url = str(base_url or "").strip().rstrip("/")
-        self._timeout_s = max(1.0, float(timeout_s or 5.0))
-        self._transport = transport
+    def __init__(self, *, db: Any) -> None:
+        if db is None or not hasattr(db, "acquire"):
+            raise ReportQueryError("DeepResearchServiceClient requires a valid PostgresDatabase")
         self._db = db
         self._local_reports: dict[str, dict[str, Any]] = {}
 
@@ -37,23 +30,22 @@ class DeepResearchServiceClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._db is not None or self._base_url)
+        return self._db is not None
 
     async def get_service_content(
         self,
         *,
         task_id: str,
         user_id: str,
-        session_id: str,
-        message_id: str,
+        session_id: str = "",
+        message_id: str = "",
     ) -> dict[str, Any] | None:
+        del session_id, message_id
         clean_task_id = _required_text(task_id, "task_id")
         clean_user_id = _required_text(user_id, "user_id")
 
-        if self._db is not None and _is_uuid(clean_user_id):
-            pg_row = await self._pg_get_by_task(
-                task_id=clean_task_id, user_id=clean_user_id
-            )
+        if _is_uuid(clean_user_id):
+            pg_row = await self._pg_get_by_task(task_id=clean_task_id, user_id=clean_user_id)
             if pg_row is not None:
                 return pg_row
 
@@ -70,83 +62,22 @@ class DeepResearchServiceClient:
                     "content_markdown": local.get("content_markdown") or "",
                 },
             }
-
-        if self._db is not None:
-            return None
-
-        if not self._base_url:
-            return None
-        params = {
-            "task_id": clean_task_id,
-            "user_id": clean_user_id,
-            "session_id": _required_text(session_id, "session_id"),
-            "message_id": _required_text(message_id, "message_id"),
-        }
-        try:
-            import httpx
-        except ImportError:
-            logger.warning("DeepResearch service query skipped: httpx is required")
-            return None
-
-        try:
-            from Mojing.infra.circuit_breaker import (
-                CircuitBreaker,
-                CircuitBreakerOpenException,
-            )
-
-            breaker = getattr(self, "_circuit_breaker", None)
-            if breaker is None:
-                breaker = CircuitBreaker(name="deep_research")
-                self._circuit_breaker = breaker
-
-            client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
-            if self._transport is not None:
-                client_kwargs["transport"] = self._transport
-
-            async def _fetch() -> dict[str, Any] | None:
-                async with httpx.AsyncClient(**client_kwargs) as client:
-                    response = await client.get(
-                        f"{self._base_url}/api/deep-report/selected-content", params=params
-                    )
-                    if response.status_code == 404:
-                        return None
-                    response.raise_for_status()
-                    return response.json()
-
-            payload = await breaker.call(_fetch)
-            if payload is None:
-                return None
-        except CircuitBreakerOpenException:
-            logger.warning("DeepResearch circuit open: task_id={}", clean_task_id)
-            return None
-        except (
-            httpx.TimeoutException,
-            httpx.HTTPStatusError,
-            httpx.RequestError,
-            ValueError,
-        ) as exc:
-            logger.warning(
-                "DeepResearch service query failed: task_id={} err={}",
-                clean_task_id,
-                exc,
-            )
-            return None
-
-        return payload if isinstance(payload, dict) else None
+        return None
 
     async def _pg_get_by_task(
         self, *, task_id: str, user_id: str
     ) -> dict[str, Any] | None:
         sql = """
-            SELECT report_id, title, summary, content_md, payload_json
+            SELECT report_id, title, summary, content_markdown, payload_json
             FROM backend.deep_reports
             WHERE task_id = $1 AND user_id = $2::uuid AND deleted = FALSE
             ORDER BY created_at DESC
             LIMIT 1
         """
         try:
-            acq = getattr(self._db, "acquire_readonly", None) or self._db.acquire
-            async with acq() as conn:
+            acq = getattr(self._db, "acquire_readonly", None)
+            ctx = acq(tenant_key=user_id) if callable(acq) else self._db.acquire()
+            async with ctx as conn:
                 row = await conn.fetchrow(sql, task_id, user_id)
         except Exception as exc:
             logger.warning("PG deep_reports lookup failed: {}", exc)
@@ -163,7 +94,7 @@ class DeepResearchServiceClient:
             "content": payload,
             "data": {
                 "content_markdown": str(
-                    row.get("content_md") or payload.get("content") or ""
+                    row.get("content_markdown") or payload.get("content") or ""
                 ),
             },
         }

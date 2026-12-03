@@ -8,7 +8,7 @@ from typing import Any
 
 from Mojing.infra.json_utils import parse_json_dict as _parse_json
 from Mojing.infra.uuid_utils import new_uuid7_hex, new_uuid7_str
-from Mojing.storage.database import Database
+from Mojing.storage.postgres_database import PostgresDatabase as Database
 
 
 def _maybe_uuid(value: str | None) -> str | None:

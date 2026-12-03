@@ -246,7 +246,7 @@ def test_cabinet_and_grounding_cache_aside_and_write_invalidation() -> None:
     uid = str(uuid.uuid4())
     db = _CountingCabinetDB(uid)
     redis = _FakeRedis()
-    svc = SkincareCabinetServiceClient(base_url="", db=db, redis_client=redis)
+    svc = SkincareCabinetServiceClient(db=db, redis_client=redis)
 
     # 1. 首次 limit=2 查库缓存全量，二次 limit=5 命中 Redis 返回 3 条且 0 次查库
     items_2 = asyncio.run(svc.list_by_cabinet_scope(user_id=uid, scope="in_cabinet", limit=2))
@@ -292,7 +292,7 @@ def test_redis_failure_and_corrupted_payload_gracefully_fallback_to_pg() -> None
     assert doc_db.docs[(uid, "USER.md")] == "# 更新后档案"
 
     cab_db = _CountingCabinetDB(uid)
-    svc = SkincareCabinetServiceClient(base_url="", db=cab_db, redis_client=broken)
+    svc = SkincareCabinetServiceClient(db=cab_db, redis_client=broken)
     items = asyncio.run(svc.list_by_cabinet_scope(user_id=uid, scope="in_cabinet", limit=5))
     assert len(items) == 3
 

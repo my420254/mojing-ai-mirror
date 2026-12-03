@@ -9,20 +9,12 @@ from loguru import logger
 from Mojing.api.composition.delivery import DeliveryBundle, build_delivery
 from Mojing.config import (
     make_agent_postgres_kwargs,
-    make_deep_research_service_base_url,
-    make_deep_research_service_timeout_s,
     make_hook_llm_config,
     make_lite_llm_config,
     make_llm_config,
     make_llm_fallback_config,
     make_mini_agent_llm_config,
     make_redis_url,
-    make_skin_diary_service_base_url,
-    make_skin_diary_service_timeout_s,
-    make_skin_processor_service_base_url,
-    make_skin_processor_service_timeout_s,
-    make_skincare_cabinet_service_base_url,
-    make_skincare_cabinet_service_timeout_s,
     make_task_consumer_group,
     make_task_queue,
     make_task_stream_prefix,
@@ -151,16 +143,8 @@ async def build_infrastructure() -> InfrastructureBundle:
     obligation_repo = ObligationRepository(db)
     image_repo = ImageRepository(db)
     hardware_ownership_repo = HardwareOwnershipRepository(db)
-    skincare_cabinet_service = SkincareCabinetServiceClient(
-        base_url=make_skincare_cabinet_service_base_url(),
-        timeout_s=make_skincare_cabinet_service_timeout_s(),
-        db=db,
-    )
-    skin_profile_service = SkinProcessorProfileService(
-        db,
-        base_url=make_skin_processor_service_base_url(),
-        timeout_s=make_skin_processor_service_timeout_s(),
-    )
+    skincare_cabinet_service = SkincareCabinetServiceClient(db=db)
+    skin_profile_service = SkinProcessorProfileService(db)
     tenant_state_repo = TenantStateRepository(db)
     tool_invocation_repo = PostgresToolInvocationRepository(db)
     action_usage_repo = ActionUsageRepository(db)
@@ -171,16 +155,8 @@ async def build_infrastructure() -> InfrastructureBundle:
     weather_service = QWeatherService(
         timeout_s=make_weather_timeout_s(),
     )
-    skin_diary_service = SkinDiaryServiceClient(
-        base_url=make_skin_diary_service_base_url(),
-        timeout_s=make_skin_diary_service_timeout_s(),
-        db=db,
-    )
-    deep_research_service = DeepResearchServiceClient(
-        base_url=make_deep_research_service_base_url(),
-        timeout_s=make_deep_research_service_timeout_s(),
-        db=db,
-    )
+    skin_diary_service = SkinDiaryServiceClient(db=db)
+    deep_research_service = DeepResearchServiceClient(db=db)
 
     messaging = build_business_messaging()
     task_queue = make_task_queue()

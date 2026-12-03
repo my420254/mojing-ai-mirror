@@ -5,13 +5,11 @@ from typing import Any
 
 from loguru import logger
 
-from Mojing.infra.uuid_utils import new_uuid7_hex
-
 from Mojing.infra.user_read_cache import (
     get_or_load_cabinet_scope,
     invalidate_cached_cabinet,
-    set_cached_cabinet_scope,
 )
+from Mojing.infra.uuid_utils import new_uuid7_hex
 from Mojing.services._pg_helpers import is_uuid as _is_uuid
 from Mojing.services._pg_helpers import parse_json_dict, parse_json_list
 
@@ -21,19 +19,16 @@ class CabinetQueryError(RuntimeError):
 
 
 class SkincareCabinetServiceClient:
+    """护肤柜纯 PostgreSQL 单轨读写服务。"""
 
     def __init__(
         self,
         *,
-        base_url: str,
-        timeout_s: float = 5.0,
-        transport: Any | None = None,
-        db: Any | None = None,
+        db: Any,
         redis_client: Any | None = None,
     ) -> None:
-        self._base_url = str(base_url or "").strip().rstrip("/")
-        self._timeout_s = max(1.0, float(timeout_s or 5.0))
-        self._transport = transport
+        if db is None or not hasattr(db, "acquire"):
+            raise CabinetQueryError("SkincareCabinetServiceClient requires a valid PostgresDatabase")
         self._db = db
         self._redis = redis_client
 
@@ -42,7 +37,7 @@ class SkincareCabinetServiceClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._db is not None or self._base_url)
+        return self._db is not None
 
     async def find_latest_by_name(
         self,
@@ -54,30 +49,13 @@ class SkincareCabinetServiceClient:
         clean_user_id = _required_text(user_id, "user_id")
         clean_brand = _required_text(brand, "brand")
         clean_name = _required_text(product_name, "product_name")
-
-        if self._db is not None:
-            if not _is_uuid(clean_user_id):
-                return None
-            return await self._pg_find_by_name(
-                user_id=clean_user_id,
-                brand=clean_brand,
-                product_name=clean_name,
-            )
-
-        if not self._base_url:
+        if not _is_uuid(clean_user_id):
             return None
-        payload = await self._request_json(
-            "GET",
-            "/api/cabinet/products/status",
-            params={
-                "user_id": clean_user_id,
-                "brand": clean_brand,
-                "product_name": clean_name,
-            },
+        return await self._pg_find_by_name(
+            user_id=clean_user_id,
+            brand=clean_brand,
+            product_name=clean_name,
         )
-        if not payload or payload.get("status") == "not_found":
-            return None
-        return _normalize_product(payload.get("product"))
 
     async def save_researched_product(
         self,
@@ -101,60 +79,29 @@ class SkincareCabinetServiceClient:
         clean_brand = _required_text(brand, "brand")
         clean_name = _required_text(product_name, "product_name")
         normalized_status = _normalize_usage_status(usage_status) or "using"
-
-        if self._db is not None:
-            if not _is_uuid(clean_user_id):
-                return 0
-            saved_id = (
-                await self._pg_save_researched_product(
-                    user_id=clean_user_id,
-                    brand=clean_brand,
-                    product_name=clean_name,
-                    usage_status=normalized_status,
-                    image_url=image_url,
-                    category=category,
-                    core_efficacy=_list(core_efficacy),
-                    core_ingredients=_list(core_ingredients),
-                    risk_ingredients=risk_ingredients,
-                    commercial_image=commercial_image,
-                    expiration_date=expiration_date,
-                    storage_conditions=storage_conditions,
-                    specifications=specifications,
-                    creator=creator,
-                )
-                or 0
+        if not _is_uuid(clean_user_id):
+            return 0
+        saved_id = (
+            await self._pg_save_researched_product(
+                user_id=clean_user_id,
+                brand=clean_brand,
+                product_name=clean_name,
+                usage_status=normalized_status,
+                image_url=image_url,
+                category=category,
+                core_efficacy=_list(core_efficacy),
+                core_ingredients=_list(core_ingredients),
+                risk_ingredients=risk_ingredients,
+                commercial_image=commercial_image,
+                expiration_date=expiration_date,
+                storage_conditions=storage_conditions,
+                specifications=specifications,
+                creator=creator,
             )
-            await invalidate_cached_cabinet(self._redis, clean_user_id)
-            return saved_id
-
-        if not self._base_url:
-            return 0
-        payload = await self._request_json(
-            "POST",
-            "/api/cabinet/products",
-            json={
-                "user_id": clean_user_id,
-                "brand": clean_brand,
-                "product_name": clean_name,
-                "usage_status": normalized_status,
-                "user_photo": image_url,
-                "category": category,
-                "core_efficacy": _list(core_efficacy),
-                "core_ingredients": _list(core_ingredients),
-                "risk_ingredients": risk_ingredients,
-                "commercial_image": commercial_image,
-                "expiration_date": expiration_date,
-                "storage_conditions": storage_conditions,
-                "specifications": specifications,
-                "source_status": "imported",
-                "actor": creator,
-            },
+            or 0
         )
-        product = _normalize_product(_dict(payload).get("product"))
-        if not product:
-            return 0
         await invalidate_cached_cabinet(self._redis, clean_user_id)
-        return product.get("id") or 0
+        return saved_id
 
     async def mark_in_cabinet(
         self,
@@ -162,35 +109,19 @@ class SkincareCabinetServiceClient:
         product_id: int | str,
         user_id: str,
         usage_status: str | None = None,
-        updater: str = "confirm_skincare_cabinet_record",
+        updater: str = "mutate_skincare_cabinet",
     ) -> dict[str, Any] | None:
+        del updater
         clean_user_id = _required_text(user_id, "user_id")
         clean_product_id = str(product_id).strip()
         normalized_status = _normalize_usage_status(usage_status) or "using"
-
-        if self._db is not None:
-            if not _is_uuid(clean_user_id) or not clean_product_id:
-                return None
-            updated = await self._pg_mark_in_cabinet(
-                product_id=clean_product_id,
-                user_id=clean_user_id,
-                usage_status=normalized_status,
-            )
-            await invalidate_cached_cabinet(self._redis, clean_user_id)
-            return updated
-
-        if not self._base_url or not clean_product_id.isdigit():
+        if not _is_uuid(clean_user_id) or not clean_product_id:
             return None
-        payload = await self._request_json(
-            "POST",
-            f"/api/cabinet/products/{int(clean_product_id)}/confirm",
-            json={
-                "user_id": clean_user_id,
-                "usage_status": normalized_status,
-                "actor": updater,
-            },
+        updated = await self._pg_mark_in_cabinet(
+            product_id=clean_product_id,
+            user_id=clean_user_id,
+            usage_status=normalized_status,
         )
-        updated = _normalize_product(_dict(payload).get("product"))
         await invalidate_cached_cabinet(self._redis, clean_user_id)
         return updated
 
@@ -199,25 +130,9 @@ class SkincareCabinetServiceClient:
     ) -> dict[str, Any] | None:
         clean_user_id = _required_text(user_id, "user_id")
         clean_product_id = str(product_id).strip()
-
-        if self._db is not None:
-            if not _is_uuid(clean_user_id) or not clean_product_id:
-                return None
-            return await self._pg_get(
-                product_id=clean_product_id, user_id=clean_user_id
-            )
-
-        if not self._base_url or not clean_product_id.isdigit():
+        if not _is_uuid(clean_user_id) or not clean_product_id:
             return None
-        payload = await self._request_json(
-            "GET",
-            f"/api/cabinet/products/{int(clean_product_id)}",
-            params={"user_id": clean_user_id},
-            allow_not_found=True,
-        )
-        if not payload:
-            return None
-        return _normalize_product(_dict(payload).get("product"))
+        return await self._pg_get(product_id=clean_product_id, user_id=clean_user_id)
 
     async def replace_product(
         self,
@@ -236,56 +151,33 @@ class SkincareCabinetServiceClient:
         clean_old_id = str(old_product_id).strip()
         clean_brand = str(brand or "").strip()
         clean_name = str(product_name or "").strip()
-        if not clean_old_id or not clean_name:
+        if not clean_old_id or not clean_name or not _is_uuid(clean_user_id):
             return None
-
-        if self._db is not None:
-            if not _is_uuid(clean_user_id):
-                return None
-            replaced = await self._pg_replace_product(
-                user_id=clean_user_id,
-                old_product_id=clean_old_id,
-                brand=clean_brand,
-                product_name=clean_name,
-                spec=str(spec or "").strip(),
-                category=str(category or "护肤品").strip() or "护肤品",
-                core_efficacy=list(core_efficacy or []),
-                core_ingredients=list(core_ingredients or []),
-                risk_ingredients=list(risk_ingredients or []),
-            )
-            await invalidate_cached_cabinet(self._redis, clean_user_id)
-            return replaced
-
-        raise CabinetQueryError("replace_product requires postgres cabinet store")
+        replaced = await self._pg_replace_product(
+            user_id=clean_user_id,
+            old_product_id=clean_old_id,
+            brand=clean_brand,
+            product_name=clean_name,
+            spec=str(spec or "").strip(),
+            category=str(category or "护肤品").strip() or "护肤品",
+            core_efficacy=list(core_efficacy or []),
+            core_ingredients=list(core_ingredients or []),
+            risk_ingredients=list(risk_ingredients or []),
+        )
+        await invalidate_cached_cabinet(self._redis, clean_user_id)
+        return replaced
 
     async def delete_product(
         self, *, user_id: str, product_id: int | str
     ) -> bool:
         clean_user_id = _required_text(user_id, "user_id")
         clean_product_id = str(product_id).strip()
-        if not clean_product_id:
+        if not clean_product_id or not _is_uuid(clean_user_id):
             return False
-
-        if self._db is not None:
-            if not _is_uuid(clean_user_id):
-                return False
-            deleted = await self._pg_delete_product(
-                user_id=clean_user_id, product_id=clean_product_id
-            )
-            await invalidate_cached_cabinet(self._redis, clean_user_id)
-            return deleted
-
-        if not self._base_url or not clean_product_id.isdigit():
-            return False
-        payload = await self._request_json(
-            "DELETE",
-            f"/api/cabinet/products/{int(clean_product_id)}",
-            params={"user_id": clean_user_id},
-            allow_not_found=True,
+        deleted = await self._pg_delete_product(
+            user_id=clean_user_id, product_id=clean_product_id
         )
-        deleted = payload is not None
-        if deleted:
-            await invalidate_cached_cabinet(self._redis, clean_user_id)
+        await invalidate_cached_cabinet(self._redis, clean_user_id)
         return deleted
 
     async def list_by_cabinet_scope(
@@ -298,45 +190,19 @@ class SkincareCabinetServiceClient:
         clean_user_id = _required_text(user_id, "user_id")
         clean_scope = _normalize_scope(scope)
         safe_limit = max(1, min(int(limit or 5), 100))
-
         fetch_limit = max(safe_limit, 100) if self._redis is not None else safe_limit
-
-        if self._db is not None:
-            if not _is_uuid(clean_user_id):
-                return []
-            items = await get_or_load_cabinet_scope(
-                self._redis,
-                clean_user_id,
-                clean_scope,
-                lambda: self._pg_list_by_scope(
-                    user_id=clean_user_id,
-                    scope=clean_scope,
-                    limit=fetch_limit,
-                ),
-            )
-            return items[:safe_limit]
-
-        if not self._base_url:
+        if not _is_uuid(clean_user_id):
             return []
-        payload = await self._request_json(
-            "GET",
-            "/api/cabinet/products",
-            params={
-                "user_id": clean_user_id,
-                "scope": clean_scope,
-                "limit": str(fetch_limit),
-            },
+        items = await get_or_load_cabinet_scope(
+            self._redis,
+            clean_user_id,
+            clean_scope,
+            lambda: self._pg_list_by_scope(
+                user_id=clean_user_id,
+                scope=clean_scope,
+                limit=fetch_limit,
+            ),
         )
-        if payload is None:
-            return []
-        products = _dict(payload).get("products")
-        if not isinstance(products, list) or not products:
-            items = []
-        else:
-            items = [
-                item for item in (_normalize_product(row) for row in products) if item
-            ]
-        await set_cached_cabinet_scope(self._redis, clean_user_id, clean_scope, items)
         return items[:safe_limit]
 
     def _acquire_readonly(self, user_id: str) -> Any:
@@ -636,93 +502,6 @@ class SkincareCabinetServiceClient:
             )
             return ""
 
-    async def _request_json(
-        self,
-        method: str,
-        path: str,
-        *,
-        params: dict[str, str] | None = None,
-        json: dict[str, Any] | None = None,
-        allow_not_found: bool = False,
-    ) -> dict[str, Any] | None:
-        if not self.enabled:
-            return None
-        try:
-            import httpx
-        except ImportError as exc:
-            raise RuntimeError(
-                "httpx is required for SkinVault service access"
-            ) from exc
-
-        url = f"{self._base_url}{path}"
-        try:
-            from Mojing.infra.circuit_breaker import (
-                CircuitBreaker,
-                CircuitBreakerOpenException,
-            )
-
-            breaker = getattr(self, "_circuit_breaker", None)
-            if breaker is None:
-                breaker = CircuitBreaker(name="skincare_cabinet")
-                self._circuit_breaker = breaker
-
-            client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
-            if self._transport is not None:
-                client_kwargs["transport"] = self._transport
-
-            async def _fetch() -> Any:
-                async with httpx.AsyncClient(**client_kwargs) as client:
-                    response = await client.request(method, url, params=params, json=json)
-                    if allow_not_found and response.status_code == 404:
-                        return None
-                    response.raise_for_status()
-                    return response.json()
-
-            payload = await breaker.call(_fetch)
-            if payload is None:
-                return None
-        except CircuitBreakerOpenException:
-            logger.warning("SkinVault circuit open: method={} path={}", method, path)
-            return None
-        except httpx.TimeoutException:
-            logger.warning("SkinVault service timeout: method={} path={}", method, path)
-            return None
-        except httpx.HTTPStatusError as exc:
-            logger.warning(
-                "SkinVault service HTTP error: method={} path={} status={}",
-                method,
-                path,
-                exc.response.status_code,
-            )
-            return None
-        except httpx.RequestError as exc:
-            logger.warning(
-                "SkinVault service request failed: method={} path={} err={}",
-                method,
-                path,
-                exc,
-            )
-            return None
-        except ValueError:
-            logger.warning(
-                "SkinVault service returned invalid JSON: method={} path={}",
-                method,
-                path,
-            )
-            return None
-
-        return payload if isinstance(payload, dict) else None
-
-
-def _normalize_product(value: Any) -> dict[str, Any] | None:
-    if not isinstance(value, dict):
-        return None
-    result = dict(value)
-    result["in_cabinet"] = 1 if bool(result.get("in_cabinet")) else 0
-    if "updated_at" in result and "update_time" not in result:
-        result["update_time"] = result.get("updated_at")
-    return result
-
 
 def _row_to_product(row: Any) -> dict[str, Any] | None:
     if row is None:
@@ -772,10 +551,6 @@ def _required_text(value: Any, field: str) -> str:
     if not text:
         raise ValueError(f"{field} is required")
     return text
-
-
-def _dict(value: Any) -> dict[str, Any]:
-    return value if isinstance(value, dict) else {}
 
 
 def _list(value: Any) -> list[Any]:

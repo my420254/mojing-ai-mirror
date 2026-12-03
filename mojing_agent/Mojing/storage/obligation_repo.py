@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from Mojing.infra.json_utils import json_or_none as _json_or_none, parse_json_safe
-from Mojing.storage.database import Database
+from Mojing.storage.postgres_database import PostgresDatabase as Database
 
 _PG_SELECT_COLUMNS = """
     obligation_id, COALESCE(tenant_key, user_id) AS tenant_key, session_id AS session_key,

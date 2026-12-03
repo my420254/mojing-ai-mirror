@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
-    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.postgres_runtime_task_repo import PostgresRuntimeTaskRepository as RuntimeTaskRepository
 
 
 _REPORT_READY_IMAGE_PHASE = "ready"

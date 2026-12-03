@@ -166,66 +166,6 @@ def _env_bool(key: str, default: bool) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
-def make_cabinet_import_url() -> str:
-    explicit_url = os.getenv("MOJING_CABINET_IMPORT_URL", "").strip()
-    if explicit_url:
-        return explicit_url
-    base_url = (
-        os.getenv("SKINCARE_CABINET_SERVICE_BASE_URL")
-        or os.getenv("SKINVAULT_SERVICE_BASE_URL")
-        or ""
-    ).strip().rstrip("/")
-    if not base_url:
-        return ""
-    return f"{base_url}/api/cabinet/products/import-by-name"
-
-
-def make_skincare_cabinet_service_base_url() -> str:
-    value = (
-        os.getenv("SKINCARE_CABINET_SERVICE_BASE_URL")
-        or os.getenv("SKINVAULT_SERVICE_BASE_URL")
-        or ""
-    ).strip().rstrip("/")
-    if value:
-        return value
-
-    legacy_import_url = make_cabinet_import_url()
-    if "/api/" not in legacy_import_url:
-        return legacy_import_url.rstrip("/")
-    parsed = urlsplit(legacy_import_url)
-    if not parsed.scheme or not parsed.netloc:
-        return ""
-    return f"{parsed.scheme}://{parsed.netloc}"
-
-
-def make_skincare_cabinet_service_timeout_s() -> float:
-    return max(1.0, float(os.getenv("SKINCARE_CABINET_SERVICE_TIMEOUT_S", "5")))
-
-
-def make_skin_diary_service_base_url() -> str:
-    return os.getenv("SKIN_DIARY_SERVICE_BASE_URL", "").strip().rstrip("/")
-
-
-def make_skin_diary_service_timeout_s() -> float:
-    return max(1.0, float(os.getenv("SKIN_DIARY_SERVICE_TIMEOUT_S", "5")))
-
-
-def make_skin_processor_service_base_url() -> str:
-    return os.getenv("SKIN_PROCESSOR_SERVICE_BASE_URL", "").strip().rstrip("/")
-
-
-def make_skin_processor_service_timeout_s() -> float:
-    return max(1.0, float(os.getenv("SKIN_PROCESSOR_SERVICE_TIMEOUT_S", "5")))
-
-
-def make_deep_research_service_base_url() -> str:
-    return os.getenv("DEEP_RESEARCH_SERVICE_BASE_URL", "").strip().rstrip("/")
-
-
-def make_deep_research_service_timeout_s() -> float:
-    return max(1.0, float(os.getenv("DEEP_RESEARCH_SERVICE_TIMEOUT_S", "5")))
-
-
 def make_backend_agent_message_enabled() -> bool:
     return _env_bool("BACKEND_AGENT_MESSAGE_ENABLED", False)
 

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from Mojing.runtime.snowflake import next_uuidv7_str
-from Mojing.storage.database import Database
+from Mojing.storage.postgres_database import PostgresDatabase as Database
 from Mojing.utils.cron_time import now_local
 
 

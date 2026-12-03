@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from Mojing.storage.database import Database
+from Mojing.storage.postgres_database import PostgresDatabase as Database
 from Mojing.storage.postgres_database import PostgresDatabase
 
 

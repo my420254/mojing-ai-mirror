@@ -15,7 +15,7 @@ from Mojing.runtime.tool_runtime.results import tool_deduped, tool_submitted
 from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
-from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.storage.postgres_runtime_task_repo import PostgresRuntimeTaskRepository as RuntimeTaskRepository
 from Mojing.tools.base import InjectedToolArg, Tool, ToolResult
 
 _MAX_USER_QUERY_CHARS = 4000

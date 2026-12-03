@@ -8,7 +8,7 @@ from loguru import logger
 
 from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
 from Mojing.runtime.tool_runtime.results import tool_deduped
-from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.storage.postgres_runtime_task_repo import PostgresRuntimeTaskRepository as RuntimeTaskRepository
 from Mojing.tools.base import ToolResult
 
 

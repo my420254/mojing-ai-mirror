@@ -7,30 +7,15 @@ from typing import Any
 from loguru import logger
 
 from Mojing.context.compressor import estimate_content_tokens
-from Mojing.storage.database import Database
 from Mojing.storage.postgres_database import PostgresDatabase
 
 
 class SessionRepository:
 
-    def __init__(self, db: Database | PostgresDatabase) -> None:
+    def __init__(self, db: PostgresDatabase) -> None:
         self._db = db
 
-
     async def load_messages(
-        self,
-        tenant_key: str,
-        session_key: str,
-        *,
-        device_scoped: bool = False,
-    ) -> tuple[list[dict], int]:
-        return await self._pg_load_messages(
-            tenant_key,
-            session_key,
-            device_scoped=device_scoped,
-        )
-
-    async def _pg_load_messages(
         self,
         tenant_key: str,
         session_key: str,
@@ -371,59 +356,10 @@ class SessionRepository:
         last_consolidated: int = 0,
         owner_user_id: str | None = None,
         binding_id: str | None = None,
-    ) -> None:
+    ) -> tuple[int, int]:
         if not new_messages:
             return start_seq, 0
 
-        return await self._pg_append_messages(
-            tenant_key=tenant_key,
-            session_key=session_key,
-            new_messages=new_messages,
-            start_seq=start_seq,
-            last_consolidated=last_consolidated,
-            owner_user_id=owner_user_id,
-            binding_id=binding_id,
-        )
-
-    async def messages_persisted(
-        self,
-        *,
-        tenant_key: str,
-        session_key: str,
-        start_seq: int,
-        message_count: int,
-    ) -> bool:
-        if message_count <= 0:
-            return False
-        expected_ids = [
-            _message_id(tenant_key, session_key, start_seq + offset)
-            for offset in range(message_count)
-        ]
-        async with self._db.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                SELECT count(1) AS persisted_count
-                FROM agent.agent_messages
-                WHERE session_id = $1
-                  AND message_id = ANY($2::text[])
-                  AND deleted = false
-                """,
-                session_key,
-                expected_ids,
-            )
-        return int(row["persisted_count"] or 0) == len(expected_ids)
-
-    async def _pg_append_messages(
-        self,
-        *,
-        tenant_key: str,
-        session_key: str,
-        new_messages: list[dict],
-        start_seq: int,
-        last_consolidated: int,
-        owner_user_id: str | None,
-        binding_id: str | None,
-    ) -> tuple[int, int]:
         async with self._db.acquire() as conn:
             async with conn.transaction():
                 await conn.execute(
@@ -515,6 +451,34 @@ class SessionRepository:
                     )
                 return actual_start_seq, len(new_messages)
 
+
+    async def messages_persisted(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        start_seq: int,
+        message_count: int,
+    ) -> bool:
+        if message_count <= 0:
+            return False
+        expected_ids = [
+            _message_id(tenant_key, session_key, start_seq + offset)
+            for offset in range(message_count)
+        ]
+        async with self._db.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT count(1) AS persisted_count
+                FROM agent.agent_messages
+                WHERE session_id = $1
+                  AND message_id = ANY($2::text[])
+                  AND deleted = false
+                """,
+                session_key,
+                expected_ids,
+            )
+        return int(row["persisted_count"] or 0) == len(expected_ids)
 
     async def load_compression_state(
         self,

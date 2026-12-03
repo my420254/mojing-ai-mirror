@@ -13,18 +13,11 @@ class DiaryQueryError(RuntimeError):
 
 
 class SkinDiaryServiceClient:
+    """肌肤日记纯 PostgreSQL 单轨查询服务。"""
 
-    def __init__(
-        self,
-        *,
-        base_url: str,
-        timeout_s: float = 5.0,
-        transport: Any | None = None,
-        db: Any | None = None,
-    ) -> None:
-        self._base_url = str(base_url or "").strip().rstrip("/")
-        self._timeout_s = max(1.0, float(timeout_s or 5.0))
-        self._transport = transport
+    def __init__(self, *, db: Any) -> None:
+        if db is None or not hasattr(db, "acquire"):
+            raise DiaryQueryError("SkinDiaryServiceClient requires a valid PostgresDatabase")
         self._db = db
         self._local_diaries: dict[str, dict[str, Any]] = {}
 
@@ -36,24 +29,25 @@ class SkinDiaryServiceClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._db is not None or self._base_url)
+        return self._db is not None
 
     async def get_service_contents_by_request(
         self,
         *,
         task_id: str,
         user_id: str,
-        session_id: str,
-        message_id: str,
+        session_id: str = "",
+        message_id: str = "",
     ) -> dict[str, Any]:
+        del session_id, message_id
         clean_task_id = _required_text(task_id, "task_id")
         clean_user_id = _required_text(user_id, "user_id")
 
-        if self._db is not None and _is_uuid(clean_user_id):
+        if _is_uuid(clean_user_id):
             try:
                 pg_res = await self._pg_get_by_task(task_id=clean_task_id, user_id=clean_user_id)
             except DiaryQueryError:
-                return _failure("query_failed", "肌肤日记查询失败")
+                return {"ok": False, "status": "query_failed", "error": "肌肤日记查询失败"}
             if pg_res is not None:
                 return pg_res
 
@@ -71,63 +65,7 @@ class SkinDiaryServiceClient:
                 ],
             }
 
-        if self._db is not None:
-            return {"ok": False, "matched": False, "count": 0, "service_contents": []}
-
-        if not self._base_url:
-            return {"ok": False, "matched": False, "count": 0, "service_contents": [], "disabled": True}
-
-        params = {
-            "task_id": clean_task_id,
-            "user_id": clean_user_id,
-            "session_id": _required_text(session_id, "session_id"),
-            "message_id": _required_text(message_id, "message_id"),
-        }
-        try:
-            import httpx
-        except ImportError:
-            return _failure("dependency_missing", "httpx is required")
-
-        try:
-            from Mojing.infra.circuit_breaker import (
-                CircuitBreaker,
-                CircuitBreakerOpenException,
-            )
-
-            breaker = getattr(self, "_circuit_breaker", None)
-            if breaker is None:
-                breaker = CircuitBreaker(name="skin_diary")
-                self._circuit_breaker = breaker
-
-            client_kwargs: dict[str, Any] = {"timeout": self._timeout_s, "trust_env": False}
-            if self._transport is not None:
-                client_kwargs["transport"] = self._transport
-
-            async def _fetch() -> Any:
-                async with httpx.AsyncClient(**client_kwargs) as client:
-                    response = await client.get(
-                        f"{self._base_url}/service-contents/by-request", params=params
-                    )
-                    response.raise_for_status()
-                    return response.json()
-
-            payload = await breaker.call(_fetch)
-        except CircuitBreakerOpenException:
-            logger.warning("SkinDiary circuit open: task_id={}", clean_task_id)
-            return _failure("circuit_open", "SkinDiary service circuit breaker is open")
-        except (httpx.TimeoutException, httpx.HTTPStatusError, httpx.RequestError, ValueError) as exc:
-            if isinstance(exc, httpx.TimeoutException):
-                return _failure("timeout", "SkinDiary service query timed out")
-            elif isinstance(exc, httpx.HTTPStatusError):
-                return _failure("http_error", f"SkinDiary service returned HTTP {exc.response.status_code}")
-            elif isinstance(exc, httpx.RequestError):
-                logger.warning("SkinDiary service query failed: {}", exc)
-                return _failure("request_error", "SkinDiary service query failed")
-            return _failure("invalid_response", "SkinDiary service returned invalid JSON")
-
-        if not isinstance(payload, dict):
-            return _failure("invalid_response", "SkinDiary service response must be a JSON object")
-        return payload
+        return {"ok": False, "matched": False, "count": 0, "service_contents": []}
 
     async def _pg_get_by_task(self, *, task_id: str, user_id: str) -> dict[str, Any] | None:
         sql = """
@@ -138,8 +76,9 @@ class SkinDiaryServiceClient:
             LIMIT 1
         """
         try:
-            acq = getattr(self._db, "acquire_readonly", None) or self._db.acquire
-            async with acq() as conn:
+            acq = getattr(self._db, "acquire_readonly", None)
+            ctx = acq(tenant_key=user_id) if callable(acq) else self._db.acquire()
+            async with ctx as conn:
                 row = await conn.fetchrow(sql, task_id, user_id)
         except Exception as exc:
             logger.warning("PG skin_diaries lookup failed: {}", exc)
@@ -262,7 +201,7 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _list(value: Any) -> list[dict]:
+def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
@@ -271,11 +210,7 @@ def _text(value: Any) -> str:
 
 
 def _required_text(value: Any, field: str) -> str:
-    text = str(value or "").strip()
+    text = _text(value)
     if not text:
         raise ValueError(f"{field} is required")
     return text
-
-
-def _failure(status: str, error: str) -> dict[str, Any]:
-    return {"ok": False, "matched": False, "count": 0, "service_contents": [], "status": status, "error": error}

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import time
 from typing import TYPE_CHECKING, Any
@@ -578,11 +577,6 @@ def _serialize_messages(messages: list) -> list[dict]:
                 }
             )
     return result
-
-
-def _source_chunk_hash(messages: list[dict]) -> str:
-    raw = json.dumps(messages, ensure_ascii=False, sort_keys=True, default=str)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _deserialize_messages(openai_msgs: list[dict]) -> list:

@@ -45,10 +45,10 @@ if TYPE_CHECKING:
     from Mojing.storage.postgres_completion_event_repo import (
         PostgresCompletionEventRepository as CompletionEventRepository,
     )
-    from Mojing.storage.database import Database
+    from Mojing.storage.postgres_database import PostgresDatabase as Database
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
-    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.postgres_runtime_task_repo import PostgresRuntimeTaskRepository as RuntimeTaskRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from Mojing.tools.invocation import ToolInvocationStore
 

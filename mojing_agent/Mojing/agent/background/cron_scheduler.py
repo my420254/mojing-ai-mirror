@@ -17,7 +17,7 @@ from Mojing.utils.cron_time import next_cron_run, now_local
 if TYPE_CHECKING:
     from Mojing.runtime.activations import RuntimeActivationService
     from Mojing.storage.cron_repo import CronRepository
-    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.postgres_runtime_task_repo import PostgresRuntimeTaskRepository as RuntimeTaskRepository
     from Mojing.storage.session_store import SessionStore
 
 CronPublishFn = Callable[[str, str, dict], Awaitable[int]]

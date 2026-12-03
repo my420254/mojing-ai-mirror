@@ -33,9 +33,9 @@ from Mojing.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from Mojing.storage.memory_repo import AgentMemory
 
 if TYPE_CHECKING:
-    from Mojing.storage.database import Database
+    from Mojing.storage.postgres_database import PostgresDatabase as Database
     from Mojing.storage.document_repo import DocumentRepository
-    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.postgres_runtime_task_repo import PostgresRuntimeTaskRepository as RuntimeTaskRepository
 
 
 _MOJING_ROOT = Path(__file__).resolve().parents[1]

@@ -14,7 +14,7 @@ from Mojing.infra.user_read_cache import (
     get_or_load_document,
     invalidate_cached_document,
 )
-from Mojing.storage.database import Database
+from Mojing.storage.postgres_database import PostgresDatabase as Database
 
 _DOC_TYPE_MAP = {
     "USER.md": "user",
