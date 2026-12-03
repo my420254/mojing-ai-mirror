@@ -243,6 +243,13 @@ class DeepReportReadiness:
     async def _latest_task(
         self, tenant_key: str, task_type: str
     ) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None:
+            t = snap.latest_task(task_type)
+            if t is not None:
+                return t
         if self._runtime_task_repo is None:
             return None
         return await self._runtime_task_repo.find_latest_task_for(

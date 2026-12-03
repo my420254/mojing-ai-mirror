@@ -696,6 +696,15 @@ class ContextBuilder:
                 parts.append(str(content).strip())
         return "\n\n".join(parts)
 
+    def _resolve_snapshot_db(self) -> Any | None:
+        for prov in (*self._attention_providers, *self._dynamic_context_providers):
+            for attr in ("runtime_task_repo", "image_repo", "document_repo"):
+                repo = getattr(prov, attr, None)
+                db = getattr(repo, "_db", None)
+                if db is not None and hasattr(db, "acquire"):
+                    return db
+        return None
+
     async def _collect_attention_packets(
         self,
         ctx: ContextBuildContext,
@@ -761,21 +770,46 @@ class ContextBuilder:
             dynamic_batches = list(provider_snapshot.get("dynamic_batches") or [])
             hints = list(provider_snapshot.get("hints") or [])
         else:
-            stable_coros = [
-                prov.collect_stable_prompt(ctx)
-                for prov in self._stable_prompt_providers
-            ]
-            dynamic_coros = [
-                prov.collect_dynamic_context(ctx)
-                for prov in self._dynamic_context_providers
-            ]
-            all_results = await asyncio.gather(
-                *stable_coros,
-                *dynamic_coros,
-                self._collect_attention_packets(
-                    ctx, attention_packets=attention_packets
-                ),
+            from Mojing.runtime.task_snapshot import (
+                TurnTaskSnapshot,
+                current_turn_task_snapshot,
+                reset_turn_task_snapshot,
+                set_turn_task_snapshot,
             )
+
+            snap_token = None
+            if (
+                self._tenant_key
+                and self._tenant_key != "__default__"
+                and current_turn_task_snapshot(self._tenant_key) is None
+            ):
+                snap_db = self._resolve_snapshot_db()
+                if snap_db is not None:
+                    snap = await TurnTaskSnapshot.fetch(
+                        snap_db,
+                        tenant_key=self._tenant_key,
+                        session_key=str(merged_meta.get("session_key") or ""),
+                    )
+                    snap_token = set_turn_task_snapshot(snap)
+            try:
+                stable_coros = [
+                    prov.collect_stable_prompt(ctx)
+                    for prov in self._stable_prompt_providers
+                ]
+                dynamic_coros = [
+                    prov.collect_dynamic_context(ctx)
+                    for prov in self._dynamic_context_providers
+                ]
+                all_results = await asyncio.gather(
+                    *stable_coros,
+                    *dynamic_coros,
+                    self._collect_attention_packets(
+                        ctx, attention_packets=attention_packets
+                    ),
+                )
+            finally:
+                if snap_token is not None:
+                    reset_turn_task_snapshot(snap_token)
             n_st = len(stable_coros)
             n_dy = len(dynamic_coros)
             stable_batches = list(all_results[:n_st])

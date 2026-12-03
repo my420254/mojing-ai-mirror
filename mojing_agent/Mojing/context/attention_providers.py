@@ -283,6 +283,13 @@ class SkinDiaryCompletionAttentionProvider:
     async def _latest_skin_diary_generation_task(
         self, tenant_key: str
     ) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None:
+            t = snap.latest_task(MojingTaskType.SKIN_DIARY_GENERATION)
+            if t is not None:
+                return t
         try:
             return await self.runtime_task_repo.find_latest_task_for(
                 tenant_key=tenant_key,
@@ -298,6 +305,19 @@ class SkinDiaryCompletionAttentionProvider:
         tenant_key: str,
         session_key: str,
     ) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None:
+            evt = snap.oldest_pending_event(
+                activation_kinds=(
+                    "skin_diary_completion",
+                    "skin_diary_generation_failure",
+                ),
+                session_key=session_key or None,
+            )
+            if evt is not None:
+                return evt
         if self.completion_event_repo is None:
             return None
         try:
@@ -434,6 +454,13 @@ class ImageAnalysisCompletionAttentionProvider:
     async def _latest_image_analysis_task(
         self, tenant_key: str
     ) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None:
+            t = snap.latest_task(MojingTaskType.IMAGE_ANALYSIS)
+            if t is not None:
+                return t
         try:
             return await self.runtime_task_repo.find_latest_task_for(
                 tenant_key=tenant_key,
@@ -449,6 +476,16 @@ class ImageAnalysisCompletionAttentionProvider:
         tenant_key: str,
         session_key: str,
     ) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None:
+            evt = snap.oldest_pending_event(
+                activation_kinds=("image_analysis_completion",),
+                session_key=session_key or None,
+            )
+            if evt is not None:
+                return evt
         if self.completion_event_repo is None:
             return None
         try:
@@ -732,6 +769,13 @@ class DeepReportOutcomeAttentionProvider:
         ]
 
     async def _latest_deep_report_task(self, tenant_key: str) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None:
+            t = snap.latest_task(MojingTaskType.DEEP_RESEARCH)
+            if t is not None:
+                return t
         try:
             return await self.runtime_task_repo.find_latest_task_for(
                 tenant_key=tenant_key,
@@ -747,6 +791,16 @@ class DeepReportOutcomeAttentionProvider:
         tenant_key: str,
         session_key: str,
     ) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None:
+            evt = snap.oldest_pending_event(
+                activation_kinds=("deep_report_completion", "deep_research_failure"),
+                session_key=session_key or None,
+            )
+            if evt is not None:
+                return evt
         if self.completion_event_repo is None:
             return None
         try:

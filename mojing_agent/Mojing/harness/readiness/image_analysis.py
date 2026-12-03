@@ -298,11 +298,23 @@ class ImageAnalysisReadiness:
         )
 
     async def _latest_job(self, tenant_key: str) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None and snap.latest_image_job is not None:
+            return snap.latest_image_job
         if self._image_repo is None or not hasattr(self._image_repo, "find_latest_job"):
             return None
         return await self._image_repo.find_latest_job(tenant_key)
 
     async def _latest_task(self, tenant_key: str) -> dict[str, Any] | None:
+        from Mojing.runtime.task_snapshot import current_turn_task_snapshot
+
+        snap = current_turn_task_snapshot(tenant_key)
+        if snap is not None:
+            t = snap.latest_task(MojingTaskType.IMAGE_ANALYSIS)
+            if t is not None:
+                return t
         if self._runtime_task_repo is None or not hasattr(
             self._runtime_task_repo, "find_latest_task_for"
         ):
