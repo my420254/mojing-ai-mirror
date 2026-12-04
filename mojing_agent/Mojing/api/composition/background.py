@@ -165,32 +165,15 @@ def build_background(
         "image_analysis": make_image_analysis_executor(
             image_repo=infra.image_repo,
             mq_submitter=submitters.skin_analysis,
-            skin_processor_service=infra.skin_profile_service,
-            runtime=infra.runtime,
-            runtime_task_repo=infra.runtime_task_repo,
-            activation_service=activation_service,
         ),
         "skin_diary_generation": make_skin_diary_generation_executor(
             mq_submitter=submitters.skin_diary,
-            skin_diary_service=infra.skin_diary_service,
-            runtime_task_repo=infra.runtime_task_repo,
-            activation_service=activation_service,
         ),
         "cabinet_product_research": make_cabinet_product_research_executor(
             mq_submitter=submitters.skincare_cabinet,
-            skincare_cabinet_service=infra.skincare_cabinet_service,
-            runtime_task_repo=infra.runtime_task_repo,
-            completion_coordinator=skincare_cabinet_coordinator,
         ),
         "deep_research": make_deep_research_executor(
             submitter=submitters.deep_research,
-            deep_research_service=infra.deep_research_service,
-            runtime_task_repo=infra.runtime_task_repo,
-            activation_service=activation_service,
-            obligation_repo=infra.obligation_repo,
-            runtime=infra.runtime,
-            document_repo=infra.document_repo,
-            skin_profile_repo=infra.skin_profile_service,
         ),
     }
     outbox_dispatcher = OutboxDispatcher(

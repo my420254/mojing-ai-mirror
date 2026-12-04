@@ -302,53 +302,6 @@ def test_langfuse_independent_proxy_switch(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.asyncio
-async def test_ensure_external_skin_analysis_rejects_non_face_lipstick_photo() -> None:
-    import httpx
-    from Mojing.runtime.executors.deep_report import _ensure_external_skin_analysis
-
-    def _handler(req: httpx.Request) -> httpx.Response:
-        if req.method == "POST":
-            return httpx.Response(202, json={"ok": True})
-        return httpx.Response(
-            200,
-            json={
-                "service_content": {
-                    "formatted_object_refs": [
-                        {
-                            "type": "normalized_report",
-                            "value": {
-                                "tab1_radar": {
-                                    "overallState": "未检测到面部，请上传正脸自拍",
-                                    "radarDimensions": [
-                                        {"name": "匀净度", "score": None, "imageDesc": "非面部自拍，无法评估"}
-                                    ],
-                                }
-                            },
-                        }
-                    ]
-                }
-            },
-        )
-
-    class _BoomDB:
-        def acquire(self):
-            raise AssertionError("DB insert must NEVER happen for non-face photo")
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as client:
-        with pytest.raises(RuntimeError, match="NON_FACE_IMAGE"):
-            await _ensure_external_skin_analysis(
-                client,
-                db=_BoomDB(),
-                task_id="task_lipstick_1",
-                tenant_key="a5a25557-7750-4b20-91cf-cb20f4c621b3",
-                session_key="main:test",
-                source_image_url="https://example.com/lipstick.jpg",
-                image_analysis_task_id="",
-                topic="日常肌肤日记面部状态检测",
-            )
-
-
-@pytest.mark.asyncio
 async def test_skin_diary_readiness_ignores_non_face_chat_media_assets_sql() -> None:
     from Mojing.harness.readiness.skin_diary import SkinDiaryGenerationReadiness
 

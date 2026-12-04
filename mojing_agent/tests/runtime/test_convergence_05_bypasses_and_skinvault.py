@@ -43,19 +43,13 @@ def test_g_eng_02_internal_cabinet_recognize_retired(monkeypatch) -> None:
     assert resp.status_code == 404
 
 
-def test_g_eng_03_skinvault_research_rejects_empty_ingredients_and_unknown_product() -> None:
+def test_g_eng_03_cabinet_executor_requires_kafka_submitter() -> None:
     from Mojing.runtime.executors.skincare_cabinet import (
         make_cabinet_product_research_executor,
     )
     from Mojing.runtime.task_protocol import TaskEnvelope
 
-    svc = SimpleNamespace(
-        save_researched_product=AsyncMock(return_value="prod-should-not-exist")
-    )
-    execute = make_cabinet_product_research_executor(
-        mq_submitter=None,
-        skincare_cabinet_service=svc,
-    )
+    execute = make_cabinet_product_research_executor(mq_submitter=None)
 
     task = TaskEnvelope(
         task_id="task-cab-nonexistent-1",
@@ -69,15 +63,10 @@ def test_g_eng_03_skinvault_research_rejects_empty_ingredients_and_unknown_produ
         tenant_key="00000000-0000-0000-0000-000000000001",
     )
 
-    with patch(
-        "Mojing.runtime.executors.skincare_cabinet._lookup_skinvault_product",
-        new=AsyncMock(return_value=None),
-    ):
-        res = asyncio.run(execute(task))
+    res = asyncio.run(execute(task))
 
     assert res.status == "failed"
-    assert res.error == "product_not_found"
-    svc.save_researched_product.assert_not_awaited()
+    assert res.details.get("error_code") == "MQ_UNCONFIGURED"
 
 
 def test_g_eng_02_search_skincare_knowledge_disallows_user_skin_history() -> None:
