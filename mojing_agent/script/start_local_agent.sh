@@ -253,13 +253,13 @@ fi
 export MOJING_ADMIN_RELOAD_FILE="${MOJING_ADMIN_RELOAD_FILE:-$RELOAD_FILE}"
 printf '# local reload marker\n' > "$MOJING_ADMIN_RELOAD_FILE"
 
-nohup "$PYTHON" -m uvicorn Mojing.api.server:app \
+setsid "$PYTHON" -m uvicorn Mojing.api.server:app \
   --host 0.0.0.0 \
   --port "$PORT" \
   --reload \
   --reload-dir "$PROJECT_ROOT" \
   --log-level info \
-  >> "$LOG_FILE" 2>&1 &
+  </dev/null >> "$LOG_FILE" 2>&1 &
 
 NEW_PID=$!
 echo "$NEW_PID" > "$PID_FILE"

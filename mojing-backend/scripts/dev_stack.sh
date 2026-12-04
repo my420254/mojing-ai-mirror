@@ -81,34 +81,13 @@ up_gateway() {
   echo "ok   gateway on 127.0.0.1:8000"
 }
 
-# agent_worktree: a detached checkout of mojing_agent's HEAD that shares the
-# working tree's .env and .venv, for when uncommitted work there does not start.
-agent_worktree() {
-  local wt=$state/agent-src head
-  head=$(git -C "$agent_dir" rev-parse HEAD)
-  if [ -d "$wt/.git" ] || [ -f "$wt/.git" ]; then
-    git -C "$wt" checkout -q --detach "$head"
-  else
-    git -C "$agent_dir" worktree add -q --detach "$wt" "$head"
-  fi
-  ln -sfn "$agent_dir/.env" "$wt/.env"
-  ln -sfn "$agent_dir/.venv" "$wt/.venv"
-  echo "$wt"
-}
-
 up_agent() {
   if listening 8003; then echo "ok   mojing_agent already on :8003"; return 0; fi
   echo "== start mojing_agent (working tree, its own script)"
   if bash "$agent_dir/script/start_local_agent.sh" 8003 > "$state/log/agent-start.log" 2>&1 && listening 8003; then
     echo "ok   mojing_agent on :8003 (working tree)"; return 0
   fi
-  grep -E 'Error|error:' "$state/log/agent-start.log" | tail -2 || true
-  local wt; wt=$(agent_worktree)
-  echo "warn the working tree does not start; using HEAD $(git -C "$wt" rev-parse --short HEAD) in $wt"
-  if bash "$wt/script/start_local_agent.sh" 8003 > "$state/log/agent-start.log" 2>&1 && listening 8003; then
-    echo "ok   mojing_agent on :8003 (HEAD)"; return 0
-  fi
-  tail -20 "$state/log/agent-start.log"; return 1
+  tail -30 "$state/log/agent-start.log"; return 1
 }
 
 status() {
@@ -123,7 +102,7 @@ status() {
 case "${1:-status}" in
   up)     up_backend; up_gateway; up_agent; status ;;
   reload) stop worker; stop server; up_backend; up_gateway; status ;;
-  down)   docker rm -f "$gateway" >/dev/null 2>&1 || true; stop worker; stop server; stop hotgo; echo "stopped (mojing_agent left running)";;
+  down)   docker rm -f "$gateway" >/dev/null 2>&1 || true; stop worker; stop server; echo "stopped (mojing_agent left running)";;
   status) status ;;
   logs)   if [ "${2:-}" = gateway ]; then docker logs --tail 50 "$gateway"; else tail -n 50 "$state/log/${2:?component}.log"; fi ;;
   *)      echo "usage: $0 up|down|reload|status|logs <component>" >&2; exit 2 ;;
