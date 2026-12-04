@@ -380,54 +380,16 @@ async def test_g_data_03_verbatim_trace_id_across_tools_kafka_callback_and_langf
 @pytest.mark.asyncio
 async def test_tos_single_point_key_custody_no_local_tos_sdk_in_agent() -> None:
     import Mojing.runtime.executors.deep_report as dr_exec
+    import Mojing.services.image_download as img_dl
 
     assert not hasattr(dr_exec, "_presign_tos_object")
     assert not hasattr(dr_exec, "_load_tos_settings")
+    assert not hasattr(dr_exec, "_resolve_reachable_image_url")
+    assert not hasattr(img_dl, "_presign_tos_object")
 
     env_example = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
     assert "TOS_ACCESS_KEY" not in env_example
     assert "TOS_SECRET_KEY" not in env_example
-
-    fetchrow_calls: list[str] = []
-
-    class _FakeConn:
-        async def fetchrow(self, sql: str, *_args):
-            fetchrow_calls.append(sql)
-            if "WHERE id = $1::uuid" in sql:
-                return {"object_key": "photos/u1/face.jpg", "media_url": ""}
-            return None
-
-    class _FakeAcquire:
-        async def __aenter__(self):
-            return _FakeConn()
-
-        async def __aexit__(self, *args):
-            return False
-
-    fake_db = SimpleNamespace(acquire_readonly=lambda **_kw: _FakeAcquire())
-    call_idx = 0
-
-    async def _side_effect_refresh(raw_url: str = "", **kwargs):
-        nonlocal call_idx
-        call_idx += 1
-        if call_idx == 1:
-            return ""
-        if kwargs.get("object_key") == "photos/u1/face.jpg":
-            return "https://tos-signed.example/photos/u1/face.jpg?X-Tos-Signature=ok"
-        return ""
-
-    with patch(
-        "Mojing.services.image_download.fresh_download_url",
-        AsyncMock(side_effect=_side_effect_refresh),
-    ) as mock_refresh:
-        resolved = await dr_exec._resolve_reachable_image_url(
-            fake_db,
-            "11111111-1111-1111-1111-111111111111",
-            "http://127.0.0.1:8000/api/mojing/media/assets/22222222-2222-2222-2222-222222222222",
-        )
-    assert resolved.startswith("https://tos-signed.example/")
-    assert mock_refresh.await_count == 2
-    assert len(fetchrow_calls) == 1
 
 
 def test_g_sec_02_device_prompt_explicitly_forbids_touch_screen_phrases() -> None:
