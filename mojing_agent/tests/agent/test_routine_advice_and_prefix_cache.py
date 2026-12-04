@@ -85,10 +85,10 @@ class PrefixCachePersistenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry_l2.response_id, "resp_from_l2_456")
         fake_create.assert_not_awaited()
 
-    async def test_ensure_prefix_cache_still_supports_legacy_save_prefix_cache_double(self) -> None:
+    async def test_ensure_prefix_cache_calls_upsert_prefix_cache(self) -> None:
         repo = SimpleNamespace(
             get_prefix_cache=AsyncMock(return_value=None),
-            save_prefix_cache=AsyncMock(return_value=None),
+            upsert_prefix_cache=AsyncMock(return_value=None),
         )
         model = VolcengineChatModel(
             config=VolcengineConfig(
@@ -99,7 +99,7 @@ class PrefixCachePersistenceTests(unittest.IsolatedAsyncioTestCase):
             cache_repo=repo,
         )
         model._client = SimpleNamespace(
-            responses=SimpleNamespace(create=AsyncMock(return_value=SimpleNamespace(id="resp_legacy_1")))
+            responses=SimpleNamespace(create=AsyncMock(return_value=SimpleNamespace(id="resp_upsert_1")))
         )
         entry = await model._ensure_prefix_cache(
             lane="main_agent",
@@ -108,8 +108,8 @@ class PrefixCachePersistenceTests(unittest.IsolatedAsyncioTestCase):
             stable_prefix="稳定内容",
             tools=None,
         )
-        self.assertEqual(entry.response_id, "resp_legacy_1")
-        repo.save_prefix_cache.assert_awaited_once()
+        self.assertEqual(entry.response_id, "resp_upsert_1")
+        repo.upsert_prefix_cache.assert_awaited_once()
 
 
 class StandardLiteAndSessionLoopTests(unittest.IsolatedAsyncioTestCase):

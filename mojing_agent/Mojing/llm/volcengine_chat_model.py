@@ -595,7 +595,10 @@ class VolcengineChatModel(LLMProvider):
             for t in tools
         ]
         clone = self.model_copy(
-            update={"bound_tools": formatted, "tool_choice": tool_choice}
+            update={
+                "bound_tools": formatted or None,
+                "tool_choice": tool_choice if formatted else None,
+            }
         )
         clone._client = self._client
         clone._http_client = self._http_client
@@ -861,19 +864,6 @@ class VolcengineChatModel(LLMProvider):
                         tools_fingerprint=tool_hash,
                         response_id=response_id,
                         expire_at=int(expire_at),
-                    )
-                elif hasattr(repo, "save_prefix_cache"):
-                    await repo.save_prefix_cache(
-                        provider="volcengine",
-                        lane=lane,
-                        tenant_key=tenant_key,
-                        session_key=session_key,
-                        model=self.config.model,
-                        thinking_type=thinking_type,
-                        prompt_fingerprint=prefix_hash,
-                        tools_fingerprint=tool_hash,
-                        response_id=response_id,
-                        expire_at=expire_at,
                     )
             except Exception as exc:
                 logger.warning("prefix cache DB save failed: {}", exc)

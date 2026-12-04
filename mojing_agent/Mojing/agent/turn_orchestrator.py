@@ -274,9 +274,17 @@ def _resolve_mini_chat_model(
                 )
             )
             if container is not None:
+                if not isinstance(pool_map, dict):
+                    pool_map = {}
+                    container._cached_mini_chat_models = pool_map
+                pool_map[key] = isolated_fallback
                 container._cached_mini_chat_model = isolated_fallback
             return isolated_fallback
         if fallback_chat_model is not None and container is not None:
+            if not isinstance(pool_map, dict):
+                pool_map = {}
+                container._cached_mini_chat_models = pool_map
+            pool_map[key] = fallback_chat_model
             container._cached_mini_chat_model = fallback_chat_model
         return fallback_chat_model
     mini_model = os.getenv(

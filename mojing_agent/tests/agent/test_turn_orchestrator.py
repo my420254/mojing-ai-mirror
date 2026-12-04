@@ -96,6 +96,53 @@ class VolcengineChatModelTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(none_kwargs.get("tool_choice"), "none")
             self.assertIn("tools", none_kwargs)
 
+            unbound_model = base_model.bind_tools([])
+            self.assertIsNone(unbound_model.bound_tools)
+            self.assertIsNone(unbound_model.tool_choice)
+
+    async def test_closing_step_unbinds_tools_and_emits_error_when_empty(self) -> None:
+        from Mojing.llm.messages import AssistantMessageChunk
+        from Mojing.runtime.session_loop import ErrorEvent, MojingSessionLoop
+        from Mojing.tools.base import Tool, ToolResult
+        from Mojing.tools.execution_runtime import ToolExecutionRuntime
+
+        class _PingTool(Tool):
+            name = "ping_tool"
+            description = "ping"
+
+            async def execute(self, **_kwargs) -> ToolResult:
+                return ToolResult(ok=True, content='{"ok": true}')
+
+        tool = _PingTool()
+        seen_bind_calls: list[list[Any]] = []
+
+        class _SpyLLM:
+            def bind_tools(self, tools, **_kw):
+                seen_bind_calls.append(list(tools))
+                return self
+
+            async def astream(self, messages, **_kw):
+                has_tool_msg = any(getattr(m, "type", "") == "tool" for m in messages)
+                if not has_tool_msg:
+                    yield AssistantMessageChunk(
+                        content="",
+                        tool_call_chunks=[{"id": "tc1", "name": "ping_tool", "args": "{}", "index": 0}],
+                    )
+                else:
+                    # Simulate model returning empty text on closing step
+                    yield AssistantMessageChunk(content="")
+
+        registry = SimpleNamespace(
+            list_tools=lambda: [tool],
+            visible_tool_names=lambda: ["ping_tool"],
+            exposure_state=None,
+            execute=lambda call, **kw: ToolExecutionRuntime().invoke(call, tool, ["ping_tool"], **kw),
+        )
+        loop = MojingSessionLoop(llm=_SpyLLM(), tool_registry=registry, max_iterations=2)
+        events = [ev async for ev in loop.run("hi", persist_user_input=False)]
+        self.assertEqual(seen_bind_calls[-1], [])
+        self.assertTrue(any(isinstance(ev, ErrorEvent) and ev.message == "EMPTY_CLOSING_RESPONSE" for ev in events))
+
     async def test_ainvoke_propagates_usage_metadata_from_stream_completed(self) -> None:
         from types import SimpleNamespace
 

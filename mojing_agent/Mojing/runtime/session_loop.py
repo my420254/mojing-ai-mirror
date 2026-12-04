@@ -349,15 +349,11 @@ class MojingSessionLoop:
             full_msg: AssistantMessageChunk | None = None
             if is_closing_step:
                 active_tools_for_step: list[Any] = []
-                if hasattr(active_llm, "bind_tools"):
-                    try:
-                        step_model = active_llm.bind_tools(
-                            visible_tools_list, tool_choice="none"
-                        )
-                    except TypeError:
-                        step_model = active_llm
-                else:
-                    step_model = active_llm
+                step_model = (
+                    active_llm.bind_tools([])
+                    if hasattr(active_llm, "bind_tools")
+                    else active_llm
+                )
             elif over_turn_budget:
                 active_tools_for_step = [
                     t for t in visible_tools_list if getattr(t, "read_only", False)
@@ -476,8 +472,8 @@ class MojingSessionLoop:
                     else ""
                 )
                 if is_closing_step and not final_text.strip():
-                    final_text = "我已经帮你把刚才的请求提交后台处理了，等结果出来后会第一时间通知你。"
-                    yield TextEvent(token=final_text)
+                    yield ErrorEvent(message="EMPTY_CLOSING_RESPONSE")
+                    return
                 ai_msg = AssistantMessage(content=final_text)
                 if persist_user_input:
                     self.messages.append(ai_msg)
