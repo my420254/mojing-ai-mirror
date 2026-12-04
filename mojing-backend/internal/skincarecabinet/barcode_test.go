@@ -15,7 +15,7 @@ import (
 
 func newTestBarcodeHandler(t *testing.T, agentServerURL string) *Handler {
 	t.Helper()
-	return New(nil, nil, time.Local).WithAgentBase(agentServerURL)
+	return New(nil, time.Local).WithAgentBase(agentServerURL)
 }
 
 func performBarcodeRequest(t *testing.T, h *Handler, barcode string) (int, gjson.Result) {

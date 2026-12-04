@@ -12,25 +12,23 @@ import (
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/httpx"
-	"mojing-backend/internal/upstream"
 )
 
 const (
-	// notFound 表示上游 HTTP 404 时返回的业务错误码（无记录或资源不存在）。
+	// notFound 表示无记录或资源不存在。
 	notFound = "SKIN_ANALYSIS_NOT_FOUND"
-	// contentNotFound 表示上游返回 200 但结果集中没有任何有效 skin_analysis_result 卡片内容。
+	// contentNotFound 表示记录存在但未解析出任何有效 skin_analysis_result 卡片内容。
 	contentNotFound = "SKIN_ANALYSIS_CONTENT_NOT_FOUND"
 )
 
-// Handler 持有下游 skin_processor 代理客户端与本地 PG 存储，处理肌肤分析结果查询路由。
+// Handler 持有本地 PG 存储，处理肌肤分析结果查询路由。
 type Handler struct {
-	processor *upstream.Client
-	pool      *pgxpool.Pool
+	pool *pgxpool.Pool
 }
 
 // New 构造肌肤分析 HTTP Handler。
-func New(processor *upstream.Client) *Handler {
-	return &Handler{processor: processor}
+func New(pool *pgxpool.Pool) *Handler {
+	return &Handler{pool: pool}
 }
 
 // Register 将肌肤分析只读查询路由挂载到受 auth.Require 鉴权保护的 /api/mojing 路由组。
@@ -97,33 +95,33 @@ func (h *Handler) detail(c *gin.Context) {
 }
 
 func (h *Handler) cardByRequest(ctx context.Context, userID string, q byRequestQuery) (*cardModel, error) {
-	card, ok, err := h.localByRequest(ctx, userID, q)
+	card, err := h.localByRequest(ctx, userID, q)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || card == nil {
+	if card == nil {
 		return nil, httpx.NotFound(notFound)
 	}
 	return card, nil
 }
 
 func (h *Handler) cardByTask(ctx context.Context, userID, taskID string) (*cardModel, error) {
-	card, ok, err := h.localByTask(ctx, userID, taskID)
+	card, err := h.localByTask(ctx, userID, taskID)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || card == nil {
+	if card == nil {
 		return nil, httpx.NotFound(notFound)
 	}
 	return card, nil
 }
 
 func (h *Handler) cardByID(ctx context.Context, userID, analysisID string) (*cardModel, error) {
-	card, ok, err := h.localDetail(ctx, userID, analysisID)
+	card, err := h.localDetail(ctx, userID, analysisID)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || card == nil {
+	if card == nil {
 		return nil, httpx.NotFound(notFound)
 	}
 	return card, nil

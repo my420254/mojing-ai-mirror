@@ -32,18 +32,15 @@ func (h *Handler) WithStore(pool *pgxpool.Pool) *Handler {
 	return h
 }
 
-func (h *Handler) localList(ctx context.Context, userID string, limit, offset int) (*history, bool, error) {
-	if h.pool == nil {
-		return nil, false, nil
-	}
+func (h *Handler) localList(ctx context.Context, userID string, limit, offset int) (*history, error) {
 	var total int
 	if err := h.pool.QueryRow(ctx, `
 		SELECT count(*) FROM backend.skin_diaries
 		WHERE user_id = $1::uuid AND deleted = false`, userID).Scan(&total); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if total == 0 {
-		return &history{List: []*diary{}, Total: 0}, true, nil
+		return &history{List: []*diary{}, Total: 0}, nil
 	}
 	rows, err := h.pool.Query(ctx, `
 		SELECT diary_id, payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
@@ -52,7 +49,7 @@ func (h *Handler) localList(ctx context.Context, userID string, limit, offset in
 		ORDER BY created_at DESC
 		LIMIT $2 OFFSET $3`, userID, limit, offset)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -60,7 +57,7 @@ func (h *Handler) localList(ctx context.Context, userID string, limit, offset in
 	for rows.Next() {
 		var diaryID, payloadText, createdAtShanghai string
 		if err := rows.Scan(&diaryID, &payloadText, &createdAtShanghai); err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		if d := fromRecord(gjson.Parse(payloadText)); d != nil {
 			d.ID = cmp.Or(d.ID, diaryID)
@@ -69,13 +66,10 @@ func (h *Handler) localList(ctx context.Context, userID string, limit, offset in
 			list = append(list, h.withStableImages(ctx, userID, d))
 		}
 	}
-	return &history{List: list, Total: total}, true, rows.Err()
+	return &history{List: list, Total: total}, rows.Err()
 }
 
-func (h *Handler) localDetail(ctx context.Context, userID, diaryID string) (*diary, bool, error) {
-	if h.pool == nil {
-		return nil, false, nil
-	}
+func (h *Handler) localDetail(ctx context.Context, userID, diaryID string) (*diary, error) {
 	var payloadText, createdAtShanghai string
 	err := h.pool.QueryRow(ctx, `
 		SELECT payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
@@ -83,23 +77,20 @@ func (h *Handler) localDetail(ctx context.Context, userID, diaryID string) (*dia
 		WHERE user_id = $1::uuid AND deleted = false AND (diary_id = $2 OR task_id = $2)
 		ORDER BY created_at DESC LIMIT 1`, userID, diaryID).Scan(&payloadText, &createdAtShanghai)
 	if err == pgx.ErrNoRows {
-		return nil, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	d := fromRecord(gjson.Parse(payloadText))
 	if d == nil {
-		return nil, false, httpx.NotFound(contentNotFound)
+		return nil, httpx.NotFound(contentNotFound)
 	}
 	d.AnalyzedAt = resolveLocalDiaryAnalyzedAt(d.AnalyzedAt, createdAtShanghai)
-	return h.withStableImages(ctx, userID, d), true, nil
+	return h.withStableImages(ctx, userID, d), nil
 }
 
-func (h *Handler) localByRequest(ctx context.Context, userID string, q byRequestQuery) (*diary, bool, error) {
-	if h.pool == nil {
-		return nil, false, nil
-	}
+func (h *Handler) localByRequest(ctx context.Context, userID string, q byRequestQuery) (*diary, error) {
 	var payloadText, createdAtShanghai string
 	err := h.pool.QueryRow(ctx, `
 		SELECT payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
@@ -108,15 +99,15 @@ func (h *Handler) localByRequest(ctx context.Context, userID string, q byRequest
 		  AND (task_id = $2 OR (session_id = $3 AND message_id = $4))
 		ORDER BY created_at DESC LIMIT 1`, userID, q.TaskID, q.SessionID, q.MessageID).Scan(&payloadText, &createdAtShanghai)
 	if err == pgx.ErrNoRows {
-		return nil, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	d := fromRecord(gjson.Parse(payloadText))
 	if d == nil {
-		return nil, false, httpx.NotFound(contentNotFound)
+		return nil, httpx.NotFound(contentNotFound)
 	}
 	d.AnalyzedAt = resolveLocalDiaryAnalyzedAt(d.AnalyzedAt, createdAtShanghai)
-	return h.withStableImages(ctx, userID, d), true, nil
+	return h.withStableImages(ctx, userID, d), nil
 }

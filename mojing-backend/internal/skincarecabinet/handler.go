@@ -27,7 +27,6 @@ import (
 
 type Handler struct {
 	vault *upstream.Client
-	diary *upstream.Client
 	pool  *pgxpool.Pool
 	cache *cache.Store
 	loc   *time.Location
@@ -76,8 +75,8 @@ func (h *Handler) WithAgentAuth(token string) *Handler {
 	return h
 }
 
-func New(vault, diary *upstream.Client, loc *time.Location) *Handler {
-	h := &Handler{vault: vault, diary: diary, loc: loc}
+func New(vault *upstream.Client, loc *time.Location) *Handler {
+	h := &Handler{vault: vault, loc: loc}
 	if vault != nil && vault.Configured() {
 		// BaseURL is private; rebuild from vault's configured client via a
 		// short-lived resty pointing at the same service for multipart.
@@ -87,8 +86,8 @@ func New(vault, diary *upstream.Client, loc *time.Location) *Handler {
 }
 
 // NewWithRecognizeBase wires the long-timeout recognize client explicitly.
-func NewWithRecognizeBase(vault, diary *upstream.Client, loc *time.Location, vaultBase string) *Handler {
-	h := New(vault, diary, loc)
+func NewWithRecognizeBase(vault *upstream.Client, loc *time.Location, vaultBase string) *Handler {
+	h := New(vault, loc)
 	if base := strings.TrimRight(strings.TrimSpace(vaultBase), "/"); base != "" {
 		h.recognize = resty.New().SetBaseURL(base).SetTimeout(180 * time.Second).SetResponseBodyLimit(9 << 20)
 	}
@@ -143,7 +142,7 @@ func (h *Handler) list(c *gin.Context) {
 }
 
 func (h *Handler) listProducts(ctx context.Context, userID string, q listQuery) (*productList, error) {
-	local, _, err := h.localList(ctx, userID, q)
+	local, err := h.localList(ctx, userID, q)
 	if err != nil {
 		return nil, err
 	}
@@ -247,11 +246,11 @@ func (h *Handler) update(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		updated, ok, err := h.localUpdate(ctx, userID, uri.ID, body)
+		updated, err := h.localUpdate(ctx, userID, uri.ID, body)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		if updated == nil {
 			return nil, httpx.NotFound(notFoundProduct)
 		}
 		return updated, nil
@@ -267,11 +266,11 @@ func (h *Handler) confirm(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		updated, ok, err := h.localConfirm(ctx, userID, uri.ID, body.UsageStatus, body.ExpectedVersion)
+		updated, err := h.localConfirm(ctx, userID, uri.ID, body.UsageStatus, body.ExpectedVersion)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		if updated == nil {
 			return nil, httpx.NotFound(notFoundProduct)
 		}
 		return updated, nil
@@ -456,11 +455,11 @@ func (h *Handler) lookupBarcode(c *gin.Context) {
 }
 
 func (h *Handler) productByID(ctx context.Context, userID, productID string) (*product, error) {
-	localP, ok, err := h.localGet(ctx, userID, productID)
+	localP, err := h.localGet(ctx, userID, productID)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || localP == nil || localP.ID == "" {
+	if localP == nil || localP.ID == "" {
 		return nil, httpx.NotFound(notFoundProduct)
 	}
 	return localP, nil

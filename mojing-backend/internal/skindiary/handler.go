@@ -16,7 +16,6 @@ import (
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/media"
-	"mojing-backend/internal/upstream"
 )
 
 const (
@@ -26,16 +25,15 @@ const (
 	contentNotFound = "SKIN_DIARY_CONTENT_NOT_FOUND"
 )
 
-// Handler 封装 skin_diary 上游客户端、本地 PG 存储与稳定媒体 URL 重写器。
+// Handler 封装本地 PG 存储与稳定媒体 URL 重写器。
 type Handler struct {
-	diary  *upstream.Client
-	stable *media.Stable
 	pool   *pgxpool.Pool
+	stable *media.Stable
 }
 
 // New 构造肌肤日记 Handler。
-func New(diary *upstream.Client, stable *media.Stable) *Handler {
-	return &Handler{diary: diary, stable: stable}
+func New(pool *pgxpool.Pool, stable *media.Stable) *Handler {
+	return &Handler{pool: pool, stable: stable}
 }
 
 // Register 将肌肤日记只读路由挂载到受 auth.Require 保护的 /api/mojing 路由组。
@@ -73,11 +71,11 @@ func (h *Handler) byRequest(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		d, ok, err := h.localByRequest(ctx, userID, q)
+		d, err := h.localByRequest(ctx, userID, q)
 		if err != nil {
 			return nil, err
 		}
-		if !ok || d == nil {
+		if d == nil {
 			return nil, httpx.NotFound(notFound)
 		}
 		return d, nil
@@ -118,11 +116,11 @@ func (h *Handler) detail(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		d, ok, err := h.localDetail(ctx, userID, uri.ID)
+		d, err := h.localDetail(ctx, userID, uri.ID)
 		if err != nil {
 			return nil, err
 		}
-		if !ok || d == nil {
+		if d == nil {
 			return nil, httpx.NotFound(notFound)
 		}
 		return d, nil
@@ -130,11 +128,11 @@ func (h *Handler) detail(c *gin.Context) {
 }
 
 func (h *Handler) list(ctx context.Context, userID string, limit, offset int) (*history, error) {
-	page, ok, err := h.localList(ctx, userID, limit, offset)
+	page, err := h.localList(ctx, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || page == nil {
+	if page == nil {
 		return &history{List: []*diary{}, Total: 0}, nil
 	}
 	return page, nil

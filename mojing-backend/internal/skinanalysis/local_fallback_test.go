@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"mojing-backend/internal/upstream"
 )
 
 func TestLocalPoolQueryErrorDoesNotCallProcessor(t *testing.T) {
@@ -28,7 +26,7 @@ func TestLocalPoolQueryErrorDoesNotCallProcessor(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	h := New(upstream.New("skin_processor", "SKIN_PROCESSOR", srv.URL, time.Second, nil)).WithStore(pool)
+	h := New(pool)
 	userID := "00000000-0000-0000-0000-000000000001"
 	if _, err = h.cardByRequest(ctx, userID, byRequestQuery{TaskID: "task", SessionID: "session", MessageID: "message"}); err == nil {
 		t.Fatal("expected local database error for by-request")

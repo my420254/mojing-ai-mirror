@@ -36,7 +36,7 @@ func TestDeepReportRealPGContract(t *testing.T) {
 	}
 
 	r := pgtest.NewRouter(userA, func(api *gin.RouterGroup) {
-		deepreport.New(nil, nil, media.NewStable(pool), "", slog.New(slog.DiscardHandler)).WithStore(pool).Register(api)
+		deepreport.New(pool, nil, media.NewStable(pool), slog.New(slog.DiscardHandler)).Register(api)
 	})
 
 	wList := pgtest.DoJSON(r, http.MethodGet, "/api/mojing/deep-reports", "", userA)

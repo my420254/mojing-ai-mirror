@@ -9,10 +9,8 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/go-resty/resty/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tidwall/gjson"
@@ -26,29 +24,14 @@ import (
 const notFound = "DEEP_REPORT_NOT_FOUND"
 
 type Handler struct {
-	research  *upstream.Client
-	processor *upstream.Client
-	stable    *media.Stable
-	agent     *resty.Client
-	pool      *pgxpool.Pool
-	logger    *slog.Logger
+	research *upstream.Client
+	stable   *media.Stable
+	pool     *pgxpool.Pool
+	logger   *slog.Logger
 }
 
-func New(research, processor *upstream.Client, stable *media.Stable, agentBaseURL string, logger *slog.Logger) *Handler {
-	var agent *resty.Client
-	if base := strings.TrimRight(strings.TrimSpace(agentBaseURL), "/"); base != "" {
-		agent = resty.New().SetBaseURL(base).SetTimeout(10*time.Minute).
-			SetHeader("Accept", "text/event-stream").SetHeader("Content-Type", "application/json").
-			SetResponseBodyLimit(1 << 20)
-	}
-	return &Handler{research: research, processor: processor, stable: stable, agent: agent, logger: logger}
-}
-
-func (h *Handler) WithInternalToken(token string) *Handler {
-	if tok := strings.TrimSpace(token); tok != "" && h.agent != nil {
-		h.agent.SetAuthToken(tok).SetHeader("X-Mojing-Internal-Token", tok)
-	}
-	return h
+func New(pool *pgxpool.Pool, research *upstream.Client, stable *media.Stable, logger *slog.Logger) *Handler {
+	return &Handler{pool: pool, research: research, stable: stable, logger: logger}
 }
 
 func (h *Handler) Register(g *gin.RouterGroup) {
@@ -84,11 +67,11 @@ func (h *Handler) list(c *gin.Context) {
 }
 
 func (h *Handler) listReports(ctx context.Context, userID string, limit, offset int) (*listModel, error) {
-	out, ok, err := h.localList(ctx, userID, limit, offset)
+	out, err := h.localList(ctx, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || out == nil {
+	if out == nil {
 		return &listModel{Reports: []*simple{}, Limit: limit, Offset: offset, Total: 0}, nil
 	}
 	return out, nil
@@ -101,11 +84,11 @@ func (h *Handler) detail(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		d, ok, err := h.localDetail(ctx, userID, uri.ID)
+		d, err := h.localDetail(ctx, userID, uri.ID)
 		if err != nil {
 			return nil, err
 		}
-		if !ok || d == nil {
+		if d == nil {
 			return nil, httpx.NotFound(notFound)
 		}
 		return d, nil
@@ -119,11 +102,11 @@ func (h *Handler) markRead(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		mr, ok, err := h.localMarkRead(ctx, userID, uri.ID)
+		mr, err := h.localMarkRead(ctx, userID, uri.ID)
 		if err != nil {
 			return nil, err
 		}
-		if !ok || mr == nil {
+		if mr == nil {
 			return nil, httpx.NotFound(notFound)
 		}
 		return mr, nil
@@ -141,11 +124,11 @@ func (h *Handler) growth(c *gin.Context) {
 	}
 	_ = c.ShouldBindQuery(&q) // limit is currently unused by HotGo's chart shape
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		gc, ok, err := h.localGrowth(ctx, userID, uri.ID)
+		gc, err := h.localGrowth(ctx, userID, uri.ID)
 		if err != nil {
 			return nil, err
 		}
-		if !ok || gc == nil {
+		if gc == nil {
 			return nil, httpx.NotFound(notFound)
 		}
 		return gc, nil
@@ -161,21 +144,15 @@ func (h *Handler) regenerate(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		var reportID string
-		var report gjson.Result
-		if h.pool != nil {
-			d, ok, err := h.localDetail(ctx, userID, uri.ID)
-			if err != nil {
-				return nil, err
-			}
-			if !ok || d == nil {
-				return nil, httpx.NotFound(notFound)
-			}
-			reportID = d.ReportID
-		} else {
-			reportID = uri.ID
+		d, err := h.localDetail(ctx, userID, uri.ID)
+		if err != nil {
+			return nil, err
 		}
-		newReportID, err := h.submitRegenerate(ctx, userID, reportID, report, body.FocusTags)
+		if d == nil {
+			return nil, httpx.NotFound(notFound)
+		}
+		reportID := d.ReportID
+		newReportID, err := h.submitRegenerate(ctx, userID, reportID, gjson.Result{}, body.FocusTags)
 		if err != nil {
 			return nil, err
 		}
@@ -190,31 +167,29 @@ func (h *Handler) submitRegenerate(ctx context.Context, userID, _ string, report
 		return "", httpx.Business("DEEP_RESEARCH_UNAVAILABLE")
 	}
 	sourceImg := upstream.Text(report, "skinImageUrl", "skin_image_url")
-	if h.pool != nil {
-		var todayCount int
+	var todayCount int
+	err := h.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM backend.deep_reports
+		WHERE user_id = $1::uuid AND deleted = FALSE
+		  AND (created_at AT TIME ZONE 'Asia/Shanghai')::date
+		      = (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, userID).Scan(&todayCount)
+	if err != nil {
+		return "", httpx.Business("深度报告查询失败，请稍后再试")
+	}
+	if todayCount >= dailyReportCap {
+		return "", httpx.Business("今天的深度报告和一次重新生成都已经用过了，请打开已有报告。")
+	}
+	if sourceImg == "" {
 		err := h.pool.QueryRow(ctx, `
-			SELECT COUNT(*) FROM backend.deep_reports
-			WHERE user_id = $1::uuid AND deleted = FALSE
-			  AND (created_at AT TIME ZONE 'Asia/Shanghai')::date
-			      = (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, userID).Scan(&todayCount)
-		if err != nil {
-			return "", httpx.Business("深度报告查询失败，请稍后再试")
+			SELECT image_url FROM backend.skin_analyses
+			WHERE user_id = $1::uuid AND deleted = FALSE AND image_url <> ''
+			ORDER BY created_at DESC LIMIT 1`, userID).Scan(&sourceImg)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return "", httpx.Business("测肤记录查询失败，请稍后再试")
 		}
-		if todayCount >= dailyReportCap {
-			return "", httpx.Business("今天的深度报告和一次重新生成都已经用过了，请打开已有报告。")
-		}
-		if sourceImg == "" {
-			err := h.pool.QueryRow(ctx, `
-				SELECT image_url FROM backend.skin_analyses
-				WHERE user_id = $1::uuid AND deleted = FALSE AND image_url <> ''
-				ORDER BY created_at DESC LIMIT 1`, userID).Scan(&sourceImg)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return "", httpx.Business("测肤记录查询失败，请稍后再试")
-			}
-		}
-		if strings.TrimSpace(sourceImg) == "" {
-			return "", httpx.Business("请先拍一张清晰的正面自拍，再重新生成深度报告。")
-		}
+	}
+	if strings.TrimSpace(sourceImg) == "" {
+		return "", httpx.Business("请先拍一张清晰的正面自拍，再重新生成深度报告。")
 	}
 	topic := "综合肤质与屏障修护"
 	if len(focusTags) > 0 {
@@ -245,7 +220,7 @@ func (h *Handler) post(ctx context.Context, req upstream.Request) (gjson.Result,
 }
 
 func (h *Handler) serve(c *gin.Context, fetch func(context.Context, string) (any, error)) {
-	if h.pool == nil && !h.research.Configured() {
+	if h.pool == nil {
 		httpx.AppJSON(c, nil, httpx.Unavailable("DEEP_REPORT_STORE_UNAVAILABLE"))
 		return
 	}

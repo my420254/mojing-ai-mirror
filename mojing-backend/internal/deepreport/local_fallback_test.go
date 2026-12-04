@@ -34,7 +34,7 @@ func TestLocalPoolQueryErrorDoesNotCallResearch(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	research := upstream.New("deep_research", "DEEP_RESEARCH", srv.URL, time.Second, nil)
-	h := New(research, research, media.NewStable(nil), "", nil).WithStore(pool)
+	h := New(pool, research, media.NewStable(nil), nil)
 	_, err = h.listReports(ctx, "00000000-0000-0000-0000-000000000001", 20, 0)
 	if err == nil {
 		t.Fatal("expected local database error")
@@ -61,7 +61,7 @@ func TestReportDetailAndGrowthDoNotCallResearch(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	h := New(upstream.New("deep_research", "DEEP_RESEARCH", srv.URL, time.Second, nil), upstream.New("skin_processor", "SKIN_PROCESSOR", srv.URL, time.Second, nil), media.NewStable(nil), "", nil).WithStore(pool)
+	h := New(pool, upstream.New("deep_research", "DEEP_RESEARCH", srv.URL, time.Second, nil), media.NewStable(nil), nil)
 	user := auth.User{UserID: "00000000-0000-0000-0000-000000000001"}
 	call := func(handler func(*gin.Context)) {
 		t.Helper()
@@ -118,7 +118,7 @@ func TestDetailPopulatesSkinImageURLAndOverviewSignal(t *testing.T) {
 	}
 
 	gin.SetMode(gin.TestMode)
-	h := New(nil, nil, media.NewStable(pool), "", nil).WithStore(pool)
+	h := New(pool, nil, media.NewStable(pool), nil)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodGet, "/deep-reports/"+reportID, nil)

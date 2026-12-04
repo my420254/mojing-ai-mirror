@@ -46,7 +46,7 @@ func TestCabinetCacheInvalidationKeysMatchPythonSchema(t *testing.T) {
 	}
 
 	store := cache.New(rdb, "mojing:go")
-	h := New(nil, nil, time.FixedZone("CST", 8*3600)).WithCache(store)
+	h := New(nil, time.FixedZone("CST", 8*3600)).WithCache(store)
 	h.invalidateUserCabinetCache(ctx, userID)
 
 	for _, k := range keys {

@@ -36,7 +36,6 @@ func TestRecognizeProductUsesExternalEngineOnlyNeverCallsAgent(t *testing.T) {
 
 	h := NewWithRecognizeBase(
 		upstream.New("skinvault", "SKINVAULT", extSrv.URL, 2*time.Second, nil),
-		upstream.New("diary", "DIARY", extSrv.URL, 2*time.Second, nil),
 		time.UTC,
 		extSrv.URL,
 	).WithAgentBase(agentSrv.URL)

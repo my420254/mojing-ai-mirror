@@ -166,18 +166,17 @@ func run(logger *slog.Logger) error {
 	taskSvc.RegisterJourney(authedAPI)
 	taskSvc.RegisterAgent(groups.Agent)
 
-	// 7. 装配外部内容/算法上游代理（测肤、肌肤日记、深度报告、护肤品库、拍照处理等）。
+	// 7. 装配外部内容/算法上游代理（深度报告、护肤品库等）。
 	ext := cfg.External
-	processor := upstream.New("skin_processor", "SKIN_PROCESSOR", ext.SkinProcessor.BaseURL, ext.SkinProcessor.Timeout, logger)
-	skinanalysis.New(processor).WithStore(db).Register(app)
-	skindiary.New(upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger), media.NewStable(db)).WithStore(db).Register(app)
+	skinanalysis.New(db).Register(app)
+	skindiary.New(db, media.NewStable(db)).Register(app)
 	deepreport.New(
+		db,
 		upstream.New("deep_research", "DEEP_RESEARCH", ext.DeepResearch.BaseURL, ext.DeepResearch.Timeout, logger),
-		processor, media.NewStable(db), cfg.AgentBaseURL, logger,
-	).WithInternalToken(cfg.Auth.AgentProjectionToken).WithStore(db).Register(app)
+		media.NewStable(db), logger,
+	).Register(app)
 	skincarecabinet.NewWithRecognizeBase(
 		upstream.New("skin_vault", "SKIN_VAULT", ext.SkinVault.BaseURL, ext.SkinVault.Timeout, logger),
-		upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger),
 		cfg.Location, ext.SkinVault.BaseURL,
 	).WithStore(db).WithCache(cacheStore).WithAgentBase(cfg.AgentBaseURL).WithAgentAuth(cfg.Auth.AgentProjectionToken).Register(app)
 	mediaHandler.Register(app)

@@ -323,8 +323,6 @@ func buildIngressPayload(req IngressRequest) map[string]any {
 		"delivery":                   map[string]any{"mode": "sse", "format": "mojing"},
 		"metadata":                   req.Metadata,
 		"upstream_trace_id":          strings.TrimSpace(req.TraceID),
-		"hotgo_chat_session_id":      sessionID,
-		"hotgo_chat_user_message_id": strings.TrimSpace(req.MessageID),
 	}
 	// 可选字段仅在非空时写入，避免覆盖 Agent 侧默认值。
 	if req.Location != nil {

@@ -24,10 +24,7 @@ func (h *Handler) WithStore(pool *pgxpool.Pool) *Handler {
 	return h
 }
 
-func (h *Handler) localList(ctx context.Context, userID string, q listQuery) (*productList, bool, error) {
-	if h.pool == nil {
-		return nil, false, nil
-	}
+func (h *Handler) localList(ctx context.Context, userID string, q listQuery) (*productList, error) {
 	scope := q.Scope
 	if scope == "" {
 		scope = "in_cabinet"
@@ -48,10 +45,10 @@ func (h *Handler) localList(ctx context.Context, userID string, q listQuery) (*p
 
 	var total int
 	if err := h.pool.QueryRow(ctx, "SELECT count(*) FROM backend.skincare_cabinet_products WHERE "+where, args...).Scan(&total); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if total == 0 {
-		return &productList{List: []*product{}, Total: 0}, true, nil
+		return &productList{List: []*product{}, Total: 0}, nil
 	}
 
 	limitIdx := len(args) + 1
@@ -69,7 +66,7 @@ func (h *Handler) localList(ctx context.Context, userID string, q listQuery) (*p
 		ORDER BY updated_at DESC, created_at DESC
 		LIMIT $%d OFFSET $%d`, where, limitIdx, offsetIdx), queryArgs...)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -77,17 +74,14 @@ func (h *Handler) localList(ctx context.Context, userID string, q listQuery) (*p
 	for rows.Next() {
 		p, err := scanProductRow(rows)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		list = append(list, p)
 	}
-	return &productList{List: list, Total: total}, true, rows.Err()
+	return &productList{List: list, Total: total}, rows.Err()
 }
 
-func (h *Handler) localGet(ctx context.Context, userID, productID string) (*product, bool, error) {
-	if h.pool == nil {
-		return nil, false, nil
-	}
+func (h *Handler) localGet(ctx context.Context, userID, productID string) (*product, error) {
 	row := h.pool.QueryRow(ctx, `
 		SELECT product_id, brand, product_name, spec, category,
 		       usage_status, usage_status_source, identity_status,
@@ -100,12 +94,12 @@ func (h *Handler) localGet(ctx context.Context, userID, productID string) (*prod
 		LIMIT 1`, productID, userID)
 	p, err := scanProductRow(row)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	return p, true, nil
+	return p, nil
 }
 
 // localProductByResearchTask resolves a chat research task to a cabinet row.
@@ -115,9 +109,9 @@ func (h *Handler) localProductByResearchTask(ctx context.Context, userID, taskID
 	if taskID == "" {
 		return nil, httpx.NotFound(notFoundProduct)
 	}
-	if p, ok, err := h.localGet(ctx, userID, taskID); err != nil {
+	if p, err := h.localGet(ctx, userID, taskID); err != nil {
 		return nil, err
-	} else if ok && p != nil && p.ID != "" {
+	} else if p != nil && p.ID != "" {
 		return p, nil
 	}
 
@@ -154,11 +148,11 @@ func (h *Handler) localProductByResearchTask(ctx context.Context, userID, taskID
 		}
 		productID = strings.TrimSpace(productID)
 	}
-	p, ok, err := h.localGet(ctx, userID, productID)
+	p, err := h.localGet(ctx, userID, productID)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || p == nil || p.ID == "" {
+	if p == nil || p.ID == "" {
 		return nil, httpx.NotFound(notFoundProduct)
 	}
 	return p, nil
@@ -292,19 +286,16 @@ func applyLocalMutationUpdate(existing *product, m mutation) {
 	}
 }
 
-func (h *Handler) localUpdate(ctx context.Context, userID, productID string, m mutation) (*product, bool, error) {
-	if h.pool == nil {
-		return nil, false, nil
-	}
+func (h *Handler) localUpdate(ctx context.Context, userID, productID string, m mutation) (*product, error) {
 	if m.APIVersion == 2 && m.ExpectedVersion <= 0 {
-		return nil, true, httpx.InvalidParameter(needRefresh)
+		return nil, httpx.InvalidParameter(needRefresh)
 	}
-	existing, ok, err := h.localGet(ctx, userID, productID)
-	if err != nil || !ok {
-		return nil, ok, err
+	existing, err := h.localGet(ctx, userID, productID)
+	if err != nil || existing == nil {
+		return nil, err
 	}
 	if m.ExpectedVersion > 0 && existing.Version != m.ExpectedVersion {
-		return nil, true, httpx.InvalidParameter(conflictVersion)
+		return nil, httpx.InvalidParameter(conflictVersion)
 	}
 	applyLocalMutationUpdate(existing, m)
 	backupQty := 0
@@ -344,18 +335,15 @@ func (h *Handler) localUpdate(ctx context.Context, userID, productID string, m m
 	updated, err := scanProductRow(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) && m.ExpectedVersion > 0 {
-			return nil, true, httpx.InvalidParameter(conflictVersion)
+			return nil, httpx.InvalidParameter(conflictVersion)
 		}
-		return nil, true, err
+		return nil, err
 	}
 	h.invalidateUserCabinetCache(ctx, userID)
-	return updated, true, nil
+	return updated, nil
 }
 
-func (h *Handler) localConfirm(ctx context.Context, userID, productID, usageStatus string, expectedVersion int) (*product, bool, error) {
-	if h.pool == nil {
-		return nil, false, nil
-	}
+func (h *Handler) localConfirm(ctx context.Context, userID, productID, usageStatus string, expectedVersion int) (*product, error) {
 	row := h.pool.QueryRow(ctx, `
 		UPDATE backend.skincare_cabinet_products
 		SET in_cabinet = true,
@@ -376,23 +364,20 @@ func (h *Handler) localConfirm(ctx context.Context, userID, productID, usageStat
 	p, err := scanProductRow(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if expectedVersion > 0 {
-			if _, ok, getErr := h.localGet(ctx, userID, productID); getErr == nil && ok {
-				return nil, true, httpx.InvalidParameter(conflictVersion)
+			if existing, getErr := h.localGet(ctx, userID, productID); getErr == nil && existing != nil {
+				return nil, httpx.InvalidParameter(conflictVersion)
 			}
 		}
-		return nil, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	h.invalidateUserCabinetCache(ctx, userID)
-	return p, true, nil
+	return p, nil
 }
 
 func (h *Handler) localDelete(ctx context.Context, userID, productID string) (bool, error) {
-	if h.pool == nil {
-		return false, nil
-	}
 	tag, err := h.pool.Exec(ctx, `
 		UPDATE backend.skincare_cabinet_products
 		SET deleted = true, updated_at = NOW()

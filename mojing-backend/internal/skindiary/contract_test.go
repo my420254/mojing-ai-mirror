@@ -35,7 +35,7 @@ func TestSkinDiaryRealPGContract(t *testing.T) {
 	}
 
 	r := pgtest.NewRouter(userA, func(api *gin.RouterGroup) {
-		skindiary.New(nil, media.NewStable(pool)).WithStore(pool).Register(api)
+		skindiary.New(pool, media.NewStable(pool)).Register(api)
 	})
 
 	wHist := pgtest.DoJSON(r, http.MethodGet, "/api/mojing/skin-diaries/history?pageNo=1&pageSize=10", "", userA)

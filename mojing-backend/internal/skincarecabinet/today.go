@@ -174,11 +174,11 @@ func (h *Handler) localProductsForSteps(ctx context.Context, userID string, grou
 				continue
 			}
 			seen[id] = struct{}{}
-			p, ok, err := h.localGet(ctx, userID, id)
+			p, err := h.localGet(ctx, userID, id)
 			if err != nil {
 				return nil, err
 			}
-			if ok && p != nil && p.ID != "" {
+			if p != nil && p.ID != "" {
 				out[p.ID] = p
 			}
 		}

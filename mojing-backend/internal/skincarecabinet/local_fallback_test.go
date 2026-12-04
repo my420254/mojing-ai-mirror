@@ -33,7 +33,7 @@ func TestLocalPoolQueryErrorDoesNotCallVault(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	vault := upstream.New("skin_vault", "SKIN_VAULT", srv.URL, time.Second, nil)
-	h := New(vault, vault, time.Local).WithStore(pool)
+	h := New(vault, time.Local).WithStore(pool)
 	_, err = h.listProducts(ctx, "00000000-0000-0000-0000-000000000001", listQuery{Limit: 20})
 	if err == nil {
 		t.Fatal("expected local database error")
@@ -85,7 +85,7 @@ func TestCabinetResearchAndTodayDoNotCallVault(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	vault := upstream.New("skin_vault", "SKIN_VAULT", srv.URL, time.Second, nil)
-	h := New(vault, vault, time.Local).WithStore(pool)
+	h := New(vault, time.Local).WithStore(pool)
 	user := auth.User{UserID: "00000000-0000-0000-0000-000000000001"}
 
 	researchRec := httptest.NewRecorder()
@@ -167,8 +167,8 @@ func TestApplyLocalMutationUpdateSupportsClearFieldsAndV2RequiresVersion(t *test
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	h := New(nil, nil, time.Local).WithStore(pool)
-	_, _, err = h.localUpdate(context.Background(), "00000000-0000-0000-0000-000000000001", "prod_1", mutation{APIVersion: 2})
+	h := New(nil, time.Local).WithStore(pool)
+	_, err = h.localUpdate(context.Background(), "00000000-0000-0000-0000-000000000001", "prod_1", mutation{APIVersion: 2})
 	if err == nil || err.Error() == "" || err.Error() != ("Invalid Parameter: "+needRefresh) && err.Error() != needRefresh {
 		if !gjson.Valid(err.Error()) && err == nil {
 			t.Fatalf("expected needRefresh error")

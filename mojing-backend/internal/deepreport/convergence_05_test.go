@@ -1,6 +1,7 @@
 package deepreport
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,11 +14,36 @@ import (
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/media"
+	"mojing-backend/internal/pgtest"
 	"mojing-backend/internal/upstream"
 )
 
 func TestRegenerateNeverCallsAgentAndUsesExternalEngineQueued(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	pool := pgtest.OpenPool(t)
+	uid := pgtest.SeedUser(t, pool)
+	ctx := context.Background()
+	reportID := "dr_" + pgtest.NewUUID()
+	analysisID := "sa_" + pgtest.NewUUID()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO backend.deep_reports (report_id, user_id, summary, content_markdown, payload_json)
+		VALUES ($1, $2::uuid, 'summary', '# md', '{"skinImageUrl":"https://example.com/face.jpg"}'::jsonb)`,
+		reportID, uid,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO backend.skin_analyses (analysis_id, user_id, image_url, payload_json)
+		VALUES ($1, $2::uuid, 'https://example.com/face.jpg', '{}'::jsonb)`,
+		analysisID, uid,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM backend.deep_reports WHERE report_id = $1`, reportID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM backend.skin_analyses WHERE analysis_id = $1`, analysisID)
+	})
+
 	var agentHits atomic.Int32
 	agentSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		agentHits.Add(1)
@@ -39,10 +65,9 @@ func TestRegenerateNeverCallsAgentAndUsesExternalEngineQueued(t *testing.T) {
 	t.Cleanup(researchSrv.Close)
 
 	h := New(
+		pool,
 		upstream.New("deep_research", "DEEP_RESEARCH", researchSrv.URL, 2*time.Second, nil),
-		upstream.New("skin_processor", "SKIN_PROCESSOR", "", 2*time.Second, nil),
-		media.NewStable(nil),
-		agentSrv.URL,
+		media.NewStable(pool),
 		nil,
 	)
 
@@ -50,12 +75,12 @@ func TestRegenerateNeverCallsAgentAndUsesExternalEngineQueued(t *testing.T) {
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(
 		http.MethodPost,
-		"/deep-reports/dr-1/regenerate",
+		"/deep-reports/"+reportID+"/regenerate",
 		strings.NewReader(`{"focusTags":["屏障修护"]}`),
 	)
 	c.Request.Header.Set("Content-Type", "application/json")
-	c.Params = gin.Params{{Key: "report_id", Value: "dr-1"}}
-	c.Set("auth.user", auth.User{UserID: "00000000-0000-0000-0000-000000000001"})
+	c.Params = gin.Params{{Key: "report_id", Value: reportID}}
+	c.Set("auth.user", auth.User{UserID: uid})
 	h.regenerate(c)
 
 	if agentHits.Load() != 0 {

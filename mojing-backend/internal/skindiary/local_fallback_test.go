@@ -13,7 +13,6 @@ import (
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/media"
-	"mojing-backend/internal/upstream"
 )
 
 func TestLocalPoolQueryErrorDoesNotCallDiaryUpstream(t *testing.T) {
@@ -32,8 +31,7 @@ func TestLocalPoolQueryErrorDoesNotCallDiaryUpstream(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	diary := upstream.New("skin_diary", "SKIN_DIARY", srv.URL, time.Second, nil)
-	h := New(diary, media.NewStable(nil)).WithStore(pool)
+	h := New(pool, media.NewStable(nil))
 	_, err = h.list(ctx, "00000000-0000-0000-0000-000000000001", 20, 0)
 	if err == nil {
 		t.Fatal("expected local database error")
@@ -60,7 +58,7 @@ func TestDiaryDetailAndByRequestDoNotCallUpstream(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	h := New(upstream.New("skin_diary", "SKIN_DIARY", srv.URL, time.Second, nil), media.NewStable(nil)).WithStore(pool)
+	h := New(pool, media.NewStable(nil))
 	user := auth.User{UserID: "00000000-0000-0000-0000-000000000001"}
 
 	detailRec := httptest.NewRecorder()

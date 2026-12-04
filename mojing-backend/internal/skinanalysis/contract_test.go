@@ -36,7 +36,7 @@ func TestSkinAnalysisRealPGContract(t *testing.T) {
 	}
 
 	r := pgtest.NewRouter(userA, func(api *gin.RouterGroup) {
-		skinanalysis.New(nil).WithStore(pool).Register(api)
+		skinanalysis.New(pool).Register(api)
 	})
 
 	// Owner reads by ID and by task

@@ -25,7 +25,7 @@ func TestSkincareCabinetRealPGContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := pgtest.NewRouter(userA, func(api *gin.RouterGroup) {
-		skincarecabinet.New(nil, nil, loc).WithStore(pool).Register(api)
+		skincarecabinet.New(nil, loc).WithStore(pool).Register(api)
 	})
 
 	// 1. Create product
