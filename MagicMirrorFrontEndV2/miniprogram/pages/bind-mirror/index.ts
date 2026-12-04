@@ -81,9 +81,7 @@ function removeWifiListHandler(): void {
   if (!wifiListHandler) return
   try {
     wx.offGetWifiList(wifiListHandler)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[index]', err) }
   wifiListHandler = null
 }
 

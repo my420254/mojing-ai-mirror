@@ -109,9 +109,7 @@ function migrateStoredProgress(storageKey: string, legacyStorageKey: string): vo
   legacyKeys.forEach((key) => {
     try {
       wx.removeStorageSync(key)
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[generation-progress-display]', err) }
   })
 }
 
@@ -127,9 +125,7 @@ export function readDeepReportDisplayProgress(storageKey: string): number {
   legacyKeys.forEach((key) => {
     try {
       wx.removeStorageSync(key)
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[generation-progress-display]', err) }
   })
   return nextProgress
 }

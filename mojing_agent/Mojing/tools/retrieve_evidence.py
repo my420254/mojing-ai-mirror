@@ -180,7 +180,8 @@ class RetrieveEvidenceTool(Tool):
                 source_types=source_types,
                 top_k=4,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("retrieve_evidence personal_rag query failed: {}", exc)
             return None
 
     def _format_personal_rag_result(

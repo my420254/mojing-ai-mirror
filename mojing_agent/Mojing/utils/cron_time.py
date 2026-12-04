@@ -42,5 +42,5 @@ def next_cron_run(cron_expr: str) -> datetime | None:
         if not croniter.is_valid(expr):
             return None
         return croniter(expr, now_local()).get_next(datetime)
-    except Exception:
+    except (ValueError, TypeError, KeyError):
         return None

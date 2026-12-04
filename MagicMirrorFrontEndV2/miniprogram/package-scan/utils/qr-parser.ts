@@ -31,9 +31,7 @@ export function parseQrContent(raw: string): QrResult | null {
 
     if (deviceCode && ep.ip) return { deviceCode, ip: ep.ip, port: ep.port }
     if (ep.ip) return { deviceCode: 'unknown-device', ip: ep.ip, port: ep.port }
-  } catch {
-    // 非 JSON，尝试逗号分隔
-  }
+  } catch (err) { console.debug('[qr-parser]', err) }
 
   const parts = str.split(',')
   if (parts.length >= 2) {

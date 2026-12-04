@@ -38,9 +38,7 @@ function readStorageMap(key: string): Record<string, string> {
 function writeStorageMap(key: string, map: Record<string, string>): void {
   try {
     wx.setStorageSync(key, map)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[device]', err) }
 }
 
 function stringValue(value: unknown): string {

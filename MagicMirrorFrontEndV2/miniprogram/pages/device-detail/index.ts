@@ -49,9 +49,7 @@ function parseDeviceNameFromQuery(raw?: string): string {
     if (/%[0-9A-Fa-f]{2}/.test(raw)) {
       return decodeURIComponent(raw)
     }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[index]', err) }
   return raw
 }
 
@@ -122,9 +120,7 @@ function readCommandSnapshots(): CommandParamSnapshot[] {
 function writeCommandSnapshots(rows: CommandParamSnapshot[]) {
   try {
     wx.setStorageSync(DEVICE_DETAIL_COMMAND_SNAPSHOT_KEY, rows.slice(0, DEVICE_DETAIL_COMMAND_SNAPSHOT_MAX))
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[index]', err) }
 }
 
 function readUiStateSnapshots(): DeviceDetailUiStateSnapshot[] {
@@ -149,9 +145,7 @@ function readUiStateSnapshots(): DeviceDetailUiStateSnapshot[] {
 function writeUiStateSnapshots(rows: DeviceDetailUiStateSnapshot[]) {
   try {
     wx.setStorageSync(DEVICE_DETAIL_UI_STATE_KEY, rows.slice(0, DEVICE_DETAIL_UI_STATE_MAX))
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[index]', err) }
 }
 
 function saveUiStateSnapshot(deviceId: number, params: ControlParamRow[]) {
@@ -212,9 +206,7 @@ function parseRawParams(raw: unknown): Record<string, unknown> | null {
     try {
       const parsed = JSON.parse(raw) as unknown
       if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[index]', err) }
   }
   return null
 }
@@ -602,9 +594,7 @@ Page({
         this.setData({ params: next })
         this.persistCurrentSliders()
       }
-    } catch {
-      /* 忽略恢复失败，保留当前值 */
-    }
+    } catch (err) { console.debug('[index]', err) }
   },
 
   restoreSlidersFromLocalSnapshot() {
@@ -778,9 +768,7 @@ Page({
     } finally {
       try {
         wx.hideLoading()
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[index]', err) }
       this.setData({ photoBusy: false })
     }
   },

@@ -243,7 +243,8 @@ class ImageAnalysisCompletionCoordinator:
             try:
                 task = await self.runtime_task_repo.get(task_id)
                 job_id = _text(_payload(task).get("job_id"))
-            except Exception:
+            except Exception as exc:
+                logger.debug("image_analysis completion runtime_task lookup failed: {}", exc)
                 job_id = ""
         if not job_id:
             return

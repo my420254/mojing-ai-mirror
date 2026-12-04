@@ -23,9 +23,7 @@ export function clearAuthSessionStorage(): void {
     wx.removeStorageSync(USER_INFO_STORAGE_KEY)
     wx.removeStorageSync(AUTH_LOCK_KEY)
     wx.removeStorageSync('mojing_hotgo_command_device_aliases')
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[session-cleanup]', err) }
 }
 
 /** 与 `app.ts` 冷启动无 token 时一致，走 splash 再进入业务页 */

@@ -203,9 +203,7 @@ Page({
         devices: rows,
         deviceStatusSummary: deviceStatusSummary(rows),
       })
-    } catch {
-      /* 轮询失败不打断用户 */
-    }
+    } catch (err) { console.debug('[index]', err) }
   },
 
   setDeviceActionBusy(deviceId: number, busy: boolean) {

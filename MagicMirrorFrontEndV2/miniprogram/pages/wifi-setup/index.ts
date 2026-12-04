@@ -122,9 +122,7 @@ Page({
       clearBindFlowDraftState()
       try {
         tcpClient.close()
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[index]', err) }
     }
     wifiSetupLeftViaRedirectToResult = false
   },
@@ -137,9 +135,7 @@ Page({
     clearBindFlowDraftState()
     try {
       tcpClient.close()
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[index]', err) }
     wx.navigateBack()
   },
 
@@ -284,9 +280,7 @@ Page({
   onWifiFailureTertiary() {
     try {
       tcpClient.close()
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[index]', err) }
     this.setData({ failure: null })
     cancelCurrentPairingSession()
     clearBindFlowDraftState()
@@ -388,9 +382,7 @@ Page({
       // 进入结果页后仅通过后端状态判断，无需保留 TCP 连接，提前关闭避免 30s command timeout 噪声日志。
       try {
         tcpClient.close()
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[index]', err) }
 
       try {
         const confirmed = await PairingApi.confirmWifiSent(pairing.sessionId)

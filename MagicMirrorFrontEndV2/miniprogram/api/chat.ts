@@ -324,9 +324,7 @@ function tryLogSseAgentFieldsFromJsonDataLine(data: string, eventName: string) {
         full: o,
       })
     }
-  } catch {
-    /* 非 JSON */
-  }
+  } catch (err) { console.debug('[chat]', err) }
 }
 
 function tryEmitMojingAgentJsonDataLine(

@@ -57,5 +57,5 @@ export function writeHubResultCache(accountId: string, sessionId: string, messag
       const { skinAnalysisLoading, skinAnalysisExpanded, skinAnalysisDetail, actionPending, actionPendingLabel, ...card } = row.hubResultCard!
       return { role: 'hub_result', msgKey: row.msgKey, sentAtMs: row.sentAtMs, content: row.content, hubResultCard: card }
     })
-  try { wx.setStorageSync(key, rows) } catch { /* 缓存不可用时仍可继续查看当前对话。 */ }
+  try { wx.setStorageSync(key, rows) } catch (err) { console.debug('[hub-result-cache]', err) }
 }

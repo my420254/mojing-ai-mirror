@@ -750,7 +750,7 @@ class ToolExecutionRuntime:
     def _parse_payload(content: str) -> dict[str, Any] | None:
         try:
             value = json.loads(content)
-        except Exception:
+        except (ValueError, TypeError):
             return None
         return value if isinstance(value, dict) else None
 
@@ -823,7 +823,7 @@ def _json_object(value: Any) -> dict[str, Any] | None:
         return None
     try:
         json.dumps(value, ensure_ascii=False, default=str)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return {"_unserializable": str(value)}
     return value
 

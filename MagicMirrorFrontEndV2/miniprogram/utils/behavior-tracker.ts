@@ -31,16 +31,12 @@ const tracker = createBehaviorTracker({
   writeStorage: (key, value) => {
     try {
       wx.setStorageSync(key, value)
-    } catch {
-      /* Storage failure must not block the product flow. */
-    }
+    } catch (err) { console.debug('[behavior-tracker]', err) }
   },
   removeStorage: (key) => {
     try {
       wx.removeStorageSync(key)
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[behavior-tracker]', err) }
   },
   upload: BEHAVIOR_EVENT_UPLOAD_ENABLED ? uploadBehaviorEvents : undefined,
   onEvent: logDevelopmentEvent,
@@ -155,7 +151,5 @@ function logDevelopmentEvent(event: BehaviorEvent): void {
   try {
     const envVersion = wx.getAccountInfoSync().miniProgram.envVersion
     if (envVersion === 'develop') console.debug('[behavior]', event)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[behavior-tracker]', err) }
 }

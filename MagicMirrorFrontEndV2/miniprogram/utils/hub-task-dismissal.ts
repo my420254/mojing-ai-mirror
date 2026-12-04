@@ -34,7 +34,7 @@ function dismissedIds(scope: string): Set<string> {
     if (Array.isArray(stored)) stored.forEach((id) => {
       if (typeof id === 'string' && id) ids!.add(id)
     })
-  } catch { /* 本轮仍使用内存记录。 */ }
+  } catch (err) { console.debug('[hub-task-dismissal]', err) }
   return ids
 }
 
@@ -50,5 +50,5 @@ export function dismissTaskCard(accountId: string, sessionId: string, card: Dism
   if (!scope || !id) return
   const ids = dismissedIds(scope)
   ids.add(id)
-  try { wx.setStorageSync(scope, [...ids]) } catch { /* 本轮关闭仍然有效。 */ }
+  try { wx.setStorageSync(scope, [...ids]) } catch (err) { console.debug('[hub-task-dismissal]', err) }
 }

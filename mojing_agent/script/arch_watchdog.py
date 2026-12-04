@@ -825,12 +825,20 @@ def _iter_files_under(directory: Path) -> Iterable[Path]:
             yield item
 
 
+_VENDOR_FROZEN_PREFIXES = (
+    "MagicMirrorFrontEndV2/miniprogram/package-report/towxml/",
+    "MagicMirrorFrontEndV2/miniprogram/package-scan/utils/jsqr.js",
+)
+
+
 def _scan_single_file(
     path: Path,
     rel_path: str,
     *,
     cv_index: _ContextVarIndex | None = None,
 ) -> list[Violation]:
+    if rel_path.startswith(_VENDOR_FROZEN_PREFIXES):
+        return []
     suffix = path.suffix.lower()
     if suffix == ".py":
         return _scan_python_file(path, rel_path, cv_index=cv_index)
@@ -907,95 +915,7 @@ def _build_ratchet_baseline(
 
 
 # 存量历史遗留只减不增棘轮基线（工单 01 严禁直接改动线上业务逻辑，由后续各专项工单清零）
-RATCHET_BASELINE: dict[tuple[str, str], RatchetEntry] = _build_ratchet_baseline(
-    [
-        # --- 第 3 类：越界直写前台账本表（工单 04 已 100% 清零，零豁免）---
-        # --- 第 2 类：业务运行期私自 DDL 建表/建索引（工单 10 强制 100% 清零）---
-        # Issue 10: runtime_ddl 已全部清零，仅保留其余受控棘轮项
-        # --- 第 1 类：Python 存量宽泛静默 except（只减不增棘轮，随触达工单收紧清退）---
-        ("mojing_agent/Mojing/agent/background/cold_path.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/agent/turn_orchestrator.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-03/issue-07"),
-        ("mojing_agent/Mojing/api/request_link.py", RULE_BROAD_SILENT_EXCEPT, 2, "issue-02"),
-        ("mojing_agent/Mojing/api/routes/health.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-07"),
-        ("mojing_agent/Mojing/context/providers.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/context/types.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/harness/readiness/skin_diary.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-05"),
-        ("mojing_agent/Mojing/infra/daily_quota_ledger.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-10"),
-        ("mojing_agent/Mojing/infra/eval_rubrics.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-03"),
-        ("mojing_agent/Mojing/infra/rate_limiter.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-07"),
-        ("mojing_agent/Mojing/llm/volcengine_chat_model.py", RULE_BROAD_SILENT_EXCEPT, 2, "issue-07"),
-        ("mojing_agent/Mojing/memory/memory_extract.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/rag/external_report_ingestor.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/rag/personal_rag_store.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02/issue-09"),
-        ("mojing_agent/Mojing/rag/skinvault_retriever.py", RULE_BROAD_SILENT_EXCEPT, 2, "issue-05"),
-        ("mojing_agent/Mojing/runtime/completions/image_analysis.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-05"),
-        ("mojing_agent/Mojing/runtime/completions/skincare_cabinet.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-05"),
-        ("mojing_agent/Mojing/runtime/hosting/task_worker.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02"),
-        ("mojing_agent/Mojing/runtime/kafka/kafka_adapter.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-04"),
-        ("mojing_agent/Mojing/runtime/kafka/skin_analysis_contract.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-05"),
-        ("mojing_agent/Mojing/runtime/obligations/actions.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/skills/base.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/storage/cron_repo.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/storage/memory_ledger_repo.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/storage/obligation_repo.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/storage/session_store.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-07"),
-        ("mojing_agent/Mojing/subagent/cabinet_hitl.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/subagent/deep_report/context.py", RULE_BROAD_SILENT_EXCEPT, 2, "issue-05"),
-        ("mojing_agent/Mojing/subagent/deep_report/pipeline.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-05"),
-        ("mojing_agent/Mojing/subagent/dream/workset/assets.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/subagent/dream/workset/builder.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/subagent/dream/workset/conversations.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-09"),
-        ("mojing_agent/Mojing/subagent/skin_diary/context.py", RULE_BROAD_SILENT_EXCEPT, 2, "issue-05"),
-        ("mojing_agent/Mojing/tools/base.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/tools/execution_runtime.py", RULE_BROAD_SILENT_EXCEPT, 2, "issue-07"),
-        ("mojing_agent/Mojing/tools/registry.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/tools/retrieve_evidence.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-07"),
-        ("mojing_agent/Mojing/tools/runtime_status.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        ("mojing_agent/Mojing/utils/cron_time.py", RULE_BROAD_SILENT_EXCEPT, 1, "issue-08"),
-        # --- 第 1 类：小程序存量空 catch（只减不增棘轮，严防新增静默吞错）---
-        ("MagicMirrorFrontEndV2/miniprogram/api/chat.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/api/deep-report.ts", RULE_BROAD_SILENT_EXCEPT, 2, "issue-05"),
-        ("MagicMirrorFrontEndV2/miniprogram/api/device.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/api/member-user.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/api/skin-diary.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-05"),
-        ("MagicMirrorFrontEndV2/miniprogram/app.ts", RULE_BROAD_SILENT_EXCEPT, 2, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/mocks/local-private-mock.ts", RULE_BROAD_SILENT_EXCEPT, 7, "issue-05"),
-        ("MagicMirrorFrontEndV2/miniprogram/package-profile/pages/nickname-edit/index.ts", RULE_BROAD_SILENT_EXCEPT, 1, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/package-report/towxml/parse/markdown/markdown.js", RULE_BROAD_SILENT_EXCEPT, 2, "vendor-frozen"),
-        ("MagicMirrorFrontEndV2/miniprogram/package-scan/utils/jsqr.js", RULE_BROAD_SILENT_EXCEPT, 1, "vendor-frozen"),
-        ("MagicMirrorFrontEndV2/miniprogram/package-scan/utils/qr-parser.ts", RULE_BROAD_SILENT_EXCEPT, 1, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/bind-mirror/index.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/bind-result/index.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/chat-detail/controllers/chat-controller.ts", RULE_BROAD_SILENT_EXCEPT, 6, "issue-06"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/chat-detail/controllers/generation-progress-controller.ts", RULE_BROAD_SILENT_EXCEPT, 2, "issue-04"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/chat-detail/controllers/incremental-refresh-controller.ts", RULE_BROAD_SILENT_EXCEPT, 2, "issue-04"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/chat-detail/controllers/voice-recorder-controller.ts", RULE_BROAD_SILENT_EXCEPT, 1, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/chat-detail/session-helpers.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-06"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/chat-detail/session-page.ts", RULE_BROAD_SILENT_EXCEPT, 8, "issue-06"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/device-detail/index.ts", RULE_BROAD_SILENT_EXCEPT, 6, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/device-manage/index.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/profile-edit/index.ts", RULE_BROAD_SILENT_EXCEPT, 4, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/profile/index.ts", RULE_BROAD_SILENT_EXCEPT, 3, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/pages/wifi-setup/index.ts", RULE_BROAD_SILENT_EXCEPT, 4, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/services/skincare-photo-entry.ts", RULE_BROAD_SILENT_EXCEPT, 3, "issue-05"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/ai-protocol-stream.ts", RULE_BROAD_SILENT_EXCEPT, 1, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/behavior-tracker.ts", RULE_BROAD_SILENT_EXCEPT, 3, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/bind-flow-state.ts", RULE_BROAD_SILENT_EXCEPT, 7, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/device-display-names.ts", RULE_BROAD_SILENT_EXCEPT, 2, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/generation-progress-display.ts", RULE_BROAD_SILENT_EXCEPT, 2, "issue-04"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/generation-progress-viewed.ts", RULE_BROAD_SILENT_EXCEPT, 2, "issue-04"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/hub-entry-state.ts", RULE_BROAD_SILENT_EXCEPT, 4, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/hub-result-cache.ts", RULE_BROAD_SILENT_EXCEPT, 1, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/hub-task-dismissal.ts", RULE_BROAD_SILENT_EXCEPT, 2, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/hub-temp-return.ts", RULE_BROAD_SILENT_EXCEPT, 3, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/hub-turn-state.ts", RULE_BROAD_SILENT_EXCEPT, 2, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/request.ts", RULE_BROAD_SILENT_EXCEPT, 5, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/session-cleanup.ts", RULE_BROAD_SILENT_EXCEPT, 1, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/skin-diary-tab.ts", RULE_BROAD_SILENT_EXCEPT, 2, "legacy-ratchet"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/tcp-client.ts", RULE_BROAD_SILENT_EXCEPT, 4, "issue-02"),
-        ("MagicMirrorFrontEndV2/miniprogram/utils/user-info.ts", RULE_BROAD_SILENT_EXCEPT, 3, "issue-02"),
-    ]
-)
+RATCHET_BASELINE: dict[tuple[str, str], RatchetEntry] = _build_ratchet_baseline([])
 
 
 def evaluate_with_ratchet(

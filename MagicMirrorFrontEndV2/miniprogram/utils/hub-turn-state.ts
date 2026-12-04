@@ -415,9 +415,7 @@ function readTurnStore(): Record<string, HubTurnPersistRow[]> {
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       return raw as Record<string, HubTurnPersistRow[]>
     }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-turn-state]', err) }
   return {}
 }
 
@@ -455,9 +453,7 @@ export function persistHubTurnsFromMessages(
   store[id] = rows
   try {
     wx.setStorageSync(HUB_TURN_STORAGE_KEY, store)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-turn-state]', err) }
 }
 
 export function overlayPersistedHubTurns<T extends {

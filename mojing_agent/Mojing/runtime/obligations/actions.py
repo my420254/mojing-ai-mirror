@@ -303,6 +303,6 @@ def _compact_json(value: dict[str, Any]) -> str:
 def _int_or_none(value: Any) -> int | None:
     try:
         parsed = int(value)
-    except Exception:
+    except (ValueError, TypeError):
         return None
     return parsed if parsed > 0 else None

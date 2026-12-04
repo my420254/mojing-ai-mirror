@@ -84,7 +84,7 @@ def _split_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
         return {}, body
     try:
         parsed = yaml.safe_load(fm_text)
-    except Exception:
+    except yaml.YAMLError:
         return {}, raw
     if not isinstance(parsed, dict):
         return {}, body

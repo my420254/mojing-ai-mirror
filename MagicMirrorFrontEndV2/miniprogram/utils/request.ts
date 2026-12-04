@@ -166,9 +166,7 @@ function shouldBlockAuthRedirect(): boolean {
 function setAuthRedirectLock(): void {
   try {
     wx.setStorageSync(AUTH_LOCK_KEY, Date.now())
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[request]', err) }
 }
 
 function getCurrentFullPath(): string {
@@ -222,9 +220,7 @@ export function getAccessToken(): string {
     try {
       const raw = wx.getStorageSync(TOKEN_KEY)
       if (typeof raw === 'string' && raw.trim()) return raw.trim()
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[request]', err) }
     return 'local_private_token'
   }
   try {
@@ -252,9 +248,7 @@ export function getTenantId(): string {
   try {
     const id = wx.getStorageSync(TENANT_STORAGE_KEY)
     if (id !== undefined && id !== null && id !== '') return String(id)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[request]', err) }
   return DEFAULT_TENANT_ID
 }
 
@@ -283,9 +277,7 @@ function trySaveTokenFromLoginResponse(url: string, body: ApiResponse): void {
       wx.setStorageSync(REFRESH_TOKEN_KEY, refreshToken)
     }
     persistUserInfoFromAuthData(d)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[request]', err) }
   authHooks.setToken?.(accessToken, refreshToken)
 }
 
@@ -391,9 +383,7 @@ function parseJsonResponse(data: unknown): ApiResponse {
   if (typeof data === 'object' && data !== null) {
     try {
       return normalizeApiResponse(JSON.parse(JSON.stringify(data)) as ApiResponse)
-    } catch {
-      /* fallthrough */
-    }
+    } catch (err) { console.debug('[request]', err) }
   }
 
   const raw = typeof data === 'string' ? data.trim() : String(data ?? '')

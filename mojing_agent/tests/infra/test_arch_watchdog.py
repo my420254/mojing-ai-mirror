@@ -510,7 +510,7 @@ class TestRatchetBoundaryAndCLISubprocess:
             f"默认全栈看门狗应返回 0，stdout={ok_proc.stdout}\nstderr={ok_proc.stderr}"
         )
 
-        # 2. --strict-zero 扫描当前未清零工作区：必须返回 1（issue-04 与 issue-10 已清零）
+        # 2. --strict-zero 扫描当前已清零工作区：必须返回 0
         strict_proc = subprocess.run(
             ["bash", str(WATCHDOG_SH), "--strict-zero"],
             cwd=str(AGENT_ROOT),
@@ -518,7 +518,7 @@ class TestRatchetBoundaryAndCLISubprocess:
             text=True,
             check=False,
         )
-        assert strict_proc.returncode == 1
+        assert strict_proc.returncode == 0
         assert "runtime_ddl" not in strict_proc.stdout
         assert "cross_boundary_table_write" not in strict_proc.stdout
 

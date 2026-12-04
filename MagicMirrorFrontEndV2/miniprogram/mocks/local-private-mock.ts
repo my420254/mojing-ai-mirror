@@ -265,9 +265,7 @@ const INITIAL_MENS_SKINCARE_PRODUCTS: any[] = [
 function saveStoredSkincareProducts(list: any[]): void {
   try {
     wx.setStorageSync(LOCAL_SKINCARE_STORAGE_KEY, list)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[local-private-mock]', err) }
 }
 
 function loadStoredSkincareProducts(): any[] {
@@ -290,9 +288,7 @@ function loadStoredSkincareProducts(): any[] {
       if (changed) saveStoredSkincareProducts(sanitized)
       return sanitized
     }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[local-private-mock]', err) }
   saveStoredSkincareProducts(INITIAL_MENS_SKINCARE_PRODUCTS)
   return INITIAL_MENS_SKINCARE_PRODUCTS
 }
@@ -501,27 +497,21 @@ export function handleLocalPrivateMockRequest<T = unknown>(
       wx.setStorageSync(LOCAL_REFRESH_TOKEN_KEY, refreshToken)
       wx.setStorageSync('userInfo', { userId: 1, id: 1, nickname: '魔镜探索者', mobile, avatar: '' })
       wx.removeStorageSync('local_logged_out')
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[local-private-mock]', err) }
   } else if (u.includes('/rebind-mobile')) {
     const payload = options.data && typeof options.data === 'object' ? (options.data as Record<string, unknown>) : {}
     const mobile = String(payload.phone || payload.mobile || '15524247111')
     try {
       const prev = wx.getStorageSync('userInfo') || {}
       wx.setStorageSync('userInfo', { ...prev, mobile })
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[local-private-mock]', err) }
     mockData = { success: true }
   } else if (u.includes('/member/user/update')) {
     const payload = options.data && typeof options.data === 'object' ? (options.data as Record<string, unknown>) : {}
     try {
       const prev = wx.getStorageSync('userInfo') || {}
       wx.setStorageSync('userInfo', { ...prev, ...payload })
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[local-private-mock]', err) }
     mockData = { success: true }
   } else if (u.includes('/chat/session/list') || (u.includes('/sessions') && !u.includes('/messages'))) {
     mockData = {
@@ -558,9 +548,7 @@ export function handleLocalPrivateMockRequest<T = unknown>(
             resolve({ code: 0, msg: 'ok', message: 'ok', data: { total: list.length, list } as unknown as T })
             return
           }
-        } catch {
-          /* ignore */
-        }
+        } catch (err) { console.debug('[local-private-mock]', err) }
         resolve({ code: 0, msg: 'ok', message: 'ok', data: { total: 0, list: [] } as unknown as T })
       }
 
@@ -593,9 +581,7 @@ export function handleLocalPrivateMockRequest<T = unknown>(
     let storedUser: any = {}
     try {
       storedUser = wx.getStorageSync('userInfo') || {}
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[local-private-mock]', err) }
     mockData = {
       id: 1,
       userId: 1,

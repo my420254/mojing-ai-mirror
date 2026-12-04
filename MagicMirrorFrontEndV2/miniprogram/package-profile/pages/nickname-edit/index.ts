@@ -52,9 +52,7 @@ Page({
       } else if (!localNick.trim()) {
         this.setData({ nickname: '' })
       }
-    } catch {
-      /* ignore */
-    } finally {
+    } catch (err) { console.debug('[index]', err) } finally {
       wx.hideLoading()
     }
   },

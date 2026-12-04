@@ -158,7 +158,10 @@ class ToolRegistry:
         if tool is not None:
             try:
                 is_safe = bool(tool.concurrency_safe_for(dict(call.arguments or {})))
-            except Exception:
+            except Exception as exc:
+                from loguru import logger
+
+                logger.debug("tool.concurrency_safe_for failed: {}", exc)
                 is_safe = False
 
         async with self._concurrency_gate.hold(is_safe):

@@ -717,9 +717,7 @@ export function splitChatHistoryAiToBubbleTexts(raw: string, messageType?: strin
           )
           .filter(Boolean)
       }
-    } catch {
-      /* 非 JSON，走协议切分 */
-    }
+    } catch (err) { console.debug('[ai-protocol-stream]', err) }
   }
   return splitProtocolStringIntoBubbles(raw)
 }

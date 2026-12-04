@@ -179,9 +179,7 @@ class TcpClient {
           console.error(`[TCP] 连接超时 (${CONNECT_TIMEOUT}ms)`)
           try {
             tcpRef?.close()
-          } catch {
-            /* ignore */
-          }
+          } catch (err) { console.debug('[tcp-client]', err) }
           reject(new Error(`TCP 连接超时（${CONNECT_TIMEOUT / 1000}秒），请确认已连接魔镜热点`))
         }
       }, CONNECT_TIMEOUT)
@@ -205,9 +203,7 @@ class TcpClient {
         this.isConnected = false
         try {
           tcp.close()
-        } catch {
-          /* ignore */
-        }
+        } catch (err) { console.debug('[tcp-client]', err) }
         reject(new Error(message))
       }
 
@@ -309,7 +305,7 @@ class TcpClient {
 
   close(reason = 'TCP连接已关闭'): void {
     if (this.socketTask) {
-      try { this.socketTask.close() } catch { /* ignore */ }
+      try { this.socketTask.close() } catch (err) { console.debug('[tcp-client]', err) }
       this.socketTask = null
     }
     this.isConnected = false
@@ -379,9 +375,7 @@ class TcpClient {
         console.log('[TCP] 大括号匹配解析到响应:', JSON.stringify(response).substring(0, 300))
         this.handleResponse(response)
         this.messageBuffer = buffer.substring(endIndex).trim()
-      } catch {
-        // 解析失败，等待更多数据
-      }
+      } catch (err) { console.debug('[tcp-client]', err) }
     }
   }
 

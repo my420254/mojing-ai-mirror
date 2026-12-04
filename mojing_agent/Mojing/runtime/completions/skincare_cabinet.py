@@ -167,7 +167,8 @@ class SkincareCabinetCompletionCoordinator:
         if callable(getter):
             try:
                 return await getter(task_id)
-            except Exception:
+            except Exception as exc:
+                logger.debug("skincare_cabinet completion get task failed: {}", exc)
                 return None
         return None
 

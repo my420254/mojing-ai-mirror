@@ -827,7 +827,7 @@ def _deserialize_messages(items: list[dict[str, Any]]) -> list:
                     try:
                         parsed = json.loads(str(norm_args or "{}"))
                         norm_args = parsed if isinstance(parsed, dict) else {}
-                    except Exception:
+                    except (ValueError, TypeError):
                         norm_args = {}
                 tool_calls.append(
                     {

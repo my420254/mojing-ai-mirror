@@ -158,7 +158,8 @@ class TaskWorker:
                         path=f"task/{task.task_type}",
                     )
                 )
-        except Exception:
+        except Exception as exc:
+            logger.debug("task_worker request_link bind failed: {}", exc)
             link_token = None
 
         try:

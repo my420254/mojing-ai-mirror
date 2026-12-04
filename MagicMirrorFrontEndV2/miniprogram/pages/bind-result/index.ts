@@ -222,9 +222,7 @@ Page({
     if (context && !['success', 'timeout', 'cancelled', 'failed'].includes(context.status)) {
       try {
         await PairingApi.cancel(context.sessionId)
-      } catch {
-        /* 新会话不会复用旧 Token，继续清理本地状态 */
-      }
+      } catch (err) { console.debug('[index]', err) }
     }
     clearBindFlowDraftState()
     wx.redirectTo({

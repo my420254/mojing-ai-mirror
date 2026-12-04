@@ -373,7 +373,7 @@ def _skin_analysis_status(row: Any) -> str:
     if isinstance(output, str):
         try:
             output = json.loads(output)
-        except Exception:
+        except (ValueError, TypeError):
             return ""
     if not isinstance(output, dict):
         return ""

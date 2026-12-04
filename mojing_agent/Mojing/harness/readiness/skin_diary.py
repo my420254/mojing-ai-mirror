@@ -328,7 +328,8 @@ class SkinDiaryGenerationReadiness:
                     tenant_key,
                 )
             return row is not None
-        except Exception:
+        except Exception as exc:
+            logger.warning("skin_diary readiness DB query failed: {}", exc)
             return False
 
     def _now(self) -> datetime | None:

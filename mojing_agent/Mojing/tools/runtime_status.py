@@ -361,7 +361,10 @@ class CheckRuntimeStatusTool(Tool):
             return None
         try:
             return await finder(tenant_key)
-        except Exception:
+        except Exception as exc:
+            from loguru import logger
+
+            logger.warning("runtime_status finder failed: {}", exc)
             return None
 
 

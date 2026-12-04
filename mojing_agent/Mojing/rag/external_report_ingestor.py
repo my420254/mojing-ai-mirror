@@ -21,7 +21,7 @@ def _parse_dt(value: Any) -> datetime:
             text = text[:-1] + "+00:00"
         dt = datetime.fromisoformat(text)
         return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
-    except Exception:
+    except (ValueError, TypeError):
         return datetime.now(UTC)
 
 

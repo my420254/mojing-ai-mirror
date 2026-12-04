@@ -147,7 +147,8 @@ def llm_call_headers() -> dict[str, str]:
         span_ctx = otel_trace.get_current_span().get_span_context()
         if span_ctx.is_valid:
             span_id = format(span_ctx.span_id, "016x")
-    except Exception:
+    except Exception as exc:
+        logger.debug("request_link otel span_id unavailable: {}", exc)
         span_id = None
     traceparent = format_traceparent(trace_id, span_id=span_id)
     if traceparent:
@@ -337,7 +338,7 @@ class SkipHealthAccessFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             message = record.getMessage()
-        except Exception:
+        except (TypeError, ValueError):
             message = str(getattr(record, "msg", "") or "")
         return "/health" not in message
 

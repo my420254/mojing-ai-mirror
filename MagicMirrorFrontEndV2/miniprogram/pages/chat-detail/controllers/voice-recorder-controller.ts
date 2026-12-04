@@ -152,7 +152,5 @@ export function endVoiceTouch(host: VoiceRecorderHost): void {
   host.setData({ voiceRecording: false })
   try {
     host._recorderManager?.stop()
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[voice-recorder-controller]', err) }
 }

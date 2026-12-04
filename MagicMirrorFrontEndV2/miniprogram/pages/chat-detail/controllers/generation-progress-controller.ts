@@ -887,7 +887,7 @@ export async function openCompletedCabinetProduct(
       try {
         wx.setStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY, productId)
         wx.setStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY, '/pages/chat-detail/index')
-      } catch (_) { /* 打不开详情时仍落在护肤柜首页 */ }
+      } catch (_) { console.debug('[generation-progress-controller]', _) }
       wx.switchTab({
         url: '/pages/skincare-cabinet/index',
         success: () => {
@@ -899,7 +899,7 @@ export async function openCompletedCabinetProduct(
           try {
             wx.removeStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY)
             wx.removeStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY)
-          } catch (_) { /* ignore */ }
+          } catch (_) { console.debug('[generation-progress-controller]', _) }
           host._forgetHubTempReturn()
           wx.showToast({ title: '打开失败，请重试', icon: 'none' })
         },

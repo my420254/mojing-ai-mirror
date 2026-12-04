@@ -20,9 +20,7 @@ type KvStore = {
 function defaultStore(): KvStore | null {
   try {
     if (typeof wx !== 'undefined' && wx) return wx
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-temp-return]', err) }
   return null
 }
 
@@ -63,9 +61,7 @@ export function rememberHubTempReturn(
   }
   try {
     store.setStorageSync(HUB_TEMP_RETURN_STORAGE_KEY, payload)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-temp-return]', err) }
 }
 
 export function consumeHubTempReturn(
@@ -76,9 +72,7 @@ export function consumeHubTempReturn(
   const raw = readRaw(store, HUB_TEMP_RETURN_STORAGE_KEY)
   try {
     store.removeStorageSync(HUB_TEMP_RETURN_STORAGE_KEY)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-temp-return]', err) }
   if (!isValid(raw, now)) return null
   return raw
 }

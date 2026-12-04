@@ -39,7 +39,7 @@ def compute_tool_call_fingerprint(
     if isinstance(params, str):
         try:
             parsed = json.loads(params)
-        except Exception:
+        except (ValueError, TypeError):
             parsed = params
     else:
         parsed = params or {}

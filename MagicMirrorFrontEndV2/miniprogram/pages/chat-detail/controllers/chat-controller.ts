@@ -135,9 +135,7 @@ export function stopGenieThinking(host: ChatControllerHost): void {
   host._manualStopSending = true
   try {
     host._activeSseTask?.abort()
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[chat-controller]', err) }
   host._activeSseTask = null
   host._activeAiStream?.destroy()
   host._activeAiStream = null
@@ -331,17 +329,13 @@ export async function ensureGenieSessionId(): Promise<string | null> {
       console.log('[chat-detail] 使用缓存 sessionId')
       return s
     }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[chat-controller]', err) }
 
   if (USE_LOCAL_PRIVATE_MODE) {
     const sid = 'local_main_session'
     try {
       wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sid)
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[chat-controller]', err) }
     return sid
   }
 
@@ -355,9 +349,7 @@ export async function ensureGenieSessionId(): Promise<string | null> {
     if (hit?.sessionId) {
       try {
         wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), hit.sessionId)
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[chat-controller]', err) }
       console.log('[chat-detail] 复用已有会话', hit.sessionId)
       return hit.sessionId
     }
@@ -375,9 +367,7 @@ export async function ensureGenieSessionId(): Promise<string | null> {
   const sid = createRes.data.sessionId
   try {
     wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sid)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[chat-controller]', err) }
   console.log('[chat-detail] 已创建会话', sid)
   return sid
 }
@@ -431,9 +421,7 @@ export async function sendGenieTextMessage(
   if (host._activeSseTask || host._activeAiStream) {
     try {
       host._activeSseTask?.abort()
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[chat-controller]', err) }
     host._activeSseTask = null
     host._activeAiStream?.destroy()
     host._activeAiStream = null

@@ -293,7 +293,7 @@ class KafkaStatusConsumerWorker:
                         if raw_bytes is not None:
                             try:
                                 raw_payload = json.loads(raw_bytes.decode("utf-8"))
-                            except Exception:
+                            except (UnicodeDecodeError, ValueError):
                                 raw_payload = raw_bytes.decode(
                                     "utf-8", errors="replace"
                                 )

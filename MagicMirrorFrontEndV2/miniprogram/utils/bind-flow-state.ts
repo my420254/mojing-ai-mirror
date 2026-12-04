@@ -28,14 +28,10 @@ export function savePairingFlowContext(context: IPairingFlowContext): void {
   try {
     const app = getApp<IAppOption>()
     app.globalData.pairingFlow = { ...context }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[bind-flow-state]', err) }
   try {
     wx.setStorageSync(PAIRING_FLOW_STORAGE_KEY, context)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[bind-flow-state]', err) }
 }
 
 export function loadPairingFlowContext(): IPairingFlowContext | null {
@@ -44,23 +40,17 @@ export function loadPairingFlowContext(): IPairingFlowContext | null {
     if (isPairingFlowContext(app.globalData.pairingFlow)) {
       return { ...app.globalData.pairingFlow }
     }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[bind-flow-state]', err) }
   try {
     const stored = wx.getStorageSync(PAIRING_FLOW_STORAGE_KEY)
     if (isPairingFlowContext(stored)) {
       const context = { ...stored }
       try {
         getApp<IAppOption>().globalData.pairingFlow = context
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[bind-flow-state]', err) }
       return context
     }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[bind-flow-state]', err) }
   return null
 }
 
@@ -84,14 +74,10 @@ export function clearBindFlowDraftState(): void {
     delete app.globalData.deviceInfo
     delete app.globalData.pairingFlow
     delete app.globalData.bindFlowBaseDevices
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[bind-flow-state]', err) }
   for (const k of BIND_FLOW_STORAGE_KEYS) {
     try {
       wx.removeStorageSync(k)
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[bind-flow-state]', err) }
   }
 }

@@ -617,9 +617,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       ) {
         navRightPadding = Math.max(16, Math.round(windowWidth - menu.left + 8))
       }
-    } catch {
-      /* ignore, keep default safe padding */
-    }
+    } catch (err) { console.debug('[session-page]', err) }
 
     const isGenie = type === 'genie'
     const genieLoggedIn = USE_LOCAL_PRIVATE_MODE ? true : Boolean(getAccessToken())
@@ -706,9 +704,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       if (!this._voiceFingerDown) {
         try {
           rm.stop()
-        } catch {
-          /* 尚未就绪时 stop 可能无效，忽略 */
-        }
+        } catch (err) { console.debug('[session-page]', err) }
         return
       }
       this._voiceRecordStarted = true
@@ -1384,7 +1380,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
     this._activeAiStream?.destroy()
     this._activeAiStream = null
-    try { this._activeSseTask?.abort() } catch { /* 请求可能已经结束。 */ }
+    try { this._activeSseTask?.abort() } catch (err) { console.debug('[session-page]', err) }
     this._activeSseTask = null
     this._hardwareRefreshGuard.invalidate()
     this.stopGenerationProgressSubscription()
@@ -1393,9 +1389,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       if (this._voiceRecordStarted && this._recorderManager) {
         this._recorderManager.stop()
       }
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[session-page]', err) }
     this._voiceRecordStarted = false
     this._voiceFingerDown = false
     this._voiceStartPending = false
@@ -1486,17 +1480,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         try {
           const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
           if (typeof s === 'string' && s) sessionId = s
-        } catch {
-          /* ignore */
-        }
+        } catch (err) { console.debug('[session-page]', err) }
 
         if (!sessionId && USE_LOCAL_PRIVATE_MODE) {
           sessionId = 'local_main_session'
           try {
             wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sessionId)
-          } catch {
-            /* ignore */
-          }
+          } catch (err) { console.debug('[session-page]', err) }
         }
 
         if (!sessionId) {
@@ -1511,9 +1501,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             if (sessionId) {
               try {
                 wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sessionId)
-              } catch {
-                /* ignore */
-              }
+              } catch (err) { console.debug('[session-page]', err) }
             }
           }
         }
@@ -1732,7 +1720,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._teardownRealtimeListeners()
     this._activeAiStream?.destroy()
     this._activeAiStream = null
-    try { this._activeSseTask?.abort() } catch { /* 请求可能已经结束。 */ }
+    try { this._activeSseTask?.abort() } catch (err) { console.debug('[session-page]', err) }
     this._activeSseTask = null
     this._resetHardwarePeriods()
     this._historyLoadInFlight = null

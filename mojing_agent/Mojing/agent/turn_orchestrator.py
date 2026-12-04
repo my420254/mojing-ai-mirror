@@ -758,7 +758,7 @@ async def _run_agent_loop(
                             json.dumps(ev.arguments, ensure_ascii=False)
                         )
                     )
-                except Exception:
+                except (TypeError, ValueError, OverflowError):
                     safe_tool_input = sanitize_outbound_text(str(ev.arguments))[:500]
             observe_tool(
                 ev.tool_name,

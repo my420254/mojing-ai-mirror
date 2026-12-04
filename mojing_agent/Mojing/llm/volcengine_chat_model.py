@@ -369,7 +369,8 @@ def _llm_trace_headers() -> dict[str, str]:
 
     try:
         headers = get_llm_call_headers()
-    except Exception:
+    except Exception as exc:
+        logger.debug("get_llm_call_headers skipped: {}", exc)
         return {}
     return {str(key): str(value) for key, value in dict(headers or {}).items() if value}
 
@@ -1325,7 +1326,7 @@ class VolcengineChatModel(LLMProvider):
                         if isinstance(raw_args, str)
                         else dict(raw_args)
                     )
-                except Exception:
+                except (ValueError, TypeError):
                     parsed = {}
                 tool_calls.append(
                     ToolCallDict(

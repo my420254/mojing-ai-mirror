@@ -72,9 +72,7 @@ Page({
     try {
       const saved = wx.getStorageSync(BIRTHDAY_STORAGE_KEY) as string | undefined
       if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) birthday = saved
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[index]', err) }
     const nick = getStoredUserDisplayName() || '未设置昵称'
     const localAvatar = (() => {
       try {
@@ -83,9 +81,7 @@ Page({
           const a = (raw as Record<string, unknown>).avatar
           return typeof a === 'string' && isRemoteAvatar(a) ? a.trim() : ''
         }
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[index]', err) }
       return ''
     })()
     const menu = wx.getMenuButtonBoundingClientRect()
@@ -135,9 +131,7 @@ Page({
         nickname: nick || undefined,
         avatar: avatarSrc || undefined,
       })
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[index]', err) }
   },
 
   noop() {},
@@ -201,9 +195,7 @@ Page({
       let filePath = tempPath
       try {
         filePath = await compressAvatarForUpload(tempPath)
-      } catch {
-        /* 使用临时路径 */
-      }
+      } catch (err) { console.debug('[index]', err) }
 
       const up = await uploadMemberAvatar(filePath)
       if (up.code !== 0 || !up.data) {

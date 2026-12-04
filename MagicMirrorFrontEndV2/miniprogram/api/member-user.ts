@@ -237,9 +237,7 @@ export async function updateMemberUserPreservingFields(patch: AppMemberUserUpdat
         }
       }
     }
-  } catch {
-    /* 网络失败时仍尝试仅提交 patch */
-  }
+  } catch (err) { console.debug('[member-user]', err) }
   return updateMemberUser(body)
 }
 

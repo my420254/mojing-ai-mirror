@@ -86,9 +86,7 @@ export function persistUserInfoFromAuthData(d: Record<string, unknown>): void {
     if (avatar) base.avatar = avatar
     if (userId !== undefined) base.userId = userId
     wx.setStorageSync(USER_INFO_STORAGE_KEY, base)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[user-info]', err) }
 }
 
 /** 当前登录会员用户 ID（登录成功写入 `userInfo.userId`，供配网等场景使用） */
@@ -100,9 +98,7 @@ export function getStoredUserId(): number | undefined {
         const id = parseUserIdFromAuthPayload(raw as Record<string, unknown>)
         if (id !== undefined) return id
       }
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[user-info]', err) }
     return 1
   }
   try {
@@ -128,9 +124,7 @@ export function mergeStoredUserProfile(fields: { nickname?: string; avatar?: str
     if (nick) base.nickname = nick
     if (avatar) base.avatar = avatar
     wx.setStorageSync(USER_INFO_STORAGE_KEY, base)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[user-info]', err) }
 }
 
 /** 读取本地缓存的头像 URL（须为 http(s)），否则返回空串 */

@@ -66,9 +66,7 @@ function readCachedBirthday(): string {
     if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
       return value
     }
-  } catch {
-    /* 本地缓存不可用时使用未设置态 */
-  }
+  } catch (err) { console.debug('[index]', err) }
   return '未设置'
 }
 
@@ -181,9 +179,7 @@ Page({
             avatar: '',
           })
         }
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[index]', err) }
     }
     const loggedIn = !!token
     const displayName = getStoredUserDisplayName() || (USE_LOCAL_PRIVATE_MODE && loggedIn ? '魔镜探索者' : '')
@@ -720,9 +716,7 @@ Page({
     if (USE_LOCAL_PRIVATE_MODE) {
       try {
         wx.setStorageSync('local_logged_out', '1')
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[index]', err) }
     }
     reLaunchToSplashAfterLogout()
   },

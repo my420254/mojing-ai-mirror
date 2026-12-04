@@ -343,5 +343,5 @@ def _decode_json(value: Any) -> dict[str, Any]:
 def _updated_count(status: str) -> int:
     try:
         return int(str(status).split()[-1])
-    except Exception:
+    except (ValueError, IndexError):
         return 0

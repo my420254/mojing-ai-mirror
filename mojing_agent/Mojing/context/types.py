@@ -221,6 +221,6 @@ def normalize_tool_arguments(raw: Any) -> dict[str, Any]:
             parsed = json.loads(text)
             if isinstance(parsed, dict):
                 return parsed
-        except Exception:
+        except (ValueError, TypeError):
             return {}
     return {}

@@ -27,7 +27,7 @@ try:
         "Token ledger entries recorded without configured unit price",
         ["task_type"],
     )
-except Exception:  # pragma: no cover - optional prometheus in minimal envs
+except ImportError:  # pragma: no cover - optional prometheus in minimal envs
     _QUOTA_REJECTED_COUNTER = None
     _TOKEN_LEDGER_COUNTER = None
     _TOKEN_LEDGER_UNPRICED_COUNTER = None

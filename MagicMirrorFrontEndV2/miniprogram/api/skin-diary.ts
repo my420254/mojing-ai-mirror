@@ -174,9 +174,7 @@ function normalizeStringArray(value: unknown): string[] | undefined {
         const list = parsed.filter((item): item is string => hasText(item))
         return list.length > 0 ? list : undefined
       }
-    } catch {
-      // ignore malformed JSON-ish strings and fall back to treating them as a single URL
-    }
+    } catch (err) { console.debug('[skin-diary]', err) }
   }
   return [trimmed]
 }

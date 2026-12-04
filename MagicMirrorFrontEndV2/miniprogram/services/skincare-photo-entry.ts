@@ -64,7 +64,7 @@ function writeStored(session: PhotoEntrySession | null) {
   try {
     if (session) wx.setStorageSync(SKINCARE_PHOTO_ENTRY_SESSION_KEY, session)
     else wx.removeStorageSync(SKINCARE_PHOTO_ENTRY_SESSION_KEY)
-  } catch (_) { /* Keep the in-memory session even if storage is unavailable. */ }
+  } catch (_) { console.debug('[skincare-photo-entry]', _) }
 }
 
 function notify() {
@@ -74,7 +74,7 @@ function notify() {
 
 function forgetSavedImage(image: string) {
   if (!image || isRemoteUrl(image) || !isSavedFilePath(image)) return
-  try { wx.removeSavedFile({ filePath: image }) } catch (_) { /* Quota cleanup is best-effort. */ }
+  try { wx.removeSavedFile({ filePath: image }) } catch (_) { console.debug('[skincare-photo-entry]', _) }
 }
 
 function persistLocalImage(image: string): Promise<string> {
@@ -121,7 +121,7 @@ async function persistRecognizedPhoto(image: string, product: SkincareProductRes
         }
         expectedVersion = latest.data.version || expectedVersion
       }
-    } catch (_) { /* Keep the captured photo on the confirm page even if cabinet write lags. */ }
+    } catch (_) { console.debug('[skincare-photo-entry]', _) }
   }
   return { ...product, userPhoto: remote }
 }

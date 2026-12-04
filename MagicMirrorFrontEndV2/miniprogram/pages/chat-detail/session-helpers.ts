@@ -524,9 +524,7 @@ export function writeGenieMessagesCache(messages: ChatMessage[]) {
       savedAt: Date.now(),
       messages: filtered,
     })
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[session-helpers]', err) }
 }
 
 export type GenerationProgressKind = 'deep-report' | 'skin-diary' | 'skincare-cabinet'

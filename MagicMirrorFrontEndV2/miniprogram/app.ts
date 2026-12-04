@@ -33,9 +33,7 @@ function relaunchSplashIfNeeded() {
     const pages = getCurrentPages()
     const cur = pages[pages.length - 1]
     if (cur?.route === 'pages/splash/index') return
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[app]', err) }
   wx.reLaunch({ url: '/pages/splash/index' })
 }
 
@@ -107,9 +105,7 @@ App<IAppOption>({
             avatar: '',
           })
         }
-      } catch {
-        /* ignore */
-      }
+      } catch (err) { console.debug('[app]', err) }
     }
 
     configureRequestAuth({

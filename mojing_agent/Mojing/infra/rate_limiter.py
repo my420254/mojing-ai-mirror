@@ -245,7 +245,8 @@ class MultiTierAgentRateLimiter:
                             reject_reason = "downstream_model_tpm_exhausted"
                         else:
                             admitted_model = True
-                    except Exception:
+                    except Exception as exc:
+                        logger.warning("rate_limiter Redis consume_model fallback to memory: {}", exc)
                         self.redis_fallback_count += 1
                         async with self._lock:
                             admitted_model = self._memory_consume_model(

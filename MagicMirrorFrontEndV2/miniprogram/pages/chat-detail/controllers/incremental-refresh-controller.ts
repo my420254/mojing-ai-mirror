@@ -54,9 +54,7 @@ export async function runIncrementalRefresh(
     try {
       const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
       if (typeof s === 'string' && s) sessionId = s
-    } catch {
-      /* ignore */
-    }
+    } catch (err) { console.debug('[incremental-refresh-controller]', err) }
 
     if (!sessionId) {
       const listRes = await ChatApi.listSessions(
@@ -70,9 +68,7 @@ export async function runIncrementalRefresh(
         if (sessionId) {
           try {
             wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sessionId)
-          } catch {
-            /* ignore */
-          }
+          } catch (err) { console.debug('[incremental-refresh-controller]', err) }
         }
       }
     }

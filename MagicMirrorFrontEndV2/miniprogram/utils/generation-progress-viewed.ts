@@ -89,9 +89,7 @@ function writeViewedMap(viewed: Record<string, number>): void {
         pruned[key] = value
       })
     wx.setStorageSync(viewedStorageKey(), pruned)
-  } catch {
-    /* 本地 UX 状态，写入失败时保留服务端进度展示 */
-  }
+  } catch (err) { console.debug('[generation-progress-viewed]', err) }
 }
 
 export function hasViewedCompletedProgress(keys: string[]): boolean {
@@ -137,7 +135,5 @@ export function readPendingSkinDiaryProgressView(): PendingSkinDiaryProgressView
 export function clearPendingSkinDiaryProgressView(): void {
   try {
     wx.removeStorageSync(PENDING_SKIN_DIARY_VIEW_STORAGE_KEY)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[generation-progress-viewed]', err) }
 }

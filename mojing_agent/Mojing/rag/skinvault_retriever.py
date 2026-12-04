@@ -227,7 +227,7 @@ def _parse_metadata(raw: Any) -> dict[str, Any]:
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
                 return parsed
-        except Exception:
+        except (ValueError, TypeError):
             return {}
     return {}
 
@@ -282,7 +282,7 @@ class SkinVaultRetriever:
         query_embedding: Sequence[float] | None = None,
     ) -> list[SkinVaultChunk]:
         q = str(query or "").strip()
-        if not q or self._db is None or not hasattr(self._db, "fetch"):
+        if not q or self._db is None:
             return []
 
         limit_k = max(1, min(10, int(top_k)))

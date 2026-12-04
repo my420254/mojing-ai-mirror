@@ -331,5 +331,5 @@ def _pg_obligation_id(tenant_key: str, dedupe_key: str) -> str:
 def _updated_count(status: str) -> int:
     try:
         return int(str(status).split()[-1])
-    except Exception:
+    except (ValueError, IndexError):
         return 0

@@ -72,9 +72,7 @@ export function persistDeviceNameForDeviceId(deviceId: number, name: string): vo
   map[String(deviceId)] = name.trim()
   try {
     wx.setStorageSync(DEVICE_NAMES_STORAGE_KEY, map)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[device-display-names]', err) }
 }
 
 export function removeStoredDisplayNameForDeviceId(deviceId: number): void {
@@ -82,9 +80,7 @@ export function removeStoredDisplayNameForDeviceId(deviceId: number): void {
   delete map[String(deviceId)]
   try {
     wx.setStorageSync(DEVICE_NAMES_STORAGE_KEY, map)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[device-display-names]', err) }
 }
 
 /** 后端列表 → 聊天页底部设备条数据 */

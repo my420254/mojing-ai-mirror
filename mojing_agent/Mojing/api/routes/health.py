@@ -206,7 +206,8 @@ async def health_metrics(request: Request):
         from Mojing.tools.device_command import get_device_circuit_breaker
 
         breaker_stats = get_device_circuit_breaker().get_metrics()
-    except Exception:
+    except Exception as exc:
+        logger.debug("health breaker_stats unavailable: {}", exc)
         breaker_stats = {}
 
     c = getattr(request.app.state, "container", None)

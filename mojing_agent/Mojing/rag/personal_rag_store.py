@@ -279,7 +279,7 @@ class PersonalRagStore:
         if isinstance(res, str) and res.startswith("DELETE "):
             try:
                 deleted = int(res.split()[-1])
-            except Exception:
+            except (ValueError, IndexError):
                 deleted = 0
         from loguru import logger
 

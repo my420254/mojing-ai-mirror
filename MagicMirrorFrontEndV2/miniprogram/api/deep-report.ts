@@ -183,9 +183,7 @@ async function ensureDeepReportConversation(reportId?: string): Promise<string> 
   try {
     const existing = wx.getStorageSync(key)
     if (typeof existing === 'string' && existing.trim()) return existing.trim()
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[deep-report]', err) }
 
   const createRes = await ChatApi.createSession(
     { type: 2, title: reportId ? '深度报告对话' : '最新深度报告对话' },
@@ -197,9 +195,7 @@ async function ensureDeepReportConversation(reportId?: string): Promise<string> 
   }
   try {
     wx.setStorageSync(key, sessionId)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[deep-report]', err) }
   return sessionId
 }
 

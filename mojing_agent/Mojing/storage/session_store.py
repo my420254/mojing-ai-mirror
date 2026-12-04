@@ -519,7 +519,7 @@ def _normalize_tool_args(raw: Any) -> dict[str, Any]:
         try:
             parsed = json.loads(raw)
             return parsed if isinstance(parsed, dict) else {}
-        except Exception:
+        except (ValueError, TypeError):
             return {}
     return {}
 

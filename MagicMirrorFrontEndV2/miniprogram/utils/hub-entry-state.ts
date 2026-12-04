@@ -505,9 +505,7 @@ function readViewedIdsRaw(): string[] {
     if (typeof raw === 'string' && raw) {
       return raw.split(',').map((item) => item.trim()).filter(Boolean)
     }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-entry-state]', err) }
   return []
 }
 
@@ -521,9 +519,7 @@ export function markHubTaskViewed(...taskIds: string[]): void {
   const next = [...ids, ...readViewedIdsRaw().filter((item) => !ids.includes(item))]
   try {
     wx.setStorageSync(hubViewedStorageKey(), next)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-entry-state]', err) }
 }
 
 function readDismissedInfoRaw(): string[] {
@@ -535,9 +531,7 @@ function readDismissedInfoRaw(): string[] {
     if (typeof raw === 'string' && raw) {
       return raw.split(',').map((item) => item.trim()).filter(Boolean)
     }
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-entry-state]', err) }
   return []
 }
 
@@ -551,9 +545,7 @@ export function markHubInfoDismissed(...keys: string[]): void {
   const next = [...ids, ...readDismissedInfoRaw().filter((item) => !ids.includes(item))]
   try {
     wx.setStorageSync(hubDismissedInfoStorageKey(), next)
-  } catch {
-    /* ignore */
-  }
+  } catch (err) { console.debug('[hub-entry-state]', err) }
 }
 
 function uniqueViewKeys(values: Array<string | undefined | null>): string[] {
