@@ -6,7 +6,6 @@ import threading
 import time
 from collections.abc import Mapping
 from contextlib import contextmanager
-from contextvars import ContextVar
 from datetime import datetime
 from typing import Any
 
@@ -24,19 +23,13 @@ except ImportError:
 try:
     from opentelemetry import context as otel_context
     from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 
     _OTEL_SDK_AVAILABLE = True
 except ImportError:
     otel_context = None  # type: ignore[assignment]
     TracerProvider = None  # type: ignore[assignment]
-    RandomIdGenerator = object  # type: ignore[assignment,misc]
     _OTEL_SDK_AVAILABLE = False
 
-
-_TRACE_ID_OVERRIDE: ContextVar[int | None] = ContextVar(
-    "mojing_langfuse_trace_id_override", default=None
-)
 
 _DEFAULT_MODEL_PRICING_USD_PER_1M: dict[str, dict[str, float]] = {
     "doubao-seed-2-0-pro": {"input": 0.55, "cached_input": 0.11, "output": 2.20},
@@ -45,16 +38,8 @@ _DEFAULT_MODEL_PRICING_USD_PER_1M: dict[str, dict[str, float]] = {
 }
 
 
-class _ContextTraceIdGenerator(RandomIdGenerator):  # type: ignore[misc]
-
-    def generate_trace_id(self) -> int:
-        override = _TRACE_ID_OVERRIDE.get()
-        if override is not None:
-            return override
-        return super().generate_trace_id()
-
-
-def _normalize_otel_trace_id(trace_id: str | None) -> int | None:
+def _normalize_langfuse_trace_id(trace_id: str | None) -> str | None:
+    """将上游 Go 网关签发的 UUIDv7/32位hex 规范化为 Langfuse/W3C 官方 32 位小写 hex。"""
     if not trace_id:
         return None
     from Mojing.api.request_link import normalize_trace_id
@@ -63,10 +48,9 @@ def _normalize_otel_trace_id(trace_id: str | None) -> int | None:
     if len(cleaned) != 32:
         return None
     try:
-        val = int(cleaned, 16)
+        return cleaned if int(cleaned, 16) > 0 else None
     except ValueError:
         return None
-    return val if val > 0 else None
 
 
 def _sanitize_langfuse_id(value: str | None) -> str | None:
@@ -281,9 +265,7 @@ class MojingTelemetry:
                     and isinstance(Langfuse, type)
                     and os.getenv("MOJING_LANGFUSE_ISOLATED_TRACER", "1") != "0"
                 ):
-                    init_kwargs["tracer_provider"] = TracerProvider(
-                        id_generator=_ContextTraceIdGenerator()
-                    )
+                    init_kwargs["tracer_provider"] = TracerProvider()
                 self._client = Langfuse(**init_kwargs)
                 self._enabled = True
                 logger.info(
@@ -374,19 +356,13 @@ class MojingTelemetry:
             return int(fallback_version)
 
     @contextmanager
-    def _clean_root_otel_context(self, trace_id: str | None = None):
+    def _clean_root_otel_context(self, _trace_id: str | None = None):
         ctx_token = None
-        tid_token = None
         try:
             if _OTEL_SDK_AVAILABLE and otel_context is not None:
                 ctx_token = otel_context.attach(otel_context.Context())
-            tid_int = _normalize_otel_trace_id(trace_id)
-            if tid_int is not None:
-                tid_token = _TRACE_ID_OVERRIDE.set(tid_int)
             yield
         finally:
-            if tid_token is not None:
-                _TRACE_ID_OVERRIDE.reset(tid_token)
             if ctx_token is not None and otel_context is not None:
                 otel_context.detach(ctx_token)
 
@@ -469,6 +445,14 @@ class MojingTelemetry:
 
         try:
             if hasattr(self._client, "start_observation"):
+                normalized_tid = _normalize_langfuse_trace_id(clean_trace_id)
+                obs_kwargs: dict[str, Any] = {
+                    "name": "dialogue_turn",
+                    "input": input_text,
+                    "metadata": meta,
+                }
+                if normalized_tid:
+                    obs_kwargs["trace_context"] = {"trace_id": normalized_tid}
                 with (
                     self._clean_root_otel_context(trace_id),
                     self._propagate_trace_attrs(
@@ -478,11 +462,7 @@ class MojingTelemetry:
                         trace_name="dialogue_turn",
                     ),
                 ):
-                    root = self._client.start_observation(
-                        name="dialogue_turn",
-                        input=input_text,
-                        metadata=meta,
-                    )
+                    root = self._client.start_observation(**obs_kwargs)
                 try:
                     root._mojing_user_id = clean_user_id
                     root._mojing_session_id = clean_session_id

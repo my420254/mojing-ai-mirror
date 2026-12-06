@@ -206,7 +206,7 @@ async def test_g_data_03_verbatim_trace_id_across_tools_kafka_callback_and_langf
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from Mojing.api.request_link import RequestLink, bind as bind_request_link, reset as reset_request_link
-    from Mojing.infra.langfuse_client import MojingTelemetry, _normalize_otel_trace_id
+    from Mojing.infra.langfuse_client import MojingTelemetry, _normalize_langfuse_trace_id
     from Mojing.runtime.kafka.kafka_adapter import KafkaEnvelopePublisher
     from Mojing.runtime.obligations.actions import (
         ACTION_GENERATE_DEEP_REPORT,
@@ -344,9 +344,9 @@ async def test_g_data_03_verbatim_trace_id_across_tools_kafka_callback_and_langf
         assert captured_http["client_kwargs"].get("trust_env") is False
         assert captured_http["headers"].get("X-Trace-Id") == upstream_trace
 
-        # 6) Langfuse deterministic OTel trace ID + verbatim x_trace_id metadata
-        otel_int = _normalize_otel_trace_id(upstream_trace)
-        assert otel_int is not None and otel_int > 0
+        # 6) Langfuse official trace_context={"trace_id": 32-hex} + verbatim x_trace_id metadata
+        lf_hex = _normalize_langfuse_trace_id(upstream_trace)
+        assert lf_hex is not None and len(lf_hex) == 32
         captured_obs: dict = {}
         fake_lf_client = SimpleNamespace(
             start_observation=lambda **kwargs: (
@@ -369,6 +369,7 @@ async def test_g_data_03_verbatim_trace_id_across_tools_kafka_callback_and_langf
             input_text="hi",
             prompt_surface="app",
         )
+        assert captured_obs["trace_context"] == {"trace_id": lf_hex}
         assert captured_obs["metadata"]["x_trace_id"] == upstream_trace
         assert captured_obs["metadata"]["trace_id"] == upstream_trace
         assert root_span.trace_id == "deadbeef" * 4

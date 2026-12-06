@@ -59,8 +59,23 @@ func (h *Handler) submitMessageFeedback(c *gin.Context) {
 		}
 	}
 
+	if traceID == "" && h.db != nil {
+		var dbTraceID string
+		err := h.db.QueryRow(ctx, `
+			select coalesce(trace_id, '')
+			from backend.chat_messages
+			where id = $1 and session_id = $2 and deleted = false
+			limit 1
+		`, uri.MessageID, uri.SessionID).Scan(&dbTraceID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			c.JSON(http.StatusInternalServerError, gin.H{"code": http.StatusInternalServerError, "message": "lookup message trace_id failed"})
+			return
+		}
+		traceID = strings.TrimSpace(dbTraceID)
+	}
 	if traceID == "" {
-		traceID = "msg:" + strings.TrimSpace(uri.MessageID)
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "message": "trace_id is required"})
+		return
 	}
 
 	if h.ingress == nil || !h.ingress.Configured() {
