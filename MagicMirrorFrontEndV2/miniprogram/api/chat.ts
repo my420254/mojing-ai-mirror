@@ -51,7 +51,6 @@ import request, {
 } from '../utils/request'
 import { sseDiag } from '../utils/sse-diagnostics'
 import { uploadLocalFileToApi } from '../utils/signed-media-upload'
-import { stripClientTraceHeader } from '../utils/trace-id'
 import {
   createUtf8StreamDecoder,
   executeWxSseRequest,
@@ -282,7 +281,7 @@ function buildSseOrUploadHeaders(options: { includeAuth: boolean }): Record<stri
       headers.Authorization = normalizeBearer(token)
     }
   }
-  return stripClientTraceHeader(headers)
+  return headers
 }
 
 // ---------------------------------------------------------------------------

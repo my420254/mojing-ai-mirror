@@ -3,7 +3,6 @@
  */
 import { createParser, type ParseEvent, type ParsedEvent } from 'eventsource-parser'
 import { TextDecoder as TextDecoderPolyfill } from 'text-encoding-utf-8'
-import { readTraceIdHeader, stripClientTraceHeader } from './trace-id'
 
 export type EventSourceMessage = ParsedEvent
 
@@ -112,20 +111,10 @@ function tryParseJsonObjectWithCode(text: string): Record<string, unknown> | nul
 export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> {
   const MAX_FALLBACK_CAPTURE_CHARS = 16384
   let firstChunkNotified = false
-  let reportedTraceId = ''
-
   const notifyFirstChunk = () => {
     if (firstChunkNotified) return
     firstChunkNotified = true
     options.onFirstChunk?.()
-  }
-
-  const reportResponseTraceId = (headers?: Record<string, string> | null) => {
-    const tid = readTraceIdHeader(headers)
-    if (tid && tid !== reportedTraceId) {
-      reportedTraceId = tid
-      options.onTraceId?.(tid)
-    }
   }
 
   const runAttempt = (allowAuthRetry: boolean): Promise<void> =>
@@ -172,13 +161,11 @@ export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> 
           }
         }
 
-        const requestHeaders = stripClientTraceHeader(options.getHeaders())
-
         const task = wx.request({
           url: options.url,
           method: 'POST',
           data: options.data as WechatMiniprogram.IAnyObject,
-          header: requestHeaders,
+          header: options.getHeaders(),
           enableChunked: true,
           enableHttp2: false,
           enableQuic: false,
@@ -186,7 +173,6 @@ export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> 
           timeout: options.timeoutMs,
           success(res) {
             try {
-              reportResponseTraceId((res as unknown as { header?: Record<string, string> })?.header)
               if (res && typeof res.statusCode === 'number' && res.statusCode >= 400) {
                 const err = new Error(`HTTP ${res.statusCode}`)
                 if (
@@ -265,11 +251,6 @@ export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> 
         })
 
         options.onTask?.(task)
-        if (typeof task?.onHeadersReceived === 'function') {
-          task.onHeadersReceived((hdrRes) => {
-            reportResponseTraceId((hdrRes as unknown as { header?: Record<string, string> })?.header)
-          })
-        }
         if (typeof task?.onChunkReceived !== 'function') {
           rejectWithError(new Error('当前运行环境不支持 SSE 分片监听'))
           return

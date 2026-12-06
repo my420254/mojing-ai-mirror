@@ -17,7 +17,6 @@ import request, {
   type ApiResponse,
 } from '../utils/request'
 import { mergeStoredUserProfile } from '../utils/user-info'
-import { stripClientTraceHeader } from '../utils/trace-id'
 import {
   asRecord,
   optionalTrimmedString as stringValue,
@@ -103,7 +102,7 @@ function buildUploadHeaders(): Record<string, string> {
   if (token) {
     headers.Authorization = normalizeBearer(token)
   }
-  return stripClientTraceHeader(headers)
+  return headers
 }
 
 function parseUploadFileBodyAsJson<T>(res: WechatMiniprogram.UploadFileSuccessCallbackResult): ApiResponse<T> {

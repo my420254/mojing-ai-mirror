@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/gin-contrib/cors"
-	"github.com/gin-contrib/requestid"
 	"github.com/gin-gonic/gin"
 	sloggin "github.com/samber/slog-gin"
 
@@ -18,26 +17,24 @@ import (
 // loggerKey 是保存在 gin.Context 中用于向下游传递 *slog.Logger 的上下文键名。
 const loggerKey = "httpx.logger"
 
-// Trace 注入请求级全链路唯一权威追踪中间件：
-// 1. 公网入口（非 /internal/ 路由）一律丢弃外网传入的任何 X-Trace-Id，强制由网关生成全新 UUIDv7，杜绝客户端伪造或重复 ID 造成 Langfuse 串线；
-// 2. 内网受信任回调路由（/internal/）仅在 X-Trace-Id 合法（<=64 可打印 ASCII 且无空格）时复用以串联同一轮回调，否则同样重建 UUIDv7；
-// 3. 将权威 traceID 绑定至 c.Request.Context() 并回写响应头 X-Trace-Id。
+// Trace 为每个请求分配唯一权威 UUIDv7 trace_id（公网入口直接新建，内网 /internal/ 合法头复用）。
 func Trace(logger *slog.Logger) gin.HandlerFunc {
-	assign := requestid.New(
-		requestid.WithCustomHeaderStrKey("X-Trace-Id"),
-		requestid.WithGenerator(platform.NewUUIDv7),
-		requestid.WithHandler(func(c *gin.Context, traceID string) {
-			c.Request.Header.Set("X-Trace-Id", traceID)
-			c.Request = c.Request.WithContext(platform.WithTraceID(c.Request.Context(), traceID))
-			c.Set(loggerKey, logger)
-		}),
-	)
 	return func(c *gin.Context) {
-		if !strings.HasPrefix(c.Request.URL.Path, "/internal/") ||
-			validate.Var(c.GetHeader("X-Trace-Id"), "max=64,printascii,excludes= ") != nil {
-			c.Request.Header.Del("X-Trace-Id")
+		traceID := ""
+		if strings.HasPrefix(c.Request.URL.Path, "/internal/") {
+			if candidate := c.GetHeader("X-Trace-Id"); candidate != "" &&
+				validate.Var(candidate, "max=64,printascii,excludes= ") == nil {
+				traceID = candidate
+			}
 		}
-		assign(c)
+		if traceID == "" {
+			traceID = platform.NewUUIDv7()
+		}
+		c.Request.Header.Set("X-Trace-Id", traceID)
+		c.Header("X-Trace-Id", traceID)
+		c.Request = c.Request.WithContext(platform.WithTraceID(c.Request.Context(), traceID))
+		c.Set(loggerKey, logger)
+		c.Next()
 	}
 }
 

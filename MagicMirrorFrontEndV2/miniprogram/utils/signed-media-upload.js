@@ -1,16 +1,5 @@
 'use strict'
 
-function normalizeUploadHeaders(rawHeader) {
-  const out = {}
-  if (rawHeader && typeof rawHeader === 'object') {
-    for (const [k, v] of Object.entries(rawHeader)) {
-      if (String(k).toLowerCase() === 'x-trace-id') continue
-      out[k] = v
-    }
-  }
-  return out
-}
-
 function uploadLocalFileToApi(options) {
   const { wxApi, filePath, url, header, formData } = options
   if (!filePath || !url) return Promise.reject(new Error('图片上传参数不完整'))
@@ -19,7 +8,7 @@ function uploadLocalFileToApi(options) {
       url,
       filePath,
       name: 'file',
-      header: normalizeUploadHeaders(header),
+      header: header || {},
       formData: formData || {},
       timeout: 60000,
       success: (response) => {
@@ -51,6 +40,5 @@ function uploadLocalFileToApi(options) {
 }
 
 module.exports = {
-  normalizeUploadHeaders,
   uploadLocalFileToApi,
 }
