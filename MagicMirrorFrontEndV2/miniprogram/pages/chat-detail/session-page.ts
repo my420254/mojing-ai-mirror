@@ -1633,6 +1633,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     } finally {
       if (this._historyLoadInFlight === loadPromise) {
         this._historyLoadInFlight = null
+        // 首次历史消息加载完成后重置过期的缓存高度并重新测量视口，避免首屏滚动区被压成一小格
+        this._measuredMsgListViewportPx = 0
+        this._scheduleMessageListViewportSync(60)
         // 首次加载期间到达的实时消息（闸门处于 blocked）：加载完成后补一次增量同步
         this._flushRealtimeMessageSync()
         this._flushGenerationProgressSync()
@@ -2377,10 +2380,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   collapsePreparation() {
     collapseHubPreparation(this)
+    this._measuredMsgListViewportPx = 0
+    this._scheduleMessageListViewportSync(60)
   },
 
   togglePreparation() {
     toggleHubPreparation(this)
+    this._measuredMsgListViewportPx = 0
+    this._scheduleMessageListViewportSync(60)
   },
 
   onPreparationPrimary() {
