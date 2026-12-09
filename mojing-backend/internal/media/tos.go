@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/volcengine/ve-tos-golang-sdk/v2/tos"
@@ -109,6 +110,27 @@ func (s *tosStore) Put(ctx context.Context, key, mime string, length int64, body
 func (s *tosStore) Delete(ctx context.Context, key string) error {
 	_, err := s.client.DeleteObjectV2(ctx, &tos.DeleteObjectV2Input{Bucket: s.bucket, Key: key})
 	return err
+}
+
+// RefreshTOSURL 对指向当前存储桶的已签名（可能已过期）火山引擎 TOS URL 重新签发新鲜的 GET 预签名链接；
+// 非本桶链接、普通公网链接或未配置 TOS 时原样返回。
+func (h *Handler) RefreshTOSURL(rawURL string) string {
+	if h == nil || !h.volc.Configured() {
+		return rawURL
+	}
+	key := signedTOSObjectKey(rawURL)
+	if key == "" {
+		return rawURL
+	}
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || !strings.HasPrefix(strings.ToLower(parsed.Host), strings.ToLower(h.volc.PhotoBucket)+".") {
+		return rawURL
+	}
+	fresh, err := h.presignedURL(http.MethodGet, key, "")
+	if err != nil || fresh == "" {
+		return rawURL
+	}
+	return fresh
 }
 
 // Configured 报告当前媒体处理器是否已完整配置火山引擎 TOS 凭证。

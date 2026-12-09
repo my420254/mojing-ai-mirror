@@ -32,8 +32,27 @@ type Handler struct {
 	cache *cache.Store
 	loc   *time.Location
 	// recognize uses a longer timeout than ordinary vault calls.
-	recognize      *resty.Client
-	agentRecognize *resty.Client
+	recognize       *resty.Client
+	agentRecognize  *resty.Client
+	refreshImageURL func(string) string
+}
+
+// WithImageRefresher 绑定 TOS 过期预签名链接刷新器，防止护肤柜历史商品图返回 403。
+func (h *Handler) WithImageRefresher(fn func(string) string) *Handler {
+	h.refreshImageURL = fn
+	return h
+}
+
+func (h *Handler) refreshProductImages(p *product) {
+	if h == nil || h.refreshImageURL == nil || p == nil {
+		return
+	}
+	if p.CommercialImg != "" {
+		p.CommercialImg = h.refreshImageURL(p.CommercialImg)
+	}
+	if p.UserPhoto != "" {
+		p.UserPhoto = h.refreshImageURL(p.UserPhoto)
+	}
 }
 
 // WithCache 绑定 Redis 缓存存储，用于写入护肤柜后同步淘汰 Python 侧共享的三范围只读缓存键。

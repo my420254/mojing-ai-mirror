@@ -178,7 +178,7 @@ func run(logger *slog.Logger) error {
 	skincarecabinet.NewWithRecognizeBase(
 		upstream.New("skin_vault", "SKIN_VAULT", ext.SkinVault.BaseURL, ext.SkinVault.Timeout, logger),
 		cfg.Location, ext.SkinVault.BaseURL,
-	).WithStore(db).WithCache(cacheStore).WithAgentBase(cfg.AgentBaseURL).WithAgentAuth(cfg.Auth.AgentProjectionToken).Register(app)
+	).WithStore(db).WithCache(cacheStore).WithAgentBase(cfg.AgentBaseURL).WithAgentAuth(cfg.Auth.AgentProjectionToken).WithImageRefresher(mediaHandler.RefreshTOSURL).Register(app)
 	mediaHandler.Register(app)
 	mediaHandler.RegisterPublic(engine)
 	personaldocs.New(cfg.AgentBaseURL).WithInternalToken(cfg.Auth.AgentProjectionToken).Register(app)

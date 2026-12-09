@@ -77,6 +77,7 @@ func (h *Handler) localList(ctx context.Context, userID string, q listQuery) (*p
 		if err != nil {
 			return nil, err
 		}
+		h.refreshProductImages(p)
 		list = append(list, p)
 	}
 	return &productList{List: list, Total: total}, rows.Err()
@@ -100,6 +101,7 @@ func (h *Handler) localGet(ctx context.Context, userID, productID string) (*prod
 	if err != nil {
 		return nil, err
 	}
+	h.refreshProductImages(p)
 	return p, nil
 }
 
