@@ -105,7 +105,6 @@ async def build_infrastructure() -> InfrastructureBundle:
     from Mojing.infra.daily_quota_ledger import PgTokenLedger
 
     token_ledger = PgTokenLedger(db)
-    await token_ledger.ensure_schema()
     logger.info("PostgreSQL Agent schema 已连接并确认完毕")
 
     registry = ToolRegistry()

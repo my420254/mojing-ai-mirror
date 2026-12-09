@@ -100,34 +100,39 @@ def verify_regression_append_only(
     jsonl_path: Path | None = None,
     *,
     baseline_jsonl_text: str | None = None,
+    base_ref: str = "HEAD",
 ) -> None:
     target = Path(jsonl_path or DEFAULT_REGRESSION_JSONL)
     current_cases = load_regression_cases(target)
     current_by_id = {c["case_id"]: c for c in current_cases}
 
     if baseline_jsonl_text is None:
-        try:
-            top_proc = subprocess.run(
-                ["git", "rev-parse", "--show-toplevel"],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            git_root = Path(top_proc.stdout.strip()) if top_proc.returncode == 0 and top_proc.stdout.strip() else ROOT
-            rel = target.resolve().relative_to(git_root.resolve()).as_posix()
-            proc = subprocess.run(
-                ["git", "show", f"HEAD:{rel}"],
-                cwd=git_root,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode != 0 or not proc.stdout.strip():
+        top_proc = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if top_proc.returncode != 0 or not top_proc.stdout.strip():
+            raise RuntimeError(f"verify_regression_append_only failed to resolve git root: {top_proc.stderr.strip()}")
+        git_root = Path(top_proc.stdout.strip())
+        rel = target.resolve().relative_to(git_root.resolve()).as_posix()
+        proc = subprocess.run(
+            ["git", "show", f"{base_ref}:{rel}"],
+            cwd=git_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            stderr = (proc.stderr or "").strip()
+            if "exists on disk, but not in" in stderr or "does not exist in" in stderr:
                 return
-            baseline_jsonl_text = proc.stdout
-        except Exception:
+            raise RuntimeError(f"verify_regression_append_only failed reading {base_ref}:{rel}: {stderr}")
+        if not proc.stdout.strip():
             return
+        baseline_jsonl_text = proc.stdout
 
     baseline_by_id = _parse_jsonl_text(baseline_jsonl_text)
     for cid, base_case in baseline_by_id.items():

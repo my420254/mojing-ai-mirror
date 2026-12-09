@@ -163,6 +163,8 @@ class SessionGuard:
                     local_lock.release()
                 except RuntimeError:
                     pass
+            if local_lock is not None and not local_lock.locked():
+                self._local_locks.pop(session_key, None)
 
     @asynccontextmanager
     async def lock(

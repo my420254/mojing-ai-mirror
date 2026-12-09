@@ -172,7 +172,8 @@ async def test_migration_000006_idempotent_backfill_and_image_repo_uuidv7_lifecy
         assert rec_fail["status"] == "failed"
         assert rec_fail["last_error"] == "upstream_timeout"
 
-        # 6. Account wipe route cleans BOTH agent.agent_media_assets and backend.media_assets
+        # 6. ADR-0001 Single-Writer: Agent privacy wipe cleans agent.* only and must NOT delete backend.media_assets
+        # (backend.media_assets is deleted solely by Go mojing-backend account_wipe).
         monkeypatch.setenv("MOJING_AGENT_PROJECTION_TOKEN", "test_gw_secret_06")
         app = FastAPI()
         app.state.container = SimpleNamespace(db=db, redis=None)
@@ -192,7 +193,7 @@ async def test_migration_000006_idempotent_backfill_and_image_repo_uuidv7_lifecy
                 "SELECT count(*) FROM backend.media_assets WHERE tenant_key = $1 OR user_id::text = $1",
                 uuid_tenant,
             )
-            assert rem_backend == 0
+            assert rem_backend == 2
             if legacy_reg is not None:
                 rem_legacy = await conn.fetchval(
                     "SELECT count(*) FROM agent.agent_media_assets WHERE tenant_key = $1 OR user_id = $1",

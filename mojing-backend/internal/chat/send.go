@@ -97,7 +97,10 @@ func (h *Handler) sendMessage(c *gin.Context) {
 		return nil
 	}
 	// 立即下发 SSE 连接确认注释，确保小程序端 TCP 首字节在毫秒级到达（< 50ms），不因下游检索/推理阻塞建连。
-	_ = write([]byte(": connected\n\n"))
+	if err := write([]byte(": connected\n\n")); err != nil {
+		h.logger.WarnContext(streamCtx, "chat send initial sse flush failed", "session_id", uri.SessionID, "err", err)
+		return
+	}
 
 	body.clientIP = strings.TrimSpace(c.ClientIP())
 	if err := h.streamChatMessage(streamCtx, user.UserID, uri.SessionID, body, traceID, write); err != nil {
@@ -261,7 +264,9 @@ func (h *Handler) streamChatMessage(
 					replyKey = fmt.Sprintf("%s:reply:%d", streamKey, i)
 				}
 			}
-			assistantMessage, err = h.appendChatMessageFull(ctx, userID, sessionID, "assistant", "text", text, "", "", "", "", traceID, replyKey, messageCard)
+			persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			assistantMessage, err = h.appendChatMessageFull(persistCtx, userID, sessionID, "assistant", "text", text, "", "", "", "", traceID, replyKey, messageCard)
+			persistCancel()
 			if err != nil {
 				return err
 			}

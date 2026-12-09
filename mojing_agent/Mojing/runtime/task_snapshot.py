@@ -133,8 +133,8 @@ class TurnTaskSnapshot:
             async with ctx as conn:
                 row = await conn.fetchrow(_SNAPSHOT_CTE_SQL, clean_tenant, clean_tenant)
         except Exception as exc:
-            logger.warning("TurnTaskSnapshot.fetch failed tenant={}: {}", clean_tenant, exc)
-            return cls.empty(tenant_key=clean_tenant, session_key=clean_session)
+            logger.error("TurnTaskSnapshot.fetch failed tenant={}: {}", clean_tenant, exc)
+            raise RuntimeError(f"TURN_TASK_SNAPSHOT_DB_ERROR: {exc}") from exc
 
         if row is None:
             return cls.empty(tenant_key=clean_tenant, session_key=clean_session)

@@ -14,6 +14,7 @@ jobs:
       agent: ${{ steps.filter.outputs.agent }}
       backend: ${{ steps.filter.outputs.backend }}
       miniprogram: ${{ steps.filter.outputs.miniprogram }}
+      virtual_mirror: ${{ steps.filter.outputs.virtual_mirror }}
       workflows: ${{ steps.filter.outputs.workflows }}
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +28,8 @@ jobs:
               - 'mojing-backend/**'
             miniprogram:
               - 'MagicMirrorFrontEndV2/**'
+            virtual_mirror:
+              - 'virtual-mirror/**'
             workflows:
               - '.github/workflows/**'
 
@@ -62,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -71,16 +74,25 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-wqy-zenhei
-          pip install -r requirements.txt tiktoken pyyaml PyJWT rank-bm25 python-docx llama-index-core && pip install --upgrade "langfuse>=5.0.0"
+          pip install -r requirements.txt tiktoken pyyaml PyJWT python-docx llama-index-core && pip install --upgrade "langfuse>=5.0.0"
           python -c "import nltk; nltk.download('stopwords', quiet=True)"
       - name: Tamper-proof & append-only checks
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_BASE_REF: ${{ github.base_ref }}
         run: |
-          git diff --exit-code HEAD~1 -- eval/golden/ eval/reports/ || true
-          PYTHONPATH=. python -c "from eval.regression_runner import verify_regression_append_only; verify_regression_append_only()"
-      - name: Compileall & arch watchdog
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$GITHUB_BASE_REF" ]; then
+            BASE_REF="origin/$GITHUB_BASE_REF"
+          else
+            BASE_REF="HEAD~1"
+          fi
+          git diff --exit-code "$BASE_REF" -- eval/golden/ eval/reports/
+          PYTHONPATH=. python -c "from eval.regression_runner import verify_regression_append_only; verify_regression_append_only(base_ref='$BASE_REF')"
+      - name: Compileall, arch watchdog & SSOT gate
         run: |
           python -m compileall -q Mojing eval
           bash script/run_arch_watchdog.sh
+          python ../.scratch/mojing_ssot_gate.py
       - name: Run unit tests
         env:
           PYTHONPATH: .
@@ -135,25 +147,6 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Initialize Agent PG schema
-        env:
-          AGENT_POSTGRES_DSN: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/mojing_ci
-        run: |
-          pip install -q asyncpg
-          python - <<'EOF'
-          import asyncio, os, pathlib, asyncpg
-
-          async def init():
-              conn = await asyncpg.connect(os.environ["AGENT_POSTGRES_DSN"])
-              sql = pathlib.Path("../mojing_agent/sql/agent_schema_baseline.sql").read_text(encoding="utf-8")
-              await conn.execute(sql)
-              await conn.close()
-
-          asyncio.run(init())
-          EOF
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
@@ -203,3 +196,21 @@ jobs:
           else
             echo "WECHAT_CI_PRIVATE_KEY not configured, skipping experience upload."
           fi
+
+  virtual-mirror-ci:
+    name: 硬件仿真器单元测试
+    needs: changes
+    if: ${{ needs.changes.outputs.virtual_mirror == 'true' || needs.changes.outputs.workflows == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: virtual-mirror
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & run unit tests
+        run: |
+          pip install -r requirements.txt pytest
+          pytest -q tests/test_unit.py tests/test_media_plane.py

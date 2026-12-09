@@ -62,9 +62,7 @@ func NewIngressClient(baseURL string, timeout time.Duration) *IngressClient {
 	}
 	return &IngressClient{
 		baseURL: baseURL,
-		rest: resty.New().
-			SetBaseURL(baseURL).
-			SetTimeout(defaultBoundaryTimeout).
+		rest: platform.NewRestyClient(baseURL, defaultBoundaryTimeout).
 			SetHeader("Content-Type", "application/json").
 			// 限制边界接口响应体最大 64KB，防止意外超大响应引发内存膨胀。
 			SetResponseBodyLimit(64 << 10),
@@ -222,6 +220,9 @@ func (c *IngressClient) Stream(ctx context.Context, req IngressRequest, write fu
 	if c.internalToken != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+c.internalToken)
 		httpReq.Header.Set("X-Mojing-Internal-Token", c.internalToken)
+	}
+	if tenantKey := strings.TrimSpace(req.TenantKey); tenantKey != "" {
+		httpReq.Header.Set("X-Tenant-Key", tenantKey)
 	}
 	if sessionID := strings.TrimSpace(req.SessionID); sessionID != "" {
 		// 供网关或 Agent 按会话路由/粘性调度使用的会话键。

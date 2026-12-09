@@ -177,9 +177,6 @@ _SESSION_LAST_TRACE_LOCK = Lock()
 _SESSION_LAST_TRACE: OrderedDict[str, tuple[str, str]] = OrderedDict()
 _MAX_TRACKED_SESSIONS = 2048
 
-_BACKGROUND_JUDGE_TASKS: set[asyncio.Task[Any]] = set()
-_JUDGE_SEMAPHORE = asyncio.Semaphore(4)
-
 
 def compute_trajectory_efficiency(
     *,

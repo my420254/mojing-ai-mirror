@@ -16,9 +16,22 @@ from Mojing.infra.circuit_breaker import CircuitBreaker, CircuitBreakerOpenExcep
 FOCUSES = {"general", "outing", "skincare"}
 TIME_SCOPES = {"today", "tomorrow", "next_days"}
 _MISSING_VALUES = {None, "", "暂无", 999999, "999999"}
-_QWEATHER_TOKEN_CACHE: dict[str, tuple[float, str]] = {}
-_QWEATHER_LOC_ID_CACHE: dict[str, tuple[str, str]] = {}
-_REV_GEO_CACHE: dict[str, tuple[float, str]] = {}
+class _BoundedCache(dict[str, Any]):
+    """固定容量进程内缓存，防止长跑进程无界内存增长。"""
+
+    def __init__(self, maxsize: int = 512) -> None:
+        super().__init__()
+        self._maxsize = max(16, int(maxsize))
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        if key not in self and len(self) >= self._maxsize:
+            self.pop(next(iter(self)), None)
+        super().__setitem__(key, value)
+
+
+_QWEATHER_TOKEN_CACHE: dict[str, tuple[float, str]] = _BoundedCache(64)
+_QWEATHER_LOC_ID_CACHE: dict[str, tuple[str, str]] = _BoundedCache(512)
+_REV_GEO_CACHE: dict[str, tuple[float, str]] = _BoundedCache(512)
 _REV_GEO_TTL_S = 86400.0
 _QWEATHER_HTTP_CLIENTS: dict[int, tuple[Any, Any]] = {}
 

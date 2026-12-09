@@ -8,7 +8,6 @@
     "pages/skincare-cabinet/index",
     "pages/skincare-cabinet/recognize/index",
     "pages/skincare-cabinet/product-entry/index",
-    "pages/skincare-cabinet/product-list/index",
     "pages/onboard/index",
     "pages/activate/index",
     "pages/phone-login/index",
@@ -20,24 +19,39 @@
     "pages/generation-progress/index",
     "pages/camera/index",
     "pages/report-history/index",
-    "pages/skin-diary-history-detail/index",
     "pages/profile-edit/index",
     "pages/device-manage/index",
     "pages/device-detail/index",
     "pages/flow-failure/index",
-    "pages/skin-diary-entry/index",
     "pages/skin-diary/calendar/index",
     "pages/skin-diary/detail/index",
     "pages/skin-diary/task/index",
     "pages/skin-diary/index",
-    "pages/deep-report-tab/index",
-    "package-scan/pages/scan/index",
-    "package-profile/pages/settings/index",
-    "package-profile/pages/nickname-edit/index",
-    "package-profile/pages/phone-rebind/index",
-    "package-report/pages/deep-report/index",
-    "package-report/pages/deep-report-overview/index",
-    "package-report/pages/deep-report-history/index"
+    "pages/deep-report-tab/index"
+  ],
+  "subpackages": [
+    {
+      "root": "package-scan",
+      "pages": [
+        "pages/scan/index"
+      ]
+    },
+    {
+      "root": "package-profile",
+      "pages": [
+        "pages/settings/index",
+        "pages/nickname-edit/index",
+        "pages/phone-rebind/index"
+      ]
+    },
+    {
+      "root": "package-report",
+      "pages": [
+        "pages/deep-report/index",
+        "pages/deep-report-overview/index",
+        "pages/deep-report-history/index"
+      ]
+    }
   ],
   "tabBar": {
     "custom": true,

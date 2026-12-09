@@ -26,6 +26,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/sony/gobreaker/v2"
+
+	"mojing-backend/internal/platform"
 	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/httpx"
@@ -133,9 +135,7 @@ func New(service, code, baseURL string, timeout time.Duration, logger *slog.Logg
 		service:    service,
 		code:       code,
 		configured: baseURL != "",
-		rest: resty.New().
-			SetBaseURL(baseURL).
-			SetTimeout(timeout).
+		rest: platform.NewRestyClient(baseURL, timeout).
 			SetHeader("Accept", "application/json").
 			SetResponseBodyLimit(maxBody),
 		breaker: cb,

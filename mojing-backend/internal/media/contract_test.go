@@ -1,6 +1,7 @@
 package media_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -20,7 +21,16 @@ func TestMediaRealPGContract(t *testing.T) {
 	})
 
 	w := pgtest.DoJSON(r, http.MethodGet, "/api/mojing/media/assets/non-existent", "", uid)
-	if w.Code != http.StatusOK && w.Code != http.StatusNotFound {
-		t.Fatalf("unexpected status %d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected AppJSON HTTP 200 for media asset lookup, got %d body=%s", w.Code, w.Body.String())
+	}
+	var env struct {
+		Code int `json:"code"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("invalid JSON envelope: %v body=%s", err, w.Body.String())
+	}
+	if env.Code == 0 {
+		t.Fatalf("expected non-zero business error code for non-existent media asset, got code=0 body=%s", w.Body.String())
 	}
 }

@@ -49,7 +49,7 @@ def _purge_test_traces(client: Langfuse, host: str, public_key: str, secret_key:
     """分页扫描 v2 Observations，精准删除单测用户 Trace 与游离 MCP/llm 空 Trace。"""
     trace_ids_to_delete: set[str] = set()
     cursor: str | None = None
-    with httpx.Client(auth=(public_key, secret_key), timeout=30.0) as hc:
+    with httpx.Client(auth=(public_key, secret_key), timeout=30.0, trust_env=False) as hc:
         for _ in range(30):
             params: dict[str, Any] = {"limit": 100}
             if cursor:

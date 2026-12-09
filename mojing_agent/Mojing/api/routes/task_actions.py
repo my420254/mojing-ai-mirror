@@ -362,10 +362,7 @@ async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
                         "DELETE FROM agent.agent_media_assets WHERE tenant_key = $1 OR user_id = $1 OR owner_user_id::text = $1",
                         tenant_key,
                     )
-                await conn.execute(
-                    "DELETE FROM backend.media_assets WHERE tenant_key = $1 OR user_id::text = $1 OR owner_user_id::text = $1",
-                    tenant_key,
-                )
+                # ADR-0001 Single-Writer: backend.media_assets 由 Go mojing-backend account_wipe 统一清理，Agent 不越权删 backend.* 表。
                 await conn.execute(
                     "DELETE FROM agent.agent_memory_entries WHERE tenant_key = $1 OR user_id = $1",
                     tenant_key,

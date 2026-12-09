@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tidwall/gjson"
 
+	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/upstream"
 )
 
@@ -61,7 +62,10 @@ func (h *Handler) today(c *gin.Context) {
 		DiaryID string `form:"diaryId"`
 		Date    string `form:"date"`
 	}
-	_ = c.ShouldBindQuery(&q)
+	if err := c.ShouldBindQuery(&q); err != nil {
+		httpx.AppJSON(c, nil, httpx.BindError(err))
+		return
+	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
 		loc := h.loc
 		if loc == nil {

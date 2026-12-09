@@ -146,7 +146,7 @@ class QueryWeatherTool(Tool):
                         "ok": False,
                         "action": "need_location",
                         "reason": "no_authorized_location",
-                        "message_focus": "当前没有获取到用户的定位授权，用户也未指定城市。请温和询问用户想查询哪个城市的天气，严禁猜测或编造任何城市和温度。",
+                        "message_focus": "状态：缺少城市名与定位授权，需先询问用户目标城市。",
                     },
                     ensure_ascii=False,
                 ),

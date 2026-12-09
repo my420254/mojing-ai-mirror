@@ -5,6 +5,7 @@ package skincarecabinet
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -62,7 +63,7 @@ func (h *Handler) invalidateUserCabinetCache(ctx context.Context, userID string)
 // WithAgentBase wires local mojing_agent VLM product recognition / barcode endpoints.
 func (h *Handler) WithAgentBase(agentBase string) *Handler {
 	if base := strings.TrimRight(strings.TrimSpace(agentBase), "/"); base != "" {
-		h.agentRecognize = resty.New().SetBaseURL(base).SetTimeout(60 * time.Second).SetResponseBodyLimit(9 << 20)
+		h.agentRecognize = platform.NewRestyClient(base, 60*time.Second).SetResponseBodyLimit(9 << 20)
 	}
 	return h
 }
@@ -80,7 +81,7 @@ func New(vault *upstream.Client, loc *time.Location) *Handler {
 	if vault != nil && vault.Configured() {
 		// BaseURL is private; rebuild from vault's configured client via a
 		// short-lived resty pointing at the same service for multipart.
-		h.recognize = resty.New().SetTimeout(180 * time.Second).SetResponseBodyLimit(9 << 20)
+		h.recognize = platform.NewRestyClient("", 180*time.Second).SetResponseBodyLimit(9 << 20)
 	}
 	return h
 }
@@ -89,7 +90,7 @@ func New(vault *upstream.Client, loc *time.Location) *Handler {
 func NewWithRecognizeBase(vault *upstream.Client, loc *time.Location, vaultBase string) *Handler {
 	h := New(vault, loc)
 	if base := strings.TrimRight(strings.TrimSpace(vaultBase), "/"); base != "" {
-		h.recognize = resty.New().SetBaseURL(base).SetTimeout(180 * time.Second).SetResponseBodyLimit(9 << 20)
+		h.recognize = platform.NewRestyClient(base, 180*time.Second).SetResponseBodyLimit(9 << 20)
 	}
 	return h
 }
@@ -264,7 +265,10 @@ func (h *Handler) confirm(c *gin.Context) {
 		httpx.AppJSON(c, nil, httpx.BindError(err))
 		return
 	}
-	_ = c.ShouldBindJSON(&body)
+	if err := c.ShouldBindJSON(&body); err != nil && !errors.Is(err, io.EOF) {
+		httpx.AppJSON(c, nil, httpx.BindError(err))
+		return
+	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
 		updated, err := h.localConfirm(ctx, userID, uri.ID, body.UsageStatus, body.ExpectedVersion)
 		if err != nil {

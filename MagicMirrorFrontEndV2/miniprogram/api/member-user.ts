@@ -13,6 +13,7 @@ import request, {
   getNgrokInterstitialBypassHeaders,
   getTenantId,
   normalizeBearer,
+  uploadFileWithAuthRefresh,
   resolveRequestUrl,
   type ApiResponse,
 } from '../utils/request'
@@ -244,41 +245,36 @@ export async function updateMemberUserPreservingFields(patch: AppMemberUserUpdat
  * POST /mojing/user/avatar — 上传图片并保存为当前用户头像。
  * 成功时 data 为可展示的 https 头像地址。
  */
-export function uploadMemberAvatar(filePath: string): Promise<ApiResponse<string>> {
+export async function uploadMemberAvatar(filePath: string): Promise<ApiResponse<string>> {
   if (!filePath) {
-    return Promise.reject(new Error('filePath is required'))
+    throw new Error('filePath is required')
   }
   if (!getAccessToken()) {
-    return Promise.reject(new Error('未登录，无法上传'))
+    throw new Error('未登录，无法上传')
   }
-  const url = resolveRequestUrl('/mojing/user/avatar')
-  const header = buildUploadHeaders()
-  return new Promise((resolve, reject) => {
-    wx.uploadFile({
-      url,
-      filePath,
-      name: 'file',
-      header,
-      success(res) {
-        try {
-          const body = parseUploadFileBodyAsJson<unknown>(res)
-          const avatarURL = avatarURLFromUploadBody(body)
-          if (body.code !== 0) {
-            resolve({ ...body, data: avatarURL, msg: body.msg || body.message || '上传失败' })
-            return
-          }
-          if (!avatarURL) {
-            resolve({ ...body, code: body.code === 0 ? -1 : body.code, data: '', msg: '头像地址无效' })
-            return
-          }
-          resolve({ ...body, data: avatarURL })
-        } catch (e) {
-          reject(e)
-        }
-      },
-      fail: reject,
-    })
+  const res = await uploadFileWithAuthRefresh({
+    url: resolveRequestUrl('/mojing/user/avatar'),
+    filePath,
+    name: 'file',
+    buildHeaders: buildUploadHeaders,
+    shouldRefreshBody: (r) => {
+      try {
+        const b = JSON.parse(r.data)
+        return Number(b?.code) === 61 || Number(b?.code) === 401
+      } catch (_) {
+        return false
+      }
+    },
   })
+  const body = parseUploadFileBodyAsJson<unknown>(res)
+  const avatarURL = avatarURLFromUploadBody(body)
+  if (body.code !== 0) {
+    return { ...body, data: avatarURL, msg: body.msg || body.message || '上传失败' }
+  }
+  if (!avatarURL) {
+    return { ...body, code: body.code === 0 ? -1 : body.code, data: '', msg: '头像地址无效' }
+  }
+  return { ...body, data: avatarURL }
 }
 
 function extractUploadMediaUrl(body: ApiResponse<unknown>): string {
@@ -317,44 +313,39 @@ function avatarURLFromUploadBody(body: ApiResponse<unknown>): string {
 /**
  * POST /mojing/media/assets/upload — `wx.uploadFile`，字段名 `file`
  */
-export function uploadInfraFile(options: { filePath: string; directory?: string }): Promise<ApiResponse<string>> {
+export async function uploadInfraFile(options: { filePath: string; directory?: string }): Promise<ApiResponse<string>> {
   const { filePath, directory } = options
   if (!filePath) {
-    return Promise.reject(new Error('filePath is required'))
+    throw new Error('filePath is required')
   }
   if (!getAccessToken()) {
-    return Promise.reject(new Error('未登录，无法上传'))
+    throw new Error('未登录，无法上传')
   }
-  const url = resolveRequestUrl(INFRA_FILE_UPLOAD_PATH)
-  const header = buildUploadHeaders()
-
   const formData: Record<string, string> = {
     source_type: directory === 'skincare' ? 'app_cabinet_upload' : (directory || 'app_cabinet_upload'),
   }
   if (directory) {
     formData.directory = directory
   }
-
-  return new Promise((resolve, reject) => {
-    wx.uploadFile({
-      url,
-      filePath,
-      name: 'file',
-      formData,
-      header,
-      success(res) {
-        try {
-          const parsed = parseUploadFileBodyAsJson<unknown>(res)
-          const uploadedUrl = extractUploadMediaUrl(parsed)
-          resolve({
-            ...parsed,
-            data: uploadedUrl,
-          })
-        } catch (e) {
-          reject(e)
-        }
-      },
-      fail: reject,
-    })
+  const res = await uploadFileWithAuthRefresh({
+    url: resolveRequestUrl(INFRA_FILE_UPLOAD_PATH),
+    filePath,
+    name: 'file',
+    formData,
+    buildHeaders: buildUploadHeaders,
+    shouldRefreshBody: (r) => {
+      try {
+        const b = JSON.parse(r.data)
+        return Number(b?.code) === 61 || Number(b?.code) === 401
+      } catch (_) {
+        return false
+      }
+    },
   })
+  const parsed = parseUploadFileBodyAsJson<unknown>(res)
+  const uploadedUrl = extractUploadMediaUrl(parsed)
+  return {
+    ...parsed,
+    data: uploadedUrl,
+  }
 }

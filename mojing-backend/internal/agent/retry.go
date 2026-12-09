@@ -81,10 +81,7 @@ func NewClient(baseURL, token string) *Client {
 	if baseURL == "" || token == "" {
 		return &Client{}
 	}
-	return &Client{rest: resty.New().
-		SetBaseURL(baseURL).
-		// 单次内部控制请求设置 30 秒超时，避免上游阻塞过久。
-		SetTimeout(30*time.Second).
+	return &Client{rest: platform.NewRestyClient(baseURL, 30*time.Second).
 		// 统一注入 Authorization: Bearer <token> 与 X-Mojing-Internal-Token。
 		SetAuthToken(token).
 		SetHeader("X-Mojing-Internal-Token", token).

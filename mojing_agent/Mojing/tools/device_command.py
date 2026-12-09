@@ -203,7 +203,7 @@ class DeviceCommandTool(Tool):
             return _failure_result(
                 "missing_device",
                 "缺少设备信息，没法确认要控制哪台魔镜设备。",
-                message_focus="没有拿到设备信息。请自然告诉用户这次没能找到设备，让她稍后再试。",
+                message_focus="状态：未找到已绑定设备信息。",
             )
 
         normalized_command, normalized_params = normalize_device_command(
@@ -213,7 +213,7 @@ class DeviceCommandTool(Tool):
             return _failure_result(
                 "unsupported_command",
                 f"不支持的指令: {command}",
-                message_focus="这次设备指令类型不支持。请用朋友口吻告诉用户没弄成，可以换种说法再试。",
+                message_focus="状态：不支持该设备指令类型。",
             )
         validation_errors = _validate_command_params(
             normalized_command, normalized_params
@@ -222,13 +222,13 @@ class DeviceCommandTool(Tool):
             return _failure_result(
                 "invalid_params",
                 "；".join(validation_errors),
-                message_focus="这次设备参数不符合要求，指令没有发出去。请自然告诉用户换一种说法再试。",
+                message_focus="状态：设备参数不合法，指令未发出。",
             )
         if normalized_command == "capture_photo" and not bool(capture_photo_enabled):
             return _failure_result(
                 "capture_photo_disabled",
                 "当前内部回图轮不允许再次触发拍照。",
-                message_focus="不要再次拍照。请只基于当前图片完成回应。",
+                message_focus="状态：当前轮已携带照片，无需重复拍照。",
             )
 
         turn_token = str(message_id or eff_trace_id or "").strip()
@@ -274,7 +274,7 @@ class DeviceCommandTool(Tool):
             return _failure_result(
                 "dependency_missing",
                 "设备控制工具缺少 httpx 依赖。",
-                message_focus="设备控制功能当前不可用。请用自然口吻告诉用户稍后再试。",
+                message_focus="状态：设备控制服务当前未配置或不可用。",
             )
 
         async def _do_post() -> httpx.Response:
@@ -305,7 +305,7 @@ class DeviceCommandTool(Tool):
             res = _failure_result(
                 "circuit_breaker_open",
                 "设备控制服务触发自动熔断保护，请稍后重试。",
-                message_focus="设备控制服务触发自动熔断保护。请用轻松口吻告诉用户稍后再试。",
+                message_focus="状态：设备控制服务触发熔断保护，指令未发出。",
             )
             res.metadata.update(
                 {"side_effect_status": "not_executed", "retryable": False}
@@ -320,7 +320,7 @@ class DeviceCommandTool(Tool):
             res = _failure_result(
                 "connect_error",
                 "无法连接到设备控制服务，指令尚未发出。",
-                message_focus="这次没连上设备控制服务，指令还没有发出去。请用轻松一点的语气告诉用户稍后再试。",
+                message_focus="状态：设备控制服务连接失败，指令未发出。",
                 extra={
                     "command_id": command_id,
                     "command": normalized_command,
@@ -345,7 +345,7 @@ class DeviceCommandTool(Tool):
             res = _failure_result(
                 "timeout",
                 "设备控制服务请求超时，指令可能已经发出。",
-                message_focus="设备指令等待响应超时，指令可能已经发出，请勿重复调用相同指令，先向用户说明情况。",
+                message_focus="状态：设备指令等待响应超时（指令可能已发出，勿重复触发）。",
                 extra={
                     "command_id": command_id,
                     "command": normalized_command,
@@ -365,7 +365,7 @@ class DeviceCommandTool(Tool):
             return _failure_result(
                 "http_error",
                 f"设备控制服务返回 HTTP {exc.response.status_code}。",
-                message_focus="设备控制服务返回错误。请告诉用户这次指令没有成功，让她稍后再试。",
+                message_focus="状态：设备控制服务返回错误，指令未成功。",
                 extra={"command_id": command_id, "command": normalized_command},
             )
         except httpx.RequestError as exc:
@@ -377,7 +377,7 @@ class DeviceCommandTool(Tool):
             res = _failure_result(
                 "connection_lost",
                 "设备控制服务连接中断，指令可能已经发出。",
-                message_focus="设备控制服务连接在请求发出后中断，指令可能已经发出，请勿重复调用相同指令，先向用户说明情况。",
+                message_focus="状态：设备控制服务连接中断（指令可能已发出，勿重复触发）。",
                 extra={
                     "command_id": command_id,
                     "command": normalized_command,
@@ -400,7 +400,7 @@ class DeviceCommandTool(Tool):
             return _failure_result(
                 "invalid_response",
                 "设备控制服务响应不是有效 JSON。",
-                message_focus="设备控制服务返回内容异常。请告诉用户这次没有确认执行成功。",
+                message_focus="状态：设备控制服务返回内容异常，未确认执行成功。",
             )
 
         if not isinstance(result, dict) or result.get("code") != "OK":
@@ -418,7 +418,7 @@ class DeviceCommandTool(Tool):
                 "device_error",
                 message,
                 code=code,
-                message_focus="设备指令没有执行成功。请用朋友口吻告诉用户，不要暴露技术细节。",
+                message_focus="状态：设备指令执行失败。",
             )
 
         data = result.get("data")
@@ -426,7 +426,7 @@ class DeviceCommandTool(Tool):
             return _failure_result(
                 "invalid_response",
                 "设备控制服务没有返回指令结果。",
-                message_focus="设备控制服务返回内容异常。请告诉用户这次没有确认执行成功。",
+                message_focus="状态：设备控制服务返回内容异常，未确认执行成功。",
             )
         if normalized_command == "capture_photo":
             return await self._finalize_capture_result(
@@ -452,7 +452,7 @@ class DeviceCommandTool(Tool):
                     "command_id": str(data.get("command_id") or command_id),
                     "command": normalized_command,
                     "params": normalized_params,
-                    "message_focus": "设备已经确认执行成功。请用自然简短的话告诉用户已经弄好了。",
+                    "message_focus": "状态：设备已确认执行成功。",
                 },
                 ensure_ascii=False,
             )
@@ -736,7 +736,7 @@ def _command_failure_result(data: dict[str, Any], *, command: str) -> ToolResult
         status,
         error,
         code=str(data.get("error_code") or "") or None,
-        message_focus="设备没有确认执行成功。请如实告诉用户这次没弄成，不要暴露技术细节。",
+        message_focus="状态：设备未确认执行成功。",
         extra={"command_id": data.get("command_id"), "command": command},
     )
     if never_published:

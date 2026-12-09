@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+
+	"mojing-backend/internal/platform"
 )
 
 // maxResponseBytes 限制百度 IoT Core OpenAPI 响应体的最大读取字节数（1 MiB），
@@ -140,8 +142,7 @@ type Client struct {
 func NewClient(cfg Config) *Client {
 	return &Client{
 		cfg: cfg,
-		rest: resty.New().
-			SetTimeout(cfg.Timeout).
+		rest: platform.NewRestyClient("", cfg.Timeout).
 			SetResponseBodyLimit(maxResponseBytes),
 	}
 }

@@ -138,7 +138,7 @@ class DeviceStatusTool(Tool):
             return _failure_result(
                 "missing_device",
                 "缺少设备信息，没法确认要查询哪台魔镜设备的状态。",
-                message_focus="没有拿到设备信息。请自然告诉用户这次没能找到设备，让她稍后再试。",
+                message_focus="状态：未找到已绑定设备信息。",
             )
 
         body: dict[str, Any] = {}
@@ -165,7 +165,7 @@ class DeviceStatusTool(Tool):
             return _failure_result(
                 "http_client_missing",
                 "缺少 httpx 依赖，无法查询魔镜设备状态。",
-                message_focus="当前无法连接设备状态服务，请稍后再试。",
+                message_focus="状态：设备状态服务当前未连接。",
             )
 
         try:
@@ -195,7 +195,7 @@ class DeviceStatusTool(Tool):
             return _failure_result(
                 "device_unreachable",
                 f"查询魔镜设备状态失败：{exc}",
-                message_focus="这次没有连上魔镜设备状态服务，请确认设备在线后再试，不要编造设备电量或在线状态。",
+                message_focus="状态：无法连接设备状态服务（无设备实时状态数据）。",
             )
 
         code = int(result.get("code", -1))
@@ -204,7 +204,7 @@ class DeviceStatusTool(Tool):
             return _failure_result(
                 "device_error",
                 f"查询失败：{msg}" if msg else "查询设备状态失败。",
-                message_focus="设备状态查询没有成功。请用朋友口吻告诉用户，不要暴露技术细节。",
+                message_focus="状态：设备状态查询失败。",
             )
 
         data = result.get("data") or {}

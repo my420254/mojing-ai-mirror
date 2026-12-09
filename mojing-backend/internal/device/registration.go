@@ -915,5 +915,7 @@ func (h *Handler) finalizeCaptureAck(ctx context.Context, commandUUID string, re
 		// 兼容部分硬件固件使用 "size" 上报文件大小的写法。
 		byteSize = intField(result, "size")
 	}
-	_ = h.capturePreparer.MarkCaptureUploaded(ctx, commandUUID, assetID, byteSize)
+	if err := h.capturePreparer.MarkCaptureUploaded(ctx, commandUUID, assetID, byteSize); err != nil {
+		slog.WarnContext(ctx, "finalizeCaptureAck mark uploaded failed", "command_uuid", commandUUID, "asset_id", assetID, "err", err)
+	}
 }

@@ -2,11 +2,34 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const ts = require('typescript')
-function apiFor(response) {
+function apiFor(response, opts = {}) {
  const exports = {}
  const source = fs.readFileSync(require.resolve('../miniprogram/api/skincare-cabinet.ts'), 'utf8')
  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
- new Function('require', 'exports', 'wx', output)(() => ({ getAccessToken: () => 'test-token', getTenantId: () => '1', getNgrokInterstitialBypassHeaders: () => ({}), normalizeBearer: t => (String(t || '').trim().startsWith('Bearer ') ? String(t || '').trim() : `Bearer ${String(t || '').trim()}`) }), exports, { uploadFile: options => options.success(response) })
+ const responses = Array.isArray(response) ? [...response] : [response]
+ let token = opts.initialToken || 'test-token'
+ const uploadFileWithAuthRefresh = async (cfg) => {
+  const execOnce = () => new Promise((resolve, reject) => {
+   wxMock.uploadFile({ url: cfg.url, filePath: cfg.filePath, name: cfg.name, header: cfg.buildHeaders(), success: resolve, fail: reject })
+  })
+  const first = await execOnce()
+  if ((first.statusCode === 401 || (cfg.shouldRefreshBody && cfg.shouldRefreshBody(first))) && opts.onRefresh) {
+   const ok = await opts.onRefresh()
+   if (ok) {
+    token = opts.refreshedToken || 'refreshed-token'
+    return execOnce()
+   }
+  }
+  return first
+ }
+ const wxMock = { uploadFile: options => options.success(responses.length > 1 ? responses.shift() : responses[0]) }
+ new Function('require', 'exports', 'wx', output)(() => ({
+  getAccessToken: () => token,
+  getTenantId: () => '1',
+  getNgrokInterstitialBypassHeaders: () => ({}),
+  normalizeBearer: t => (String(t || '').trim().startsWith('Bearer ') ? String(t || '').trim() : `Bearer ${String(t || '').trim()}`),
+  uploadFileWithAuthRefresh,
+ }), exports, wxMock)
  return exports.SkincareCabinetApi
 }
 test('404 纯文本响应不会被当成 JSON 解析', async () => {

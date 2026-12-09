@@ -16,7 +16,7 @@ materialization: scene
 ## 2. 触发与状态诚实
 
 - **明确同意或直接要求生成/重新生成**：立即调 `deep_research`（若同时要求测完或报告后串联肌肤日记，可传 `after_complete="skin_diary"`；若今日测肤已就绪且要求报告与日记同做，可同轮并发调 `deep_research` 与 `generate_skin_diary`）。
-- **延后约定**：“等图片分析完再做深度报告”仅口头确认记下，当轮不调 `deep_research`，由后台待办在测肤完成后自动派发。
+- **延后串联**：本轮上传新自拍并要求“等图片分析完再做深度报告”时，直接调 `analyze_image(after_complete="deep_report")` 确定性绑定后台串联，严禁空口承诺，也严禁同轮再调 `deep_research` 空撞门禁。
 - **提交与查询反馈**：`deep_research` 提交后只说明已提交后台生成（通常需数分钟，完成后可在「报告」页查看），绝不说已完成或编造结论；追问进度调 `check_runtime_status(target="deep_report")` 按真实状态回答；收到系统完成/失败通知时只做状态同步，不重复触发。
 
 ## 3. 退出条件

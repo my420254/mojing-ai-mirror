@@ -129,6 +129,18 @@ server {
         proxy_pass http://mojing_backend;
         add_header X-Mojing-Upstream mojing-backend always;
     }
+    location = /api/mojing/skincare-cabinet/recognize {
+        proxy_pass http://mojing_backend;
+        proxy_read_timeout 240s;
+        proxy_send_timeout 240s;
+        add_header X-Mojing-Upstream mojing-backend always;
+    }
+    location ~ ^/api/mojing/deep-reports/[^/]+/regenerate$ {
+        proxy_pass http://mojing_backend;
+        proxy_read_timeout 240s;
+        proxy_send_timeout 240s;
+        add_header X-Mojing-Upstream mojing-backend always;
+    }
     location ^~ /api/mojing/chat/ {
         location ~ /sessions/[^/]+/send$ {
             proxy_pass http://mojing_backend;

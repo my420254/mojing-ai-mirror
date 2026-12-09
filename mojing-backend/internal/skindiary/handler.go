@@ -1,17 +1,17 @@
-// Package skindiary 负责提供 /api/mojing/skin-diaries 肌肤日记查询接口。
-// 在三端架构中，skin_diary Python 服务负责生成与持久化每日肌肤日记；
-// 本包负责两件事：
-//  1. 跨版本协议兼容：通过 upstream.Client.GetFirst 优先读取 /render-views，
-//     若遇 404 则无缝回退旧版 /service-contents；
-//  2. 媒体链接持久化重写：内容服务返回的源图往往是会过期的预签名 TOS URL，
-//     本包通过 media.Stable.Rewrite 反查 backend.media_assets 将其原地替换为稳定的永久资源链接。
+// Package skindiary serves read-only /api/mojing/skin-diaries queries from backend.skin_diaries
+// and rewrites temporary TOS image URLs to stable asset links via media.Stable.
 package skindiary
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/httpx"
@@ -19,24 +19,24 @@ import (
 )
 
 const (
-	// notFound 表示日记服务本身未找到指定记录（HTTP 404）。
-	notFound = "SKIN_DIARY_NOT_FOUND"
-	// contentNotFound 表示虽然请求成功但未解析出有效的肌肤日记正文内容。
+	notFound        = "SKIN_DIARY_NOT_FOUND"
 	contentNotFound = "SKIN_DIARY_CONTENT_NOT_FOUND"
 )
 
-// Handler 封装本地 PG 存储与稳定媒体 URL 重写器。
 type Handler struct {
 	pool   *pgxpool.Pool
 	stable *media.Stable
 }
 
-// New 构造肌肤日记 Handler。
 func New(pool *pgxpool.Pool, stable *media.Stable) *Handler {
 	return &Handler{pool: pool, stable: stable}
 }
 
-// Register 将肌肤日记只读路由挂载到受 auth.Require 保护的 /api/mojing 路由组。
+func (h *Handler) WithStore(pool *pgxpool.Pool) *Handler {
+	h.pool = pool
+	return h
+}
+
 func (h *Handler) Register(g *gin.RouterGroup) {
 	g.GET("/skin-diaries/by-request", h.byRequest)
 	g.GET("/skin-diaries/latest", h.latest)
@@ -44,26 +44,21 @@ func (h *Handler) Register(g *gin.RouterGroup) {
 	g.GET("/skin-diaries/:diary_id", h.detail)
 }
 
-// byRequestQuery 绑定按对话上下文三元组查询肌肤日记的必填参数。
 type byRequestQuery struct {
 	TaskID    string `form:"task_id" binding:"notblank"`
 	SessionID string `form:"session_id" binding:"notblank"`
 	MessageID string `form:"message_id" binding:"notblank"`
 }
 
-// historyQuery 绑定历史分页查询参数。PageNo 从 1 开始，PageSize 范围 [1, 100]。
 type historyQuery struct {
 	PageNo   int `form:"pageNo,default=1" binding:"min=1"`
 	PageSize int `form:"pageSize,default=20" binding:"min=1,max=100"`
 }
 
-// detailURI 绑定路径参数 diary_id。
 type detailURI struct {
 	ID string `uri:"diary_id" binding:"notblank"`
 }
 
-// byRequest 按 (task_id, session_id, message_id) 与当前登录 user_id 查询对应的肌肤日记。
-// 先尝试 /render-views/by-request，若 404 自动回退 /service-contents/by-request，并对图片 URL 执行稳定链接重写。
 func (h *Handler) byRequest(c *gin.Context) {
 	var q byRequestQuery
 	if err := c.ShouldBindQuery(&q); err != nil {
@@ -71,18 +66,16 @@ func (h *Handler) byRequest(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		d, err := h.localByRequest(ctx, userID, q)
-		if err != nil {
-			return nil, err
-		}
-		if d == nil {
-			return nil, httpx.NotFound(notFound)
-		}
-		return d, nil
+		return h.fetchOne(ctx, userID, `
+			SELECT payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
+			FROM backend.skin_diaries
+			WHERE user_id = $1::uuid AND deleted = false
+			  AND (task_id = $2 OR (session_id = $3 AND message_id = $4))
+			ORDER BY created_at DESC LIMIT 1`,
+			q.TaskID, q.SessionID, q.MessageID)
 	})
 }
 
-// latest 返回当前用户最新一条肌肤日记；若用户尚无任何日记记录，按前端约定返回空 JSON 对象 {}。
 func (h *Handler) latest(c *gin.Context) {
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
 		page, err := h.list(ctx, userID, 1, 0)
@@ -96,7 +89,6 @@ func (h *Handler) latest(c *gin.Context) {
 	})
 }
 
-// history 分页查询当前用户的历史肌肤日记列表（将 pageNo/pageSize 换算为 limit/offset）。
 func (h *Handler) history(c *gin.Context) {
 	var q historyQuery
 	if err := c.ShouldBindQuery(&q); err != nil {
@@ -108,7 +100,6 @@ func (h *Handler) history(c *gin.Context) {
 	})
 }
 
-// detail 根据 diary_id 查询单条肌肤日记详情，兼容新版 /render-views/{id} 与旧版 /service-contents/{id}。
 func (h *Handler) detail(c *gin.Context) {
 	var uri detailURI
 	if err := c.ShouldBindUri(&uri); err != nil {
@@ -116,35 +107,15 @@ func (h *Handler) detail(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		d, err := h.localDetail(ctx, userID, uri.ID)
-		if err != nil {
-			return nil, err
-		}
-		if d == nil {
-			return nil, httpx.NotFound(notFound)
-		}
-		return d, nil
+		return h.fetchOne(ctx, userID, `
+			SELECT payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
+			FROM backend.skin_diaries
+			WHERE user_id = $1::uuid AND deleted = false AND (diary_id = $2 OR task_id = $2)
+			ORDER BY created_at DESC LIMIT 1`,
+			uri.ID)
 	})
 }
 
-func (h *Handler) list(ctx context.Context, userID string, limit, offset int) (*history, error) {
-	page, err := h.localList(ctx, userID, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	if page == nil {
-		return &history{List: []*diary{}, Total: 0}, nil
-	}
-	return page, nil
-}
-
-// withStableImages 原地替换日记中临时签名的 TOS 图片链接为永久稳定地址。
-func (h *Handler) withStableImages(ctx context.Context, userID string, d *diary) *diary {
-	h.stable.Rewrite(ctx, userID, d.SourceImageURLs)
-	return d
-}
-
-// serve 是肌肤日记通用执行模板：校验本地数据库、读取鉴权用户并输出 AppJSON 响应。
 func (h *Handler) serve(c *gin.Context, fetch func(context.Context, string) (any, error)) {
 	if h.pool == nil {
 		httpx.AppJSON(c, nil, httpx.Unavailable("SKIN_DIARY_STORE_UNAVAILABLE"))
@@ -152,4 +123,76 @@ func (h *Handler) serve(c *gin.Context, fetch func(context.Context, string) (any
 	}
 	data, err := fetch(c.Request.Context(), auth.Current(c).UserID)
 	httpx.AppJSON(c, data, err)
+}
+
+func (h *Handler) fetchOne(ctx context.Context, userID, sql string, extraArgs ...any) (*diary, error) {
+	args := append([]any{userID}, extraArgs...)
+	var payloadText, createdAtShanghai string
+	err := h.pool.QueryRow(ctx, sql, args...).Scan(&payloadText, &createdAtShanghai)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, httpx.NotFound(notFound)
+	}
+	if err != nil {
+		return nil, err
+	}
+	d := fromRecord(gjson.Parse(payloadText))
+	if d == nil {
+		return nil, httpx.NotFound(contentNotFound)
+	}
+	d.AnalyzedAt = resolveLocalDiaryAnalyzedAt(d.AnalyzedAt, createdAtShanghai)
+	return h.withStableImages(ctx, userID, d), nil
+}
+
+func (h *Handler) list(ctx context.Context, userID string, limit, offset int) (*history, error) {
+	var total int
+	if err := h.pool.QueryRow(ctx, `
+		SELECT count(*) FROM backend.skin_diaries
+		WHERE user_id = $1::uuid AND deleted = false`, userID).Scan(&total); err != nil {
+		return nil, err
+	}
+	if total == 0 {
+		return &history{List: []*diary{}, Total: 0}, nil
+	}
+	rows, err := h.pool.Query(ctx, `
+		SELECT diary_id, payload_json::text, to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
+		FROM backend.skin_diaries
+		WHERE user_id = $1::uuid AND deleted = false
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3`, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]*diary, 0, limit)
+	for rows.Next() {
+		var diaryID, payloadText, createdAtShanghai string
+		if err := rows.Scan(&diaryID, &payloadText, &createdAtShanghai); err != nil {
+			return nil, err
+		}
+		if d := fromRecord(gjson.Parse(payloadText)); d != nil {
+			d.ID = cmp.Or(d.ID, diaryID)
+			d.ContentID = cmp.Or(d.ContentID, diaryID)
+			d.AnalyzedAt = resolveLocalDiaryAnalyzedAt(d.AnalyzedAt, createdAtShanghai)
+			list = append(list, h.withStableImages(ctx, userID, d))
+		}
+	}
+	return &history{List: list, Total: total}, rows.Err()
+}
+
+func (h *Handler) withStableImages(ctx context.Context, userID string, d *diary) *diary {
+	h.stable.Rewrite(ctx, userID, d.SourceImageURLs)
+	return d
+}
+
+func resolveLocalDiaryAnalyzedAt(rawAnalyzedAt, dbCreatedAtShanghai string) string {
+	raw := strings.TrimSpace(rawAnalyzedAt)
+	created := strings.TrimSpace(dbCreatedAtShanghai)
+	if raw == "" {
+		return created
+	}
+	if created != "" && (len(raw) == 10 || strings.HasSuffix(raw, "00:00:00")) {
+		return created
+	}
+	return raw
 }

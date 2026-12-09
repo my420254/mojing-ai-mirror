@@ -2,7 +2,7 @@
  * 护肤柜 API —— HotGo `/api/mojing/skincare-cabinet*`
  * 页面内容保持不变，本文件只负责把 HotGo DTO 适配成现有页面使用的字段。
  */
-import request, { type RequestCustom, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, normalizeBearer, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM } from '../utils/request'
+import request, { type RequestCustom, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, normalizeBearer, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM, uploadFileWithAuthRefresh } from '../utils/request'
 
 /** Stable across token refresh; account changes invalidate pending page work. */
 export function cabinetAccountKey(): string {
@@ -321,41 +321,46 @@ export const SkincareCabinetApi = {
       custom: { showLoading: false, showError: false },
     }).then(response => ({ ...response, data: response.code === 0 ? normalizeProduct(response.data) : null }))
   },
-  recognizeProduct(filePath: string): Promise<{ code: number; msg?: string; data: SkincareProductRespVO | null }> {
-    const token = getAccessToken()
-    if (!token) return Promise.reject(new Error('请先登录后再识别产品'))
-    return new Promise((resolve, reject) => {
-      const baseHeader: Record<string, string> = {
-        ...getNgrokInterstitialBypassHeaders(),
-        Authorization: normalizeBearer(token),
-        'tenant-id': getTenantId(),
-        platform: PLATFORM_HEADER,
-        terminal: String(TERMINAL_WECHAT_MINI_PROGRAM),
-      }
-      wx.uploadFile({
+  async recognizeProduct(filePath: string): Promise<{ code: number; msg?: string; data: SkincareProductRespVO | null }> {
+    if (!getAccessToken()) throw new Error('请先登录后再识别产品')
+    let response: WechatMiniprogram.UploadFileSuccessCallbackResult
+    try {
+      response = await uploadFileWithAuthRefresh({
         url: `${HTTP_BASE_URL}${HTTP_API_PATH}/mojing/skincare-cabinet/recognize`,
-        name: 'file', filePath, timeout: 190000,
-        header: baseHeader,
-        success: (response) => {
+        name: 'file',
+        filePath,
+        timeout: 190000,
+        buildHeaders: () => ({
+          ...getNgrokInterstitialBypassHeaders(),
+          Authorization: normalizeBearer(getAccessToken()),
+          'tenant-id': getTenantId(),
+          platform: PLATFORM_HEADER,
+          terminal: String(TERMINAL_WECHAT_MINI_PROGRAM),
+        }),
+        shouldRefreshBody: (res) => {
           try {
-            if (response.statusCode === 404) throw new Error('产品识别服务暂不可用，请稍后重试')
-            if (response.statusCode === 401 || response.statusCode === 403) throw new Error('登录已失效，请重新登录')
-            if (response.statusCode === 413) throw new Error('图片过大，请压缩后重新上传')
-            if (response.statusCode === 408 || response.statusCode === 504) throw new Error('产品资料查询超时，请重试')
-            if (response.statusCode < 200 || response.statusCode >= 300) throw new Error('产品识别服务暂不可用，请稍后重试')
-            let result: { code: number; msg?: string; message?: string; data?: SkincareProductRespVO }
-            try { result = JSON.parse(response.data) } catch (_) { throw new Error('产品识别服务响应异常，请重试') }
-            if (!result || typeof result !== 'object' || typeof result.code !== 'number') throw new Error('产品识别服务响应异常，请重试')
-            if (result.code !== 0) throw new Error(result.msg || result.message || '识别失败，请重试')
-            resolve({ ...result, data: normalizeProduct(result.data) })
-          } catch (error) { reject(error) }
-        }, fail: (error) => {
-          const detail = String(error?.errMsg || '')
-          if (/file|路径|not exist|not found|no such/i.test(detail)) reject(new Error('图片已失效，请重新拍摄'))
-          else reject(new Error('图片上传失败，请检查网络后重试'))
+            const body = JSON.parse(res.data)
+            return Number(body?.code) === 61 || Number(body?.code) === 401
+          } catch (_) {
+            return false
+          }
         },
       })
-    })
+    } catch (error: unknown) {
+      const detail = String((error as { errMsg?: string })?.errMsg || '')
+      if (/file|路径|not exist|not found|no such/i.test(detail)) throw new Error('图片已失效，请重新拍摄')
+      throw new Error('图片上传失败，请检查网络后重试')
+    }
+    if (response.statusCode === 404) throw new Error('产品识别服务暂不可用，请稍后重试')
+    if (response.statusCode === 401 || response.statusCode === 403) throw new Error('登录已失效，请重新登录')
+    if (response.statusCode === 413) throw new Error('图片过大，请压缩后重新上传')
+    if (response.statusCode === 408 || response.statusCode === 504) throw new Error('产品资料查询超时，请重试')
+    if (response.statusCode < 200 || response.statusCode >= 300) throw new Error('产品识别服务暂不可用，请稍后重试')
+    let result: { code: number; msg?: string; message?: string; data?: SkincareProductRespVO }
+    try { result = JSON.parse(response.data) } catch (_) { throw new Error('产品识别服务响应异常，请重试') }
+    if (!result || typeof result !== 'object' || typeof result.code !== 'number') throw new Error('产品识别服务响应异常，请重试')
+    if (result.code !== 0) throw new Error(result.msg || result.message || '识别失败，请重试')
+    return { ...result, data: normalizeProduct(result.data) }
   },
   /** POST /mojing/skincare-cabinet/products — 创建并加入护肤柜 */
   createProduct(data: ProductCreateReqVO, custom?: Partial<RequestCustom>) {

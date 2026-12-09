@@ -6,3 +6,6 @@ import "embed"
 
 //go:embed *.sql
 var FS embed.FS
+
+//go:embed bootstrap/agent_schema_baseline.sql
+var AgentBaselineSQL string

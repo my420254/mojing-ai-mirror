@@ -17,6 +17,7 @@ def evaluate_release_gate(
     min_task_success_rate: float = 0.90,
     max_ttft_p95_ms: float = 2500.0,
     max_avg_turn_tokens: float = 6000.0,
+    required_modules: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     modules = dict(eval_report.get("modules") or {})
     reg = dict(regression_stats or modules.get("regression") or {})
@@ -26,6 +27,17 @@ def evaluate_release_gate(
 
     failures: list[str] = []
     checks: dict[str, Any] = {}
+
+    module_map: dict[str, dict[str, Any]] = {
+        "regression": reg,
+        "tool_scheduler": tool_sched,
+        "faithfulness_and_safety": safety_mod,
+        "perf_and_cost": perf_mod,
+    }
+    if required_modules:
+        for req_mod in required_modules:
+            if not module_map.get(req_mod):
+                failures.append(f"missing_required_module:{req_mod}")
 
     if reg:
         reg_pass = float(reg.get("pass_rate", 0.0))
@@ -84,22 +96,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-task-success-rate", type=float, default=0.90)
     parser.add_argument("--max-ttft-p95-ms", type=float, default=2500.0)
     parser.add_argument("--max-avg-turn-tokens", type=float, default=6000.0)
+    parser.add_argument(
+        "--require-modules",
+        type=str,
+        default="",
+        help="Comma-separated required modules (e.g. regression,tool_scheduler,faithfulness_and_safety,perf_and_cost)",
+    )
     args = parser.parse_args(argv)
 
     report: dict[str, Any] = {}
-    if args.report_json is not None and args.report_json.exists():
+    if args.report_json is not None:
+        if not args.report_json.exists():
+            print(json.dumps({"passed": False, "checks": {}, "failures": [f"report_json_not_found:{args.report_json}"]}, ensure_ascii=False))
+            return 1
         report = json.loads(args.report_json.read_text(encoding="utf-8"))
     reg_stats: dict[str, Any] | None = None
-    if args.regression_json is not None and args.regression_json.exists():
+    if args.regression_json is not None:
+        if not args.regression_json.exists():
+            print(json.dumps({"passed": False, "checks": {}, "failures": [f"regression_json_not_found:{args.regression_json}"]}, ensure_ascii=False))
+            return 1
         reg_doc = json.loads(args.regression_json.read_text(encoding="utf-8"))
         reg_stats = dict((reg_doc.get("modules") or {}).get("regression") or reg_doc)
 
+    req_mods = tuple(m.strip() for m in args.require_modules.split(",") if m.strip()) or None
     verdict = evaluate_release_gate(
         report,
         reg_stats,
         min_task_success_rate=args.min_task_success_rate,
         max_ttft_p95_ms=args.max_ttft_p95_ms,
         max_avg_turn_tokens=args.max_avg_turn_tokens,
+        required_modules=req_mods,
     )
     print(json.dumps(verdict, ensure_ascii=False, indent=2))
     return 0 if verdict["passed"] else 1

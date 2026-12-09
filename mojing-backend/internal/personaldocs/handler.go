@@ -32,7 +32,7 @@ type Handler struct {
 func New(agentBaseURL string) *Handler {
 	return &Handler{
 		agentBaseURL: strings.TrimRight(strings.TrimSpace(agentBaseURL), "/"),
-		client:       &http.Client{Timeout: 35 * time.Second},
+		client:       platform.NewHTTPClient(35 * time.Second),
 	}
 }
 

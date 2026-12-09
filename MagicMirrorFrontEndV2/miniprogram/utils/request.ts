@@ -475,6 +475,45 @@ export async function refreshAccessTokenForRequest(): Promise<boolean> {
   return inFlightRefreshPromise
 }
 
+/**
+ * 统一的带单飞 401/61 Token 刷新重放的 wx.uploadFile 包装器。
+ */
+export async function uploadFileWithAuthRefresh(options: {
+  url: string
+  filePath: string
+  name?: string
+  formData?: Record<string, string>
+  timeout?: number
+  buildHeaders: () => Record<string, string>
+  shouldRefreshBody?: (res: WechatMiniprogram.UploadFileSuccessCallbackResult) => boolean
+}): Promise<WechatMiniprogram.UploadFileSuccessCallbackResult> {
+  const execOnce = () =>
+    new Promise<WechatMiniprogram.UploadFileSuccessCallbackResult>((resolve, reject) => {
+      wx.uploadFile({
+        url: options.url,
+        filePath: options.filePath,
+        name: options.name || 'file',
+        formData: options.formData,
+        timeout: options.timeout,
+        header: options.buildHeaders(),
+        success: resolve,
+        fail: reject,
+      })
+    })
+
+  const first = await execOnce()
+  const needRefresh =
+    first.statusCode === 401
+    || (options.shouldRefreshBody ? options.shouldRefreshBody(first) : false)
+  if (needRefresh) {
+    const refreshed = await refreshAccessTokenForRequest()
+    if (refreshed && getAccessToken()) {
+      return execOnce()
+    }
+  }
+  return first
+}
+
 function isRefreshEndpoint(url: string): boolean {
   return url.includes('/member/auth/refresh-token') || url.includes('/mojing/auth/refresh')
 }

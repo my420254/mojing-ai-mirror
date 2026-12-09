@@ -14,16 +14,19 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
 	// 注册 golang-migrate 的 pgx/v5 数据库驱动（向 migrate 全局注册 "pgx5" scheme，供 NewWithSourceInstance 解析）。
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/jackc/pgx/v5"
 	"mojing-backend/internal/config"
 	"mojing-backend/migrations"
 )
@@ -74,6 +77,11 @@ func run(args []string) error {
 
 	switch args[0] {
 	case "up":
+		// 单点 DDL 自举：全新空库尚未建 agent schema 基础表时，幂等先执行内嵌的 agent_schema_baseline.sql，
+		// 确保后续 000001_hotgo_baseline.up.sql 中的 ALTER TABLE agent.* 可一次成功，无需外部脚本双步灌库。
+		if err := ensureAgentBaselineIfMissing(databaseURL); err != nil {
+			return err
+		}
 		// 应用所有尚未执行的向上迁移；若已是最新版本（ErrNoChange），属于幂等成功，不报错。
 		if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 			return err
@@ -119,4 +127,25 @@ func pgxURL(databaseURL string) string {
 		}
 	}
 	return databaseURL
+}
+
+func ensureAgentBaselineIfMissing(databaseURL string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("connect for agent baseline check: %w", err)
+	}
+	defer conn.Close(ctx)
+	var reg *string
+	if err := conn.QueryRow(ctx, `SELECT to_regclass('agent.agent_messages')::text`).Scan(&reg); err != nil {
+		return fmt.Errorf("check agent.agent_messages: %w", err)
+	}
+	if reg != nil && *reg != "" {
+		return nil
+	}
+	if _, err := conn.Exec(ctx, migrations.AgentBaselineSQL); err != nil {
+		return fmt.Errorf("apply embedded agent_schema_baseline.sql: %w", err)
+	}
+	return nil
 }

@@ -362,7 +362,7 @@ var downErrors = []string{
 }
 
 func serviceDown(ctx context.Context, client *http.Client, endpoint string) (bool, error) {
-	rc := resty.New().SetTimeout(5 * time.Second)
+	rc := platform.NewRestyClient("", 5*time.Second)
 	if client != nil {
 		rc = resty.NewWithClient(client)
 	}

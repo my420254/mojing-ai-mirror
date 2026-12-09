@@ -2,6 +2,12 @@ name: Agent 线上回归评测与发布门禁
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - 'mojing_agent/Mojing/**'
+      - 'mojing_agent/eval/**'
+      - '.github/workflows/eval-gate.yml'
   push:
     branches: ["main"]
     tags: ["v*"]
@@ -42,7 +48,10 @@ jobs:
           cache: pip
           cache-dependency-path: mojing_agent/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt tiktoken pyyaml PyJWT && pip install --upgrade "langfuse>=5.0.0"
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-wqy-zenhei
+          pip install -r requirements.txt tiktoken pyyaml PyJWT python-docx llama-index-core && pip install --upgrade "langfuse>=5.0.0"
+          python -c "import nltk; nltk.download('stopwords', quiet=True)"
       - name: Run regression suite, Kappa calibration & release gate
         env:
           PYTHONPATH: .
@@ -53,13 +62,18 @@ jobs:
           VOLCENGINE_HOOK_API_KEY: ${{ secrets.VOLCENGINE_HOOK_API_KEY }}
           VOLCENGINE_API_BASE: ${{ secrets.VOLCENGINE_API_BASE }}
         run: |
-          python -c "import asyncio, os; from Mojing.storage.postgres_database import PostgresDatabase, ensure_agent_schema
+          python - <<'EOF'
+          import asyncio, os, pathlib, asyncpg
+
           async def init():
-              db = PostgresDatabase(dsn=os.environ['AGENT_POSTGRES_DSN'])
-              await db.connect()
-              await ensure_agent_schema(db)
-              await db.close()
-          asyncio.run(init())"
+              conn = await asyncpg.connect(os.environ["AGENT_POSTGRES_DSN"])
+              await conn.execute(pathlib.Path("sql/agent_schema_baseline.sql").read_text(encoding="utf-8"))
+              for mig in sorted(pathlib.Path("../mojing-backend/migrations").glob("*.up.sql")):
+                  await conn.execute(mig.read_text(encoding="utf-8"))
+              await conn.close()
+
+          asyncio.run(init())
+          EOF
           python eval/run_convergence_eval.py --mode full --module regression --out-prefix /tmp/ci_reg --force-overwrite
           python eval/calibrate_judge.py --min-kappa 0.80 --out-json /tmp/ci_kappa.json
-          python eval/release_gate.py --regression-json /tmp/ci_reg.json
+          python eval/release_gate.py --regression-json /tmp/ci_reg.json --require-modules regression

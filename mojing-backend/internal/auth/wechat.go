@@ -6,15 +6,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/platform"
 )
 
 var (
-	// wechatHTTP 复用长连接池与统一 10 秒超时客户端，防止微信接口抖动导致后端 Goroutine 长时间阻塞泄漏。
-	wechatHTTP = resty.New().SetTimeout(10 * time.Second)
+	// wechatHTTP 复用共享无代理长连接池（Proxy: nil）与统一 10 秒超时客户端。
+	wechatHTTP = platform.NewRestyClient("", 10*time.Second)
 )
 
 // lookupWechatPhone 执行微信小程序手机号授权码换绑手机号的两步外部 HTTP 调用：

@@ -110,8 +110,8 @@ class DailyQuotaService:
             raw = await self._redis.get(key)
             return int(raw or 0)
         except Exception as exc:
-            logger.warning("daily quota redis get failed: key={} err={}", key, exc)
-            return 0
+            logger.error("daily quota redis get failed: key={} err={}", key, exc)
+            raise RuntimeError(f"DAILY_QUOTA_REDIS_UNAVAILABLE: {exc}") from exc
 
     async def check_and_consume(
         self,
@@ -205,11 +205,6 @@ class PgTokenLedger:
     def __init__(self, db: Any | None = None) -> None:
         self._db = db
 
-    async def ensure_schema(self) -> None:
-        if self._db is None or not hasattr(self._db, "acquire"):
-            return
-        return
-
     async def record(
         self,
         *,
@@ -256,7 +251,6 @@ class PgTokenLedger:
 
         ledger_id = f"led_{new_uuid7_hex()}"
         if self._db is not None and hasattr(self._db, "acquire"):
-            await self.ensure_schema()
             sql = """
             INSERT INTO agent.token_ledger (
                 ledger_id, tenant_key, task_id, task_type, model_name, prompt_tokens, completion_tokens, cost_amount

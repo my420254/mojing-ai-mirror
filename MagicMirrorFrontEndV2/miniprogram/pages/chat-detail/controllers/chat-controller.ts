@@ -73,6 +73,7 @@ export interface ChatControllerHost {
   _confirmHubDecisionAfterResponse: (cardId?: string, optionId?: string) => void
   _hubTopicShiftPrefix: (messages: ChatMessage[], summary: string, forceFollowUp?: boolean) => ChatMessage[]
   _hubPersistTurns: () => void
+  _sendPrepInFlight?: boolean
   _scheduleMessageListViewportSync: (delayMs?: number) => void
   _flushRealtimeMessageSync: () => void
   _requestGenerationProgressSync: (taskId?: string) => void
@@ -385,54 +386,61 @@ export async function sendGenieTextMessage(
     idempotencyKey?: string
   },
 ): Promise<void> {
-  if (!getAccessToken()) {
-    wx.showToast({ title: '请先登录后再发送', icon: 'none' })
-    host._hubFullTimeline = []
-    host._hubWindowStartKey = ''
-    host._applyProgressUi([], [], {
-      genieChatNeedLogin: true,
-      ...host._msgListHeightsDataForInputStrip(false, false),
+  if (host._sendPrepInFlight) return
+  host._sendPrepInFlight = true
+  try {
+    if (!getAccessToken()) {
+      wx.showToast({ title: '请先登录后再发送', icon: 'none' })
+      host._hubFullTimeline = []
+      host._hubWindowStartKey = ''
+      host._applyProgressUi([], [], {
+        genieChatNeedLogin: true,
+        ...host._msgListHeightsDataForInputStrip(false, false),
+      })
+      host._setMessages([])
+      return
+    }
+    if (host.data.fromHub) {
+      const online = await host._ensureOnlineForHubAction()
+      if (!online) return
+      host._hubViewingHistory = false
+      host._hubHasLeftListTop = false
+      host._hubHistoryRevealBlockedUntil = Date.now() + 1200
+    }
+    const stripped = String(text || '').trim()
+    if (stripped) host._dismissHubPreamble(true)
+    if (!stripped) {
+      host.setData({
+        genieSending: false,
+        genieAwaitingFirstVisibleToken: false,
+        inputCanSend: computeComposerCanSend(host, host.data.inputValue),
+      })
+      return
+    }
+    console.log('[chat-detail] 发送消息，调用 /chat/message/send', stripped)
+    sseDiag.markSend()
+    host._genieLastSendAt = Date.now()
+    if (host._activeSseTask || host._activeAiStream) {
+      try {
+        host._activeSseTask?.abort()
+      } catch (err) { console.debug('[chat-controller]', err) }
+      host._activeSseTask = null
+      host._activeAiStream?.destroy()
+      host._activeAiStream = null
+    }
+    host._manualStopSending = false
+    host.setData({
+      genieSending: true,
+      geniePreparingRequest: true,
+      genieAwaitingFirstVisibleToken: false,
+      inputCanSend: false,
     })
-    host._setMessages([])
-    return
-  }
-  if (host.data.fromHub) {
-    const online = await host._ensureOnlineForHubAction()
-    if (!online) return
-    host._hubViewingHistory = false
-    host._hubHasLeftListTop = false
-    host._hubHistoryRevealBlockedUntil = Date.now() + 1200
+  } finally {
+    host._sendPrepInFlight = false
   }
   const stripped = String(text || '').trim()
-  if (stripped) host._dismissHubPreamble(true)
-  if (!stripped) {
-    host.setData({
-      genieSending: false,
-      genieAwaitingFirstVisibleToken: false,
-      inputCanSend: computeComposerCanSend(host, host.data.inputValue),
-    })
-    return
-  }
-  console.log('[chat-detail] 发送消息，调用 /chat/message/send', stripped)
   let shouldSyncGenerationProgress =
     isSkinDiaryGenerationIntent(stripped) || isDeepReportGenerationIntent(stripped)
-  sseDiag.markSend()
-  host._genieLastSendAt = Date.now()
-  if (host._activeSseTask || host._activeAiStream) {
-    try {
-      host._activeSseTask?.abort()
-    } catch (err) { console.debug('[chat-controller]', err) }
-    host._activeSseTask = null
-    host._activeAiStream?.destroy()
-    host._activeAiStream = null
-  }
-  host._manualStopSending = false
-  host.setData({
-    genieSending: true,
-    geniePreparingRequest: true,
-    genieAwaitingFirstVisibleToken: false,
-    inputCanSend: false,
-  })
 
   let userMsg: ChatMessage
   let withAiPlaceholder: ChatMessage[]

@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"mojing-backend/internal/config"
+	"mojing-backend/internal/platform"
 )
 
 // RegisterWebSocketProxy 将 /connection/websocket 路由挂载到 Gin 引擎并反向代理至 Centrifugo 服务。
@@ -36,6 +37,7 @@ func RegisterWebSocketProxy(engine *gin.Engine, cfg config.Centrifuge) {
 	}
 	// 基于标准库 httputil.NewSingleHostReverseProxy 构建反向代理，Go 标准库原生支持 Upgrade: websocket 透传。
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	proxy.Transport = platform.SharedTransport()
 	defaultDirector := proxy.Director
 	proxy.Director = func(req *http.Request) {
 		defaultDirector(req)

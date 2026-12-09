@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+
+	"mojing-backend/internal/platform"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/tidwall/gjson"
@@ -131,9 +133,7 @@ func NewHTTPPublisher(apiURL, key string, timeout time.Duration, attempts int) *
 		timeout = 3 * time.Second
 	}
 	return &HTTPPublisher{
-		rest: resty.New().
-			SetBaseURL(strings.TrimSpace(apiURL)).
-			SetTimeout(timeout).
+		rest: platform.NewRestyClient(apiURL, timeout).
 			SetHeader("Content-Type", "application/json").
 			SetHeader("Authorization", "apikey "+key).
 			// 限制响应体最大读取 1 MiB（1 << 20 字节），防止异常上游响应打爆内存。

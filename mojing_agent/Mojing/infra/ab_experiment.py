@@ -252,8 +252,8 @@ async def load_experiments_dynamic(
         if ratio_raw is not None:
             try:
                 ratio = max(0.0, min(1.0, float(ratio_raw)))
-            except ValueError:
-                pass
+            except ValueError as exc:
+                logger.warning("invalid dynamic A/B ratio override for {}: {!r} ({})", exp.name, ratio_raw, exc)
         out.append(
             ExperimentConfig(
                 name=exp.name,

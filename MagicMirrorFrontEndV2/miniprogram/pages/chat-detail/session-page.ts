@@ -2155,6 +2155,19 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       clearTimeout(this._messageListMeasureTimer)
       this._messageListMeasureTimer = 0
     }
+    if (this._activeSseTask || this._activeAiStream) {
+      try {
+        this._activeSseTask?.abort()
+      } catch (err) { console.debug('[session-page] onHide abort sse', err) }
+      this._activeSseTask = null
+      this._activeAiStream?.destroy()
+      this._activeAiStream = null
+      this.setData({
+        genieSending: false,
+        geniePreparingRequest: false,
+        genieAwaitingFirstVisibleToken: false,
+      })
+    }
     this.stopGenerationProgressSubscription()
     // 页面隐藏时注销键盘监听，防止在其他页面误触发
     if (this._keyboardHeightHandler) {

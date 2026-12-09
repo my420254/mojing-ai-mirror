@@ -184,7 +184,10 @@ export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> 
                   retryAfterAuthRefresh(err)
                   return
                 }
-                if (options.onHttpError?.(res.statusCode)) return
+                if (options.onHttpError?.(res.statusCode)) {
+                  resolve()
+                  return
+                }
                 rejectWithError(err)
                 return
               }
@@ -268,6 +271,7 @@ export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> 
             captureNonSseText(chunk)
             parser.feed(chunk)
           } catch (err) {
+            try { task.abort() } catch (abortErr) { console.debug('[sse-stream] abort after chunk error', abortErr) }
             rejectWithError(err)
           }
         })

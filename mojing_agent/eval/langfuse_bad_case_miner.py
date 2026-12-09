@@ -149,7 +149,7 @@ def _fetch_recent_dialogue_traces(
 ) -> dict[str, dict[str, Any]]:
     from_iso = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     traces: dict[str, dict[str, Any]] = {}
-    with httpx.Client(auth=(public_key, secret_key), timeout=30.0) as hc:
+    with httpx.Client(auth=(public_key, secret_key), timeout=30.0, trust_env=False) as hc:
         cursor: str | None = None
         while len(traces) < limit:
             params: dict[str, Any] = {

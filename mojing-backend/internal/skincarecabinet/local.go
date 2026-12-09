@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -411,15 +412,21 @@ func scanProductRow(s pgx.Row) (*product, error) {
 		return nil, err
 	}
 	p.BackupQuantity = &backupQty
-	_ = json.Unmarshal([]byte(efficacyRaw), &p.EfficacyTags)
-	_ = json.Unmarshal([]byte(ingredientsRaw), &p.CoreIngredients)
+	if err := json.Unmarshal([]byte(efficacyRaw), &p.EfficacyTags); err != nil {
+		slog.Warn("skincarecabinet invalid efficacy_tags_json", "product_id", p.ID, "err", err)
+	}
+	if err := json.Unmarshal([]byte(ingredientsRaw), &p.CoreIngredients); err != nil {
+		slog.Warn("skincarecabinet invalid core_ingredients_json", "product_id", p.ID, "err", err)
+	}
 	if payload := gjson.Parse(payloadRaw); payload.IsObject() {
 		p.OpenedDate = payload.Get("opened_date").String()
 		p.OpenedExpiry = payload.Get("opened_expiry").String()
 		p.ExpirationDate = payload.Get("expiration_date").String()
 		p.StorageCond = payload.Get("storage_cond").String()
 		if risk := payload.Get("risk_ingredients"); risk.IsArray() {
-			_ = json.Unmarshal([]byte(risk.Raw), &p.RiskIngredients)
+			if err := json.Unmarshal([]byte(risk.Raw), &p.RiskIngredients); err != nil {
+				slog.Warn("skincarecabinet invalid risk_ingredients json", "product_id", p.ID, "err", err)
+			}
 		}
 	}
 	p.CreateTime = createdAt.Format(time.RFC3339)
