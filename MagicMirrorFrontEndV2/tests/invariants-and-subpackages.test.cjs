@@ -122,4 +122,13 @@ test('I5-wxml: 全仓 WXML 中所有 <wxs>/<include>/<import> 相对路径必须
     }
   }
   assert.deepEqual(missing, [], `Broken WXML relative references: ${missing.join(', ')}`)
+
+  // 微信 WCC 规范：<include> 会忽略被包含模板里的 <wxs>，因此 templates/*.wxml 严禁含 <wxs> 标签
+  const tplDir = path.join(root, 'templates')
+  if (fs.existsSync(tplDir)) {
+    for (const wxmlPath of walk(tplDir)) {
+      const content = fs.readFileSync(wxmlPath, 'utf8')
+      assert.ok(!/<wxs\b/.test(content), `Included template must not contain <wxs>: ${path.relative(root, wxmlPath)}`)
+    }
+  }
 })

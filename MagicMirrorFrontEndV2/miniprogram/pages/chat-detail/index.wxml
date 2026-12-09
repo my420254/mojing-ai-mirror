@@ -1,1 +1,2 @@
+<wxs src="../../utils/user-bubble.wxs" module="ud" />
 <include src="../../templates/chat-page.wxml" />
