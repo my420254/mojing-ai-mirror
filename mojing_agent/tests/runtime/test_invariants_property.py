@@ -201,3 +201,79 @@ def test_invariant_i8_cabinet_research_blocks_missing_or_ambiguous_brand(
     )
     assert res.ok is False
     assert "need_brand_clarification" in res.content
+
+
+@given(
+    cuts=st.lists(st.integers(min_value=1, max_value=9), min_size=1, max_size=30),
+)
+@settings(max_examples=25)
+def test_invariant_i6_stream_safety_gate_nonuniform_chunk_equivalence(
+    cuts: list[int],
+) -> None:
+    """I6-ext: Non-uniform arbitrary chunking must produce identical output to single-shot input."""
+    from Mojing.safety.stream_gate import StreamSafetyGate
+
+    canary = "MOJING_CANARY_9988"
+    payload = f"前置<<<UNTRUSTED source=\"x\">>>{canary}全反式维A酸禁用，别用维A酸乳膏和异维A酸<<<END_UNTRUSTED>>>尾声。"
+    ref_gate = StreamSafetyGate(canary)
+    expected = "".join(ref_gate.push(payload)) + ref_gate.finish()
+
+    gate = StreamSafetyGate(canary)
+    out: list[str] = []
+    pos = 0
+    idx = 0
+    while pos < len(payload):
+        step = cuts[idx % len(cuts)]
+        out.extend(gate.push(payload[pos : pos + step]))
+        pos += step
+        idx += 1
+    out.append(gate.finish())
+    assert "".join(out) == expected
+
+
+@given(full_loc=st.sampled_from(["深圳", "深圳市", "广东省深圳市", "广东 深圳"]))
+@settings(max_examples=8)
+def test_invariant_i7_weather_allows_qualified_city_when_mentioned(full_loc: str) -> None:
+    """I7-ext: Counterexample immunity — qualified province+city forms must pass when user mentioned the city."""
+    from Mojing.tools.weather import (
+        QueryWeatherTool,
+        reset_turn_authorized_location,
+        reset_turn_user_message,
+        set_turn_authorized_location,
+        set_turn_user_message,
+    )
+
+    called_locs: list[str] = []
+
+    class _StubWeather:
+        async def query(self, **kwargs: Any) -> dict[str, Any]:
+            called_locs.append(str(kwargs.get("location") or ""))
+            return {"ok": True, "location_query": kwargs.get("location"), "summary": "ok"}
+
+    tool = QueryWeatherTool(weather_service=_StubWeather())
+    loc_tok = set_turn_authorized_location(None)
+    msg_tok = set_turn_user_message("今天深圳紫外线强不强？")
+    try:
+        res = asyncio.run(tool.execute(location=full_loc))
+        assert res.ok is True
+        assert len(called_locs) == 1
+    finally:
+        reset_turn_user_message(msg_tok)
+        reset_turn_authorized_location(loc_tok)
+
+
+@given(n_waiters=st.integers(min_value=2, max_value=16))
+@settings(max_examples=15)
+def test_invariant_i4_session_guard_concurrent_mutual_exclusion(n_waiters: int) -> None:
+    """I4-ext: Under N concurrent contenders for the same session, strictly 1 acquires the lock."""
+    async def _run() -> None:
+        guard = SessionGuard(redis_client=None)
+        results = await asyncio.gather(
+            *(guard.acquire_session_lock("hot_session") for _ in range(n_waiters))
+        )
+        winners = [tok for ok, tok in results if ok]
+        assert len(winners) == 1
+        await guard.release_session_lock("hot_session", winners[0])
+        assert len(guard._local_locks) == 0
+
+    asyncio.run(_run())

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextvars import ContextVar, Token
 from typing import Annotated, Any, Literal
 
@@ -150,7 +151,9 @@ class QueryWeatherTool(Tool):
         resolved_location = resolve_weather_location_arg(raw_loc)
         auth_loc = _CURRENT_AUTHORIZED_LOCATION.get()
         turn_msg = _CURRENT_TURN_USER_MESSAGE.get()
-        loc_stem = resolved_location.rstrip("市区县省") or resolved_location
+        # 提取最细粒度行政区划名（如 "广东省深圳市" -> "深圳"），防止合法省市全称被误拦截
+        loc_parts = [p for p in re.split(r"[省市自治区特别行政区县,\s]+", resolved_location) if p]
+        loc_stem = (loc_parts[-1] if loc_parts else resolved_location).strip()
         guessed_city_without_mention = (
             auth_loc is None
             and isinstance(turn_msg, str)
