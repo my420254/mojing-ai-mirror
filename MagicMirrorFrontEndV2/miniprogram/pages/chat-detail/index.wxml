@@ -1,2 +1,18 @@
-<wxs src="../../utils/user-bubble.wxs" module="ud" />
+<wxs module="ud">
+var trimRe = getRegExp('^\\s+|\\s+$', 'g')
+function trim(s) {
+  if (s == null || s === '') return ''
+  return ('' + s).replace(trimRe, '')
+}
+function hasImage(item) {
+  return item.msgType === 'image' || !!item.imageUrl
+}
+function userText(item) {
+  var c = trim(item.content || '')
+  if (hasImage(item) && c === '[图片]') return ''
+  return c
+}
+module.exports.hasImage = hasImage
+module.exports.userText = userText
+</wxs>
 <include src="../../templates/chat-page.wxml" />
