@@ -1,6 +1,0 @@
-{
-  "component": true,
-  "usingComponents": {
-    "step-node": "../step-node/index"
-  }
-}
