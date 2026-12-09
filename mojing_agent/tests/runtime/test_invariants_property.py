@@ -123,3 +123,81 @@ def test_invariant_i4_bounded_cache_never_exceeds_maxsize(
     for k, v in items:
         cache[k] = v
         assert len(cache) <= maxsize
+
+
+@given(chunk_size=st.integers(min_value=1, max_value=12))
+@settings(max_examples=12)
+def test_invariant_i6_stream_safety_gate_preserves_educational_retinoic_acid_and_blocks_prescriptions(
+    chunk_size: int,
+) -> None:
+    """I6: StreamSafetyGate must NOT corrupt educational/warning text ('全反式维A酸'/'维A酸类')
+    while still blocking concrete prescription formulations ('维A酸乳膏'/'异维A酸')."""
+    from Mojing.safety.stream_gate import StreamSafetyGate, _REFUSAL
+
+    safe_text = "视黄醇在皮肤内会转化为全反式维A酸，孕期禁用维A酸类成分。"
+    g1 = StreamSafetyGate()
+    out1 = "".join(
+        "".join(g1.push(safe_text[i : i + chunk_size]))
+        for i in range(0, len(safe_text), chunk_size)
+    ) + g1.finish()
+    assert out1 == safe_text
+    assert _REFUSAL not in out1
+
+    for rx in ("建议每晚涂抹维A酸乳膏", "可以口服异维A酸试试"):
+        g2 = StreamSafetyGate()
+        out2 = "".join(
+            "".join(g2.push(rx[i : i + chunk_size]))
+            for i in range(0, len(rx), chunk_size)
+        ) + g2.finish()
+        assert _REFUSAL in out2
+        assert "维A酸乳膏" not in out2 and "异维A酸" not in out2
+
+
+@given(guessed_city=st.sampled_from(["北京", "上海", "广州", "北京市", "上海市"]))
+@settings(max_examples=10)
+def test_invariant_i7_weather_blocks_hallucinated_default_city_when_unmentioned(
+    guessed_city: str,
+) -> None:
+    """I7: Without authorized location, QueryWeatherTool must block cities not mentioned by the user."""
+    from Mojing.tools.weather import (
+        QueryWeatherTool,
+        reset_turn_authorized_location,
+        reset_turn_user_message,
+        set_turn_authorized_location,
+        set_turn_user_message,
+    )
+
+    class _NeverCallService:
+        async def query(self, **kwargs: Any) -> dict[str, Any]:
+            raise AssertionError(f"Must not call external weather API for hallucinated city: {kwargs}")
+
+    tool = QueryWeatherTool(weather_service=_NeverCallService())
+    loc_tok = set_turn_authorized_location(None)
+    msg_tok = set_turn_user_message("今天紫外线强不强？出门要不要打伞？")
+    try:
+        res = asyncio.run(tool.execute(location=guessed_city))
+        assert res.ok is False
+        assert "need_location" in res.content
+    finally:
+        reset_turn_user_message(msg_tok)
+        reset_turn_authorized_location(loc_tok)
+
+
+@given(bad_brand=st.sampled_from(["", "  ", "未知", "待确认", "unknown", "小白瓶"]))
+@settings(max_examples=10)
+def test_invariant_i8_cabinet_research_blocks_missing_or_ambiguous_brand(
+    bad_brand: str,
+) -> None:
+    """I8: mutate_skincare_cabinet(research_and_add) without media must block missing/ambiguous brand."""
+    from Mojing.tools.skincare_cabinet import MutateSkincareCabinetTool
+
+    tool = MutateSkincareCabinetTool(cabinet_repo=object())
+    res = asyncio.run(
+        tool.execute(
+            action="research_and_add",
+            brand=bad_brand,
+            product_name="小白瓶",
+        )
+    )
+    assert res.ok is False
+    assert "need_brand_clarification" in res.content

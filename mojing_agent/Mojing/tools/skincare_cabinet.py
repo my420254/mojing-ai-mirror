@@ -344,6 +344,24 @@ class MutateSkincareCabinetTool(Tool):
                 side_effect_buffer=side_effect_buffer,
             )
         if act == "research_and_add":
+            clean_brand = str(brand or "").strip()
+            clean_prod = str(product_name or "").strip()
+            if (
+                not media
+                and (
+                    not clean_brand
+                    or clean_brand.lower() in {"未知", "待确认", "无", "unknown", "none", "n/a"}
+                    or (clean_prod and clean_brand.lower() == clean_prod.lower())
+                )
+            ):
+                return json_tool_result(
+                    {
+                        "ok": False,
+                        "action": "need_brand_clarification",
+                        "reason": "missing_brand",
+                        "message_focus": "请问你想加入的这款产品具体是哪个品牌和完整名称呢？确认品牌后我再帮你添加到护肤柜。",
+                    }
+                )
             if self._image_repo is None:
                 return ToolResult(
                     content=json.dumps(

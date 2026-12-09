@@ -33,7 +33,9 @@ from Mojing.runtime.session_loop import (
 )
 from Mojing.tools.weather import (
     reset_turn_authorized_location,
+    reset_turn_user_message,
     set_turn_authorized_location,
+    set_turn_user_message,
 )
 
 _NEGATIVE_OR_CAUTION_RE = re.compile(
@@ -160,6 +162,8 @@ def _build_safe_failure_copy(outcome: Mapping[str, Any]) -> str:
         "ping_pong_tool_oscillation",
     }:
         return _TOOL_FALLBACK_COPY.get(tool_name, "这次操作还没有执行成功，请稍后再试。")
+    if reason == "missing_brand":
+        return "请问你想加入的这款产品具体是哪个品牌和完整名称呢？确认品牌后我再帮你添加到护肤柜。"
     raw_focus = str(outcome.get("message_focus") or "").strip()
     cleaned = _META_GUIDANCE_SEGMENT_RE.sub("", raw_focus).strip(" ，,；;。")
     if cleaned and not _has_positive_completion_claim(cleaned):
@@ -866,6 +870,7 @@ async def run_self_hosted_main_turn(
     turn_ctx: dict[str, Any],
 ) -> None:
     loc_token = set_turn_authorized_location(turn_ctx.get("authorized_location"))
+    msg_token = set_turn_user_message(message)
     try:
         await _execute_self_hosted_main_turn(
             message=message,
@@ -874,6 +879,7 @@ async def run_self_hosted_main_turn(
             turn_ctx=turn_ctx,
         )
     finally:
+        reset_turn_user_message(msg_token)
         reset_turn_authorized_location(loc_token)
 
 

@@ -28,6 +28,9 @@ _LOCATION_PLACEHOLDERS = frozenset(
 _CURRENT_AUTHORIZED_LOCATION: ContextVar[dict[str, Any] | None] = ContextVar(
     "mojing_current_authorized_location", default=None
 )
+_CURRENT_TURN_USER_MESSAGE: ContextVar[str | None] = ContextVar(
+    "mojing_current_turn_user_message", default=None
+)
 
 
 def set_turn_authorized_location(
@@ -38,6 +41,14 @@ def set_turn_authorized_location(
 
 def reset_turn_authorized_location(token: Token[dict[str, Any] | None]) -> None:
     _CURRENT_AUTHORIZED_LOCATION.reset(token)
+
+
+def set_turn_user_message(message: str | None) -> Token[str | None]:
+    return _CURRENT_TURN_USER_MESSAGE.set(message)
+
+
+def reset_turn_user_message(token: Token[str | None]) -> None:
+    _CURRENT_TURN_USER_MESSAGE.reset(token)
 
 
 def resolve_weather_location_arg(
@@ -137,9 +148,24 @@ class QueryWeatherTool(Tool):
     ) -> ToolResult:
         raw_loc = str(location or "").strip()
         resolved_location = resolve_weather_location_arg(raw_loc)
+        auth_loc = _CURRENT_AUTHORIZED_LOCATION.get()
+        turn_msg = _CURRENT_TURN_USER_MESSAGE.get()
+        loc_stem = resolved_location.rstrip("市区县省") or resolved_location
+        guessed_city_without_mention = (
+            auth_loc is None
+            and isinstance(turn_msg, str)
+            and bool(turn_msg.strip())
+            and bool(loc_stem)
+            and loc_stem.lower() not in turn_msg.lower()
+        )
         if (
-            raw_loc.lower() in _LOCATION_PLACEHOLDERS or "[已脱敏坐标]" in raw_loc
-        ) and resolved_location == raw_loc:
+            not raw_loc
+            or guessed_city_without_mention
+            or (
+                (raw_loc.lower() in _LOCATION_PLACEHOLDERS or "[已脱敏坐标]" in raw_loc)
+                and resolved_location == raw_loc
+            )
+        ):
             return ToolResult(
                 content=json.dumps(
                     {
