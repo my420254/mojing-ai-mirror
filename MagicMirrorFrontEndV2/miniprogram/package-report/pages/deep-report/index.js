@@ -426,7 +426,7 @@ Page({
       if (pages.length > 1) {
         wx.navigateBack({ complete: release })
       } else {
-        wx.switchTab({ url: '/pages/skin-status/index', complete: release })
+        wx.switchTab({ url: '/pages/deep-report-tab/index', complete: release })
       }
     })
   },

@@ -20,11 +20,10 @@ Component({
       const path = String(e.currentTarget.dataset.path || '')
       const index = Number(e.currentTarget.dataset.index)
       if (!path) return
-      // 即时触控反馈，0延迟点亮目标Tab
-      if (Number.isFinite(index) && index >= 0) {
+      const switched = switchHubTab(path)
+      if (switched && Number.isFinite(index) && index >= 0 && index !== this.data.selected) {
         this.setData({ selected: index })
       }
-      switchHubTab(path)
     },
   },
 })

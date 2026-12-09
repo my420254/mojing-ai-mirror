@@ -143,17 +143,23 @@ Page({
    * 兼容旧链接：`?step=activate` / `?from=profile` 已迁至 `pages/activate/index`
    */
   onLoad(options: Record<string, string | undefined>) {
+    const deferNav = (fn: () => void) => {
+      if (typeof wx.nextTick === 'function') {
+        wx.nextTick(fn)
+      } else {
+        setTimeout(fn, 0)
+      }
+    }
     if (USE_LOCAL_PRIVATE_MODE) {
-      wx.switchTab({ url: '/pages/chat-detail/index' })
+      deferNav(() => wx.switchTab({ url: '/pages/chat-detail/index' }))
       return
     }
     if (options.step === 'activate' || options.from === 'profile') {
       const parts: string[] = []
       if (options.from) parts.push(`from=${encodeURIComponent(options.from)}`)
       if (options.step) parts.push(`step=${encodeURIComponent(options.step)}`)
-      wx.redirectTo({
-        url: `/pages/activate/index${parts.length ? '?' + parts.join('&') : ''}`,
-      })
+      const target = `/pages/activate/index${parts.length ? '?' + parts.join('&') : ''}`
+      deferNav(() => wx.redirectTo({ url: target }))
       return
     }
   },

@@ -54,22 +54,46 @@ test('pickInitialSkinDiaryRecord prefers today and falls back to latest', () => 
   assert.equal(pickedLatest.record.historyRecordId, '3')
 })
 
-test('skin-diary-tab marks and consumes one-shot TabBar revisit reset', () => {
-  const storage = new Map()
+test('hub-tab-nav skips redundant switchTab on same tab, invokes onTabItemReTap, and locks concurrent switches', () => {
+  const switched = []
+  let pendingComplete = null
+  let reTapCount = 0
+
   global.wx = {
-    setStorageSync: (k, v) => storage.set(k, v),
-    getStorageSync: (k) => storage.get(k),
-    removeStorageSync: (k) => storage.delete(k),
-    switchTab: () => {},
+    setStorageSync: () => {},
+    getStorageSync: () => 'tok',
+    removeStorageSync: () => {},
+    showToast: () => {},
+    reLaunch: () => {},
+    switchTab: (opt) => {
+      switched.push(opt.url)
+      pendingComplete = opt.complete
+    },
   }
-  global.getCurrentPages = () => [{ route: 'pages/chat-detail/index' }]
+  global.getCurrentPages = () => [
+    {
+      route: 'pages/skin-diary/index',
+      onTabItemReTap: () => {
+        reTapCount += 1
+      },
+    },
+  ]
 
-  const tabUtil = loadTsModule('miniprogram/utils/skin-diary-tab.ts')
-  assert.equal(typeof tabUtil.markSkinDiaryTabBarResetPending, 'function')
-  assert.equal(typeof tabUtil.takeSkinDiaryTabBarResetPending, 'function')
+  const nav = loadTsModule('miniprogram/utils/hub-tab-nav.ts')
 
-  assert.equal(tabUtil.takeSkinDiaryTabBarResetPending(), false)
-  tabUtil.markSkinDiaryTabBarResetPending()
-  assert.equal(tabUtil.takeSkinDiaryTabBarResetPending(), true)
-  assert.equal(tabUtil.takeSkinDiaryTabBarResetPending(), false)
+  // 1. Re-tapping current skin-diary tab must NOT invoke wx.switchTab, and must trigger onTabItemReTap
+  assert.equal(nav.switchHubTab('/pages/skin-diary/index'), true)
+  assert.deepEqual(switched, [])
+  assert.equal(reTapCount, 1)
+
+  // 2. Switching to another tab invokes wx.switchTab once; concurrent tap before complete is blocked
+  assert.equal(nav.switchHubTab('/pages/deep-report-tab/index'), true)
+  assert.equal(nav.switchHubTab('/pages/profile/index'), false)
+  assert.deepEqual(switched, ['/pages/deep-report-tab/index'])
+
+  // 3. After complete fires, switching back to skin-diary succeeds cleanly
+  pendingComplete()
+  global.getCurrentPages = () => [{ route: 'pages/deep-report-tab/index' }]
+  assert.equal(nav.switchHubTab('/pages/skin-diary/index'), true)
+  assert.deepEqual(switched, ['/pages/deep-report-tab/index', '/pages/skin-diary/index'])
 })

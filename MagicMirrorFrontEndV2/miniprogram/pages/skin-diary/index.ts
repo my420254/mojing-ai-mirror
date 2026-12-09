@@ -10,7 +10,6 @@ import {
   consumeSkinDiaryReturnTabRoute,
   DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE,
   syncCustomTabBarForPage,
-  takeSkinDiaryTabBarResetPending,
 } from '../../utils/skin-diary-tab'
 import { getSafeWindowInfo } from '../../utils/window-metrics'
 import { trackPageContentReady } from '../../utils/behavior-tracker'
@@ -338,19 +337,23 @@ Page({
       void this._loadDiary()
       return
     }
-    if (takeSkinDiaryTabBarResetPending() && !this.data.loading) {
-      if (this.data.recordContext !== 'today' && this.data.recordContext !== 'latest_fallback') {
-        this.setData({ loading: true, error: '' })
-        void this._loadDiary()
-        return
-      }
-    }
-    if (!this.data.diary && !this.data.loading && !this.data.error) {
+    if (!this.data.diary && this.data.selectedMode !== 'no_record' && !this.data.loading && !this.data.error) {
       this.setData({ loading: true })
       void this._loadDiary()
       return
     }
     void this._reloadIfLatestChanged()
+  },
+
+  /** 已在「肌肤」Tab 页时再次点击底栏「肌肤」图标：平滑回顶并复位到今日默认视图。 */
+  onTabItemReTap() {
+    if (typeof wx.pageScrollTo === 'function') {
+      wx.pageScrollTo({ scrollTop: 0, duration: 200 })
+    }
+    if (!this.data.loading && this._selectedDateKey && this._selectedDateKey !== localDiaryDateKey()) {
+      this.setData({ loading: true, error: '' })
+      void this._loadDiary()
+    }
   },
 
   async _reloadIfLatestChanged() {
