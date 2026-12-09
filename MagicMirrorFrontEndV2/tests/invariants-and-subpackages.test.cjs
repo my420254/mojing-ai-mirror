@@ -93,3 +93,33 @@ test('I4: sse-stream 在 onChunkReceived 抛错时必须调用 task.abort() 防�
   )
   assert.equal(aborted, true)
 })
+
+test('I5-wxml: 全仓 WXML 中所有 <wxs>/<include>/<import> 相对路径必须在物理文件系统存在', () => {
+  const root = path.resolve(__dirname, '../miniprogram')
+  const walk = (dir) => {
+    const out = []
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name)
+      if (ent.isDirectory()) out.push(...walk(full))
+      else if (ent.isFile() && ent.name.endsWith('.wxml')) out.push(full)
+    }
+    return out
+  }
+  const refRe = /<(?:wxs|include|import)\b[^>]*\bsrc=["']([^"']+)["']/g
+  const missing = []
+  for (const wxmlPath of walk(root)) {
+    const content = fs.readFileSync(wxmlPath, 'utf8')
+    let m
+    while ((m = refRe.exec(content)) !== null) {
+      const src = m[1].trim()
+      if (!src || src.startsWith('http')) continue
+      const target = src.startsWith('/')
+        ? path.join(root, src.slice(1))
+        : path.resolve(path.dirname(wxmlPath), src)
+      if (!fs.existsSync(target)) {
+        missing.push(`${path.relative(root, wxmlPath)} -> ${src}`)
+      }
+    }
+  }
+  assert.deepEqual(missing, [], `Broken WXML relative references: ${missing.join(', ')}`)
+})
