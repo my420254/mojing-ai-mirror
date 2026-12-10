@@ -66,11 +66,6 @@ import {
   toggleChatPhoto,
 } from './controllers/image-preview-controller'
 import {
-  beginVoiceTouch,
-  endVoiceTouch,
-  handleRecorderStop,
-} from './controllers/voice-recorder-controller'
-import {
   applyComposerKeyboardHeight,
   clearComposerKeyboardGeometry,
   handleComposerInputFocus,
@@ -318,10 +313,6 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _genieLastSendAt: 0,
   /** 防止连续点开多张图时异步 getImageInfo 乱序写回 */
   _previewOpenToken: '',
-  _recorderManager: null as WechatMiniprogram.RecorderManager | null,
-  _voiceFingerDown: false,
-  _voiceRecordStarted: false,
-  _voiceStartPending: false,
   _activeSseTask: null as WechatMiniprogram.RequestTask | null,
   _activeAiStream: null as AiProtocolStreamHandle | null,
   _serverHubCards: [] as HubFunctionCardView[],
@@ -696,45 +687,6 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         void this.loadDeepReportHistory()
       })
     }
-
-    const rm = wx.getRecorderManager()
-    this._recorderManager = rm
-    rm.onStart(() => {
-      if (this._isUnloading || !this._pageVisible) return
-      if (!this._voiceFingerDown) {
-        try {
-          rm.stop()
-        } catch (err) { console.debug('[session-page]', err) }
-        return
-      }
-      this._voiceRecordStarted = true
-      this._voiceStartPending = false
-      this.setData({ voiceRecording: true })
-      wx.showToast({ title: '正在录音…', icon: 'none', duration: 60000 })
-    })
-    rm.onStop((res) => {
-      if (this._isUnloading || !this._pageVisible) return
-      this._onRecorderManagerStop(res)
-    })
-    rm.onError((err) => {
-      if (this._isUnloading || !this._pageVisible) return
-      console.error('[chat-detail] RecorderManager.onError', err)
-      wx.hideToast()
-      this._voiceRecordStarted = false
-      this._voiceStartPending = false
-      this.setData({ voiceRecording: false })
-      const msg = err && typeof (err as WechatMiniprogram.GeneralCallbackResult).errMsg === 'string'
-        ? (err as WechatMiniprogram.GeneralCallbackResult).errMsg
-        : ''
-      const title =
-        /not support|不支持|fail system|interrupted|operate.*too\s*frequent/i.test(msg)
-          ? '当前机型请尝试松手稍等再录'
-          : /auth|deny|permission|authorize/i.test(msg)
-            ? '请允许麦克风权限后重试'
-            : '录音失败，请长按麦克风说话'
-      wx.showToast({ title, icon: 'none' })
-    })
-
   },
 
   onReady() {
@@ -1385,48 +1337,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._hardwareRefreshGuard.invalidate()
     this.stopGenerationProgressSubscription()
     wx.hideToast()
-    try {
-      if (this._voiceRecordStarted && this._recorderManager) {
-        this._recorderManager.stop()
-      }
-    } catch (err) { console.debug('[session-page]', err) }
-    this._voiceRecordStarted = false
-    this._voiceFingerDown = false
-    this._voiceStartPending = false
     if (this._keyboardHeightHandler) {
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
       this._keyboardHeightHandler = null
     }
     this._resetComposerKeyboardInset()
     this._teardownRealtimeListeners()
-  },
-
-  _onRecorderManagerStop(res: { tempFilePath: string; duration: number; fileSize?: number }) {
-    handleRecorderStop(this, res)
-  },
-
-  /**
-   * TODO：将本地录音交给后端 STT 或直接随会话发送。
-   * - 上传：`ChatApi.uploadVoice({ filePath, duration: 秒, sessionId })` → `POST /chat/voice/upload`
-   * - 发消息：`ChatApi.sendMessageStream({ sessionId, messageType: 'voice', voiceUrl, voiceDuration, content? })`
-   * - 若接口返回 `voiceText`，可像文本一样展示或再发给 Agent
-   */
-  handleVoiceRecord(_tempFilePath: string, _durationMs: number) {
-    // 对接后端前无 UI；需要联调时删除下方 void 并接入上传 / SSE
-    void _tempFilePath
-    void _durationMs
-  },
-
-  onVoiceTouchStart() {
-    beginVoiceTouch(this)
-  },
-
-  onVoiceTouchEnd() {
-    endVoiceTouch(this)
-  },
-
-  onVoiceTouchCancel() {
-    this.onVoiceTouchEnd()
   },
 
   /**

@@ -653,26 +653,6 @@ function normalizeMediaAssetResponse(resp: ApiResponse<unknown>): ApiResponse<Ch
   }
 }
 
-function mediaObjectKey(kind: 'image' | 'voice', filePath: string, sessionId?: string): string {
-  const cleanName = String(filePath || '')
-    .split(/[\\/]/)
-    .pop()
-    ?.replace(/[^\w.-]+/g, '_') || `${Date.now()}`
-  return `app-chat/${sessionId || 'sessionless'}/${kind}/${Date.now()}-${cleanName}`
-}
-
-function inferMimeType(kind: 'image' | 'voice', filePath: string): string {
-  const lower = String(filePath || '').toLowerCase()
-  if (kind === 'voice') {
-    if (lower.endsWith('.mp3')) return 'audio/mpeg'
-    if (lower.endsWith('.wav')) return 'audio/wav'
-    return 'audio/mp4'
-  }
-  if (lower.endsWith('.png')) return 'image/png'
-  if (lower.endsWith('.webp')) return 'image/webp'
-  return 'image/jpeg'
-}
-
 // ---------------------------------------------------------------------------
 // 已登录用户 — ChatApi
 // ---------------------------------------------------------------------------
@@ -972,45 +952,6 @@ export const ChatApi = {
       },
     })
     return normalizeMediaAssetResponse(uploaded as ApiResponse<unknown>)
-  },
-
-  /**
-   * POST /mojing/media/assets — 为语音消息创建媒体资产，返回稳定 URL。
-   */
-  uploadVoice(options: {
-    filePath: string
-    duration?: number
-    sessionId?: string
-  }): Promise<ApiResponse<ChatVoiceUploadRespVO>> {
-    const { filePath, duration, sessionId } = options
-    if (!filePath) {
-      return Promise.reject(new Error('filePath is required'))
-    }
-    return request<Record<string, unknown>>({
-      url: MOJING_MEDIA_ASSETS_PATH,
-      method: 'POST',
-      data: {
-        source_type: 'app_chat_upload',
-        media_type: 'voice',
-        object_key: mediaObjectKey('voice', filePath, sessionId),
-        mime_type: inferMimeType('voice', filePath),
-      },
-      timeout: CHAT_JSON_TIMEOUT_MS,
-      custom: {
-        showLoading: false,
-        showError: false,
-        auth: true,
-      },
-    }).then((resp) => {
-      const media = normalizeMediaAssetResponse(resp)
-      return {
-        ...resp,
-        data: {
-          voiceUrl: media.data?.imageUrl || '',
-          duration,
-        },
-      }
-    })
   },
 
   /**

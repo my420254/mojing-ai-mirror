@@ -108,7 +108,7 @@ Page({
     /** 无 token 时展示未登录态（Figma 870:15299），有 token 展示精灵档案 */
     isLoggedIn: false,
     guestAvatarSrc: PROFILE_GUEST_AVATAR_SRC,
-    /** 与后端一致前默认为关；TODO: onShow 中请求用户信息拉取服务端开关 */
+    /** 默认为关；onShow 中通过 refreshMemberBriefFromServer 同步服务端 subscribe_message_notify */
     notifyOn: false,
     /** 防止重复点击；异步流程中禁用 switch */
     notifySwitchBusy: false,
