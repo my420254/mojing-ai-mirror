@@ -25,7 +25,6 @@ test('buildMiniprogramNpm removes stale vendor dir and packs official miniprogra
       'text-encoding-utf-8',
       'dayjs',
       'mitt',
-      'towxml',
     ]) {
       assert.equal(
         res.packedDirs.includes(pkg),
@@ -38,6 +37,11 @@ test('buildMiniprogramNpm removes stale vendor dir and packs official miniprogra
         `expected ${pkg}/index.js inside miniprogram_npm`,
       )
     }
+    assert.equal(
+      res.packedDirs.includes('towxml'),
+      false,
+      'towxml belongs in package-report subpackage, not main-package miniprogram_npm',
+    )
   } finally {
     fs.rmSync(tmpOut, { recursive: true, force: true })
   }

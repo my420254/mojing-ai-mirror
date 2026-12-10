@@ -55,4 +55,5 @@
     <button class="batch-action batch-delete" disabled="{{batchBusy}}" bindtap="onInlineBatchDelete">移出护肤柜</button>
   </view>
   <product-detail-modal id="product-detail-modal" visible="{{productDetailModalVisible}}" product-id="{{productDetailModalProductId}}" bind:close="onProductDetailModalClose" bind:updated="onProductDetailUpdated" />
+  <privacy-popup />
 </view>

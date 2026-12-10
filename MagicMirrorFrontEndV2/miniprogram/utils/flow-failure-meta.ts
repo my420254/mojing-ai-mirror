@@ -4,7 +4,7 @@
  * 编号与按钮（主按钮 / 联系客服 / 第三按钮）：
  * - 01 scan：重新扫码；联系客服
  * - 02 provisioning：与 05 同文案（Figma 1613:1280）— 独立失败页 scene=provisioning；WiFi 配网页失败现与 bind-result 一样用 05
- * - 03 upload：重新上传；联系客服；稍后再试 — 跳转：`/pages/flow-failure/index?scene=upload&desc=...`
+ * - 03 upload：重新上传；联系客服；稍后再试 — 跳转：`/package-device/pages/flow-failure/index?scene=upload&desc=...`
  * - 04 analysis：重新分析；联系客服；稍后再试 — `scene=analysis`
  * - 05 device_connect：我再试一次；联系客服；重新添加 — bind-result、WiFi 配网失败弹窗 / 与 02 同一套文字稿
  *

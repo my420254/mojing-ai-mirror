@@ -96,7 +96,7 @@ Page({
           .then((text) => {
             if (!text) {
               wx.redirectTo({
-                url: `/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent('未识别到有效二维码，可换一张图或改用相机扫描。')}`,
+                url: `/package-device/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent('未识别到有效二维码，可换一张图或改用相机扫描。')}`,
               })
               return
             }
@@ -105,7 +105,7 @@ Page({
           .catch((e) => {
             console.error('[scan] album decode', e)
             wx.redirectTo({
-              url: `/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent('图片识别失败，请重试或改用相机扫描。')}`,
+              url: `/package-device/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent('图片识别失败，请重试或改用相机扫描。')}`,
             })
           })
           .finally(() => {
@@ -174,7 +174,7 @@ Page({
       console.warn('[Scan] 非魔镜配网码，已忽略内容:', raw.length > 200 ? `${raw.slice(0, 200)}…` : raw)
       scanBusy = false
       wx.redirectTo({
-        url: `/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent(
+        url: `/package-device/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent(
           '请扫描魔镜设备上的配网二维码（需包含设备与 IP 等信息）。当前二维码不是有效的配网码。',
         )}`,
       })
@@ -190,7 +190,7 @@ Page({
 
     scanLeavingAfterSuccessfulParse = true
     wx.navigateTo({
-      url: '/pages/bind-mirror/index',
+      url: '/package-device/pages/bind-mirror/index',
       fail: () => {
         scanLeavingAfterSuccessfulParse = false
         scanBusy = false

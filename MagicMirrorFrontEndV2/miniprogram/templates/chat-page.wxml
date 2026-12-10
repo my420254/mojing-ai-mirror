@@ -867,4 +867,5 @@
     bind:agreement="goLoginAgreement"
     bind:privacy="goLoginPrivacy"
   />
+  <privacy-popup />
 </view>

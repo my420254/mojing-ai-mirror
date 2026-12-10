@@ -68,7 +68,7 @@ function loadBindMirrorPage() {
   }
 
   const pairingPath = path.join(root, 'miniprogram/api/pairing.ts')
-  const pagePath = path.join(root, 'miniprogram/pages/bind-mirror/index.ts')
+  const pagePath = path.join(root, 'miniprogram/package-device/pages/bind-mirror/index.ts')
   delete require.cache[require.resolve(pairingPath)]
   delete require.cache[require.resolve(pagePath)]
   const pairingApi = require(pairingPath).default

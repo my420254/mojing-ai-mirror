@@ -64,4 +64,5 @@
       </view>
     </view>
   </scroll-view>
+  <privacy-popup />
 </view>

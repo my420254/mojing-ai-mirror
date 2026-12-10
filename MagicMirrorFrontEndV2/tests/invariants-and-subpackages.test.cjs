@@ -132,3 +132,57 @@ test('I5-wxml: 全仓 WXML 中所有 <wxs>/<include>/<import> 相对路径必须
     }
   }
 })
+
+test('I6-wechat-quality: lazyCodeLoading、隐私合规、分包、图片 <= 200KB、主包无冗余 towxml', () => {
+  const root = path.resolve(__dirname, '..')
+  const appJson = JSON.parse(fs.readFileSync(path.join(root, 'miniprogram/app.json'), 'utf8'))
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+
+  assert.equal(appJson.lazyCodeLoading, 'requiredComponents')
+  assert.equal(appJson.__usePrivacyCheck__, true)
+  assert.equal(appJson.usingComponents['privacy-popup'], '/components/privacy-popup/index')
+  assert.ok(!pkgJson.dependencies.towxml, 'towxml should stay in package-report only, not root dependencies')
+
+  const subRoots = (appJson.subpackages || []).map((s) => s.root)
+  assert.ok(subRoots.includes('package-device'), 'package-device subpackage must exist')
+
+  const imgDir = path.join(root, 'miniprogram/assets/images')
+  const sumBytes = (dir) => {
+    let total = 0
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name)
+      if (ent.isDirectory()) total += sumBytes(full)
+      else total += fs.statSync(full).size
+    }
+    return total
+  }
+  const imgBytes = sumBytes(imgDir)
+  assert.ok(imgBytes <= 200 * 1024, `assets/images total ${(imgBytes / 1024).toFixed(1)}KB exceeds 200KB`)
+})
+
+test('I7-privacy-auth: onNeedPrivacyAuthorization 队列正确分发并 resolve 同意/拒绝', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../miniprogram/utils/privacy-auth.ts'), 'utf8')
+  const output = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText
+  const exports = {}
+  let triggerAuth = null
+  const wxMock = {
+    getPrivacySetting: ({ success }) => success({ needAuthorization: true, privacyContractName: '《魔镜隐私指引》' }),
+    onNeedPrivacyAuthorization: (cb) => { triggerAuth = cb },
+  }
+  new Function('exports', 'wx', output)(exports, wxMock)
+
+  const seen = []
+  const unregister = exports.registerPrivacyPopupListener((name) => seen.push(name))
+  assert.equal(typeof triggerAuth, 'function')
+
+  const resolved = []
+  triggerAuth((res) => resolved.push(res))
+  assert.deepEqual(seen, ['《魔镜隐私指引》'])
+
+  exports.resolvePendingPrivacyAuthorizations('agree', 'privacy-agree-btn')
+  assert.deepEqual(resolved, [{ event: 'agree', buttonId: 'privacy-agree-btn' }])
+
+  unregister()
+})

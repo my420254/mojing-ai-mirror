@@ -133,7 +133,7 @@ Page({
   async _routeAfterLoginCheck() {
     const bindStatus = await getBindStatusForEntry()
     if (bindStatus === 'unbound') {
-      wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+      wx.redirectTo({ url: '/package-device/pages/provisioning-choice/index' })
       return
     }
     wx.switchTab({ url: '/pages/chat-detail/index' })

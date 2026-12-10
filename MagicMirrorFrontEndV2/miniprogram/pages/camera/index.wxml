@@ -56,4 +56,5 @@
       />
     </cover-view>
   </cover-view>
+  <privacy-popup />
 </view>

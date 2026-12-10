@@ -17,6 +17,7 @@ import {
   trackAppHidden,
   trackAppShown,
 } from './utils/behavior-tracker'
+import { ensurePrivacyAuthListenerInstalled } from './utils/privacy-auth'
 
 installPageBehaviorTracking()
 
@@ -25,7 +26,7 @@ const ACCOUNT_GUARD_SKIP_ROUTES = new Set([
   'pages/onboard/index',
   'pages/activate/index',
   'pages/phone-login/index',
-  'pages/legal/index',
+  'package-profile/pages/legal/index',
 ])
 
 function relaunchSplashIfNeeded() {
@@ -48,6 +49,7 @@ function relaunchSplashIfNeeded() {
 App<IAppOption>({
   globalData: {},
   onLaunch() {
+    ensurePrivacyAuthListenerInstalled()
     setLocalGatewayUnavailableFallback(false)
     setHttpBaseUrl(resolveHttpBaseUrl())
 

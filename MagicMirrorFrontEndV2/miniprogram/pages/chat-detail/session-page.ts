@@ -2223,11 +2223,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   goLoginAgreement() {
-    wx.navigateTo({ url: '/pages/legal/index?type=agreement' })
+    wx.navigateTo({ url: '/package-profile/pages/legal/index?type=agreement' })
   },
 
   goLoginPrivacy() {
-    wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
+    wx.navigateTo({ url: '/package-profile/pages/legal/index?type=privacy' })
   },
 
   /**
@@ -3041,7 +3041,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   goHistory() {
     this.setData({ showMenu: false })
-    wx.navigateTo({ url: '/pages/report-history/index' })
+    wx.navigateTo({ url: '/package-report/pages/report-history/index' })
   },
 
   handleOpenHistory() {
@@ -3119,7 +3119,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
     this.setData({ showDeviceList: false })
     wx.navigateTo({
-      url: `/pages/device-detail/index?name=${name}&deviceId=${deviceId}`,
+      url: `/package-device/pages/device-detail/index?name=${name}&deviceId=${deviceId}`,
     })
   },
 

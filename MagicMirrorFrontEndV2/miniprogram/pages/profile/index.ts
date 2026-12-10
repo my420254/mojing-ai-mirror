@@ -360,15 +360,15 @@ Page({
   },
 
   goLoginAgreement() {
-    wx.navigateTo({ url: '/pages/legal/index?type=agreement' })
+    wx.navigateTo({ url: '/package-profile/pages/legal/index?type=agreement' })
   },
 
   goLoginPrivacy() {
-    wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
+    wx.navigateTo({ url: '/package-profile/pages/legal/index?type=privacy' })
   },
-  goProfile() { this._navigateWithGuard('/pages/profile-edit/index') },
+  goProfile() { this._navigateWithGuard('/package-profile/pages/profile-edit/index') },
   goDevice() {
-    this._navigateWithGuard('/pages/device-manage/index')
+    this._navigateWithGuard('/package-device/pages/device-manage/index')
   },
   onEmptyDeviceTap() {
     if (this.data.deviceOverviewError) {
@@ -382,7 +382,7 @@ Page({
       this.goLogin()
       return
     }
-    this._navigateWithGuard('/pages/bind-mirror/index', '无法打开绑定页')
+    this._navigateWithGuard('/package-device/pages/bind-mirror/index', '无法打开绑定页')
   },
   onEditName() {
     const deviceId = this.data.primaryDeviceId

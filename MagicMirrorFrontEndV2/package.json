@@ -31,7 +31,6 @@
     "eventsource-parser": "^0.1.0",
     "miniprogram-request": "^5.3.0",
     "mitt": "^3.0.1",
-    "text-encoding-utf-8": "^1.0.2",
-    "towxml": "^3.0.6"
+    "text-encoding-utf-8": "^1.0.2"
   }
 }

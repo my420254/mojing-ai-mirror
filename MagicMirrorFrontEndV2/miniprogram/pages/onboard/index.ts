@@ -57,7 +57,7 @@ Page({
     }
     const bindStatus = await getBindStatusForEntry()
     if (bindStatus === 'unbound') {
-      wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+      wx.redirectTo({ url: '/package-device/pages/provisioning-choice/index' })
       return
     }
     wx.switchTab({ url: '/pages/chat-detail/index' })
@@ -97,11 +97,11 @@ Page({
   },
 
   goLoginAgreement() {
-    wx.navigateTo({ url: '/pages/legal/index?type=agreement' })
+    wx.navigateTo({ url: '/package-profile/pages/legal/index?type=agreement' })
   },
 
   goLoginPrivacy() {
-    wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
+    wx.navigateTo({ url: '/package-profile/pages/legal/index?type=privacy' })
   },
 
   onDockChat() {

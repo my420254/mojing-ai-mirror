@@ -53,7 +53,7 @@ function loadWifiSetupPage(scanWifi) {
   }
 
   const tcpPath = path.join(root, 'miniprogram/utils/tcp-client.ts')
-  const pagePath = path.join(root, 'miniprogram/pages/wifi-setup/index.ts')
+  const pagePath = path.join(root, 'miniprogram/package-device/pages/wifi-setup/index.ts')
   delete require.cache[require.resolve(tcpPath)]
   delete require.cache[require.resolve(pagePath)]
 

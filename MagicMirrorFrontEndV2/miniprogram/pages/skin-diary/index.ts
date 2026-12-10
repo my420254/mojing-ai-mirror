@@ -288,21 +288,8 @@ Page({
     displayChips: [],
     sourceImageUrls: [],
     sourceImageUrl: '',
-    // 临时前端占位：dailyAdvice 接口接入后，以按日记录返回的数据替换此列表。
-    dailyAdviceItems: [
-      {
-        type: 'sleep',
-        icon: '☾',
-        title: '今晚尽量在23:30前休息',
-        description: '近几次泛红波动与晚睡时间重合。',
-      },
-      {
-        type: 'sun',
-        icon: '☀',
-        title: '明天外出记得补涂防晒',
-        description: '预计紫外线较强，建议中午补涂一次。',
-      },
-    ],
+    // dailyAdvice 接口接入前保持空列表，避免展示写死的假建议。
+    dailyAdviceItems: [],
     skeletonSteps: [0, 1, 2, 3],
     previewImages: [],
     previewCurrent: 0,

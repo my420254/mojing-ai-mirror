@@ -1,0 +1,19 @@
+<view wx:if="{{visible}}" class="privacy-mask" catchtouchmove="true">
+  <view class="privacy-card">
+    <text class="privacy-title">用户隐私保护提示</text>
+    <view class="privacy-body">
+      <text>在你使用定位、拍照/相册上传等能力前，请先阅读并同意</text>
+      <text class="privacy-link" bindtap="onOpenContract">{{contractName}}</text>
+      <text>。如你同意，我们将严格按指引收集与使用相关信息。</text>
+    </view>
+    <view class="privacy-actions">
+      <button class="privacy-btn privacy-btn--cancel" bindtap="onDisagree">暂不同意</button>
+      <button
+        id="privacy-agree-btn"
+        class="privacy-btn privacy-btn--agree"
+        open-type="agreePrivacyAuthorization"
+        bindagreeprivacyauthorization="onAgree"
+      >同意并继续</button>
+    </view>
+  </view>
+</view>

@@ -18,6 +18,6 @@ Page({
     this.setData({ statusBarHeight: getSafeWindowInfo().statusBarHeight })
   },
   goBack() { wx.navigateBack() },
-  goAgreement() { wx.navigateTo({ url: '/pages/legal/index?type=agreement' }) },
-  goPrivacy() { wx.navigateTo({ url: '/pages/legal/index?type=privacy' }) },
+  goAgreement() { wx.navigateTo({ url: '/package-profile/pages/legal/index?type=agreement' }) },
+  goPrivacy() { wx.navigateTo({ url: '/package-profile/pages/legal/index?type=privacy' }) },
 })

@@ -55,7 +55,7 @@ function loadDeviceManagePage(cleanupStatus, connected = true) {
   }
 
   const apiPath = path.join(root, 'miniprogram/api/device.ts')
-  const pagePath = path.join(root, 'miniprogram/pages/device-manage/index.ts')
+  const pagePath = path.join(root, 'miniprogram/package-device/pages/device-manage/index.ts')
   delete require.cache[require.resolve(pagePath)]
   const deviceApi = require(apiPath).default
   deviceApi.unbindDevice = async (backendDeviceId) => {
@@ -122,7 +122,7 @@ test('设备未回成功时只显示云端已解绑，不冒充硬件清理成�
 })
 
 test('设备管理页在线和离线状态都提供明确的解绑入口', () => {
-  const view = fs.readFileSync(path.join(root, 'miniprogram/pages/device-manage/index.wxml'), 'utf8')
+  const view = fs.readFileSync(path.join(root, 'miniprogram/package-device/pages/device-manage/index.wxml'), 'utf8')
   const api = fs.readFileSync(path.join(root, 'miniprogram/api/device.ts'), 'utf8')
 
   assert.match(view, /catchtap="onUnbind"/)

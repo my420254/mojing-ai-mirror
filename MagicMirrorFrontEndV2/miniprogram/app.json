@@ -11,18 +11,8 @@
     "pages/onboard/index",
     "pages/activate/index",
     "pages/phone-login/index",
-    "pages/provisioning-choice/index",
-    "pages/legal/index",
-    "pages/bind-mirror/index",
-    "pages/wifi-setup/index",
-    "pages/bind-result/index",
     "pages/generation-progress/index",
     "pages/camera/index",
-    "pages/report-history/index",
-    "pages/profile-edit/index",
-    "pages/device-manage/index",
-    "pages/device-detail/index",
-    "pages/flow-failure/index",
     "pages/skin-diary/calendar/index",
     "pages/skin-diary/detail/index",
     "pages/skin-diary/task/index",
@@ -37,11 +27,25 @@
       ]
     },
     {
+      "root": "package-device",
+      "pages": [
+        "pages/provisioning-choice/index",
+        "pages/bind-mirror/index",
+        "pages/wifi-setup/index",
+        "pages/bind-result/index",
+        "pages/device-manage/index",
+        "pages/device-detail/index",
+        "pages/flow-failure/index"
+      ]
+    },
+    {
       "root": "package-profile",
       "pages": [
         "pages/settings/index",
         "pages/nickname-edit/index",
-        "pages/phone-rebind/index"
+        "pages/phone-rebind/index",
+        "pages/profile-edit/index",
+        "pages/legal/index"
       ]
     },
     {
@@ -49,10 +53,13 @@
       "pages": [
         "pages/deep-report/index",
         "pages/deep-report-overview/index",
-        "pages/deep-report-history/index"
+        "pages/deep-report-history/index",
+        "pages/report-history/index"
       ]
     }
   ],
+  "lazyCodeLoading": "requiredComponents",
+  "__usePrivacyCheck__": true,
   "tabBar": {
     "custom": true,
     "list": [
@@ -77,5 +84,8 @@
     "navigationStyle": "custom"
   },
   "style": "v2",
+  "usingComponents": {
+    "privacy-popup": "/components/privacy-popup/index"
+  },
   "sitemapLocation": "sitemap.json"
 }
