@@ -16,10 +16,10 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"mojing-backend/internal/platform"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/tidwall/gjson"
+	"mojing-backend/internal/platform"
 )
 
 // Message 表示一条待推送到 Centrifugo 指定频道的实时消息。

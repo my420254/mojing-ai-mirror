@@ -308,22 +308,22 @@ func buildIngressPayload(req IngressRequest) map[string]any {
 	}
 	sessionID := strings.TrimSpace(req.SessionID)
 	payload := map[string]any{
-		"message_type":               "user_message",
-		"source":                     source,
-		"tenant_key":                 strings.TrimSpace(req.TenantKey),
-		"user_id":                    strings.TrimSpace(req.TenantKey),
-		"session_id":                 sessionID,
-		"session_key":                sessionID,
-		"origin_session_id":          strings.TrimSpace(req.OriginSessionID),
-		"origin_session_key":         strings.TrimSpace(req.OriginSessionID),
-		"message":                    req.Message,
-		"message_id":                 strings.TrimSpace(req.MessageID),
-		"media":                      dedupeText(req.Media),
-		"prompt_surface":             promptSurface,
-		"capture_photo_enabled":      req.CapturePhoto,
-		"delivery":                   map[string]any{"mode": "sse", "format": "mojing"},
-		"metadata":                   req.Metadata,
-		"upstream_trace_id":          strings.TrimSpace(req.TraceID),
+		"message_type":          "user_message",
+		"source":                source,
+		"tenant_key":            strings.TrimSpace(req.TenantKey),
+		"user_id":               strings.TrimSpace(req.TenantKey),
+		"session_id":            sessionID,
+		"session_key":           sessionID,
+		"origin_session_id":     strings.TrimSpace(req.OriginSessionID),
+		"origin_session_key":    strings.TrimSpace(req.OriginSessionID),
+		"message":               req.Message,
+		"message_id":            strings.TrimSpace(req.MessageID),
+		"media":                 dedupeText(req.Media),
+		"prompt_surface":        promptSurface,
+		"capture_photo_enabled": req.CapturePhoto,
+		"delivery":              map[string]any{"mode": "sse", "format": "mojing"},
+		"metadata":              req.Metadata,
+		"upstream_trace_id":     strings.TrimSpace(req.TraceID),
 	}
 	// 可选字段仅在非空时写入，避免覆盖 Agent 侧默认值。
 	if req.Location != nil {
