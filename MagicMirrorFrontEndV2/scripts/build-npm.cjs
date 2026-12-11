@@ -30,8 +30,8 @@ async function buildMiniprogramNpm(options = {}) {
 
   const npmDistDir = path.join(outDirPath, 'miniprogram_npm')
   if (fs.existsSync(npmDistDir)) {
-    // Prune unused transitive Node/protobuf packages & source maps that bloat the 2MB main package
-    for (const unusedPkg of ['protobufjs', '@protobufjs', 'long', 'graceful-fs']) {
+    // Prune unused transitive Node/protobuf packages, duplicate towxml (lives in package-report/towxml), & source maps
+    for (const unusedPkg of ['protobufjs', '@protobufjs', 'long', 'graceful-fs', 'towxml']) {
       const target = path.join(npmDistDir, unusedPkg)
       if (fs.existsSync(target)) {
         fs.rmSync(target, { recursive: true, force: true })

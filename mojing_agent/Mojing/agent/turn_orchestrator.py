@@ -703,11 +703,30 @@ async def _execute_self_hosted_main_turn(
         metadata={"lane": decision.lane, "source": decision.source},
     )
 
-    selected_llm = (
-        getattr(c, "llm", None)
-        if decision.lane == RouteLane.HARD.value
-        else (getattr(c, "lite_llm", None) or getattr(c, "llm", None))
-    )
+    if decision.lane == RouteLane.HARD.value:
+        selected_llm = getattr(c, "llm", None)
+    elif decision.lane == RouteLane.CHAT.value:
+        selected_llm = (
+            getattr(c, "mini_llm", None)
+            or getattr(c, "lite_llm", None)
+            or getattr(c, "llm", None)
+        )
+    else:
+        history_len = len(getattr(loop, "messages", []) or ())
+        cb = getattr(loop, "context_builder", None)
+        has_active_skills = bool(
+            getattr(cb, "active_skill_names", None)
+            or getattr(cb, "loaded_skill_names", None)
+            or getattr(cb, "_loaded_skills", None)
+        )
+        if not media and not has_active_skills and history_len <= 14:
+            selected_llm = (
+                getattr(c, "mini_llm", None)
+                or getattr(c, "lite_llm", None)
+                or getattr(c, "llm", None)
+            )
+        else:
+            selected_llm = getattr(c, "lite_llm", None) or getattr(c, "llm", None)
     await _run_agent_loop(
         message=message,
         tenant_key=tenant_key,
