@@ -18,8 +18,9 @@ flowchart TD
 ## 二、核心工具清单（`eval/`）
 
 - `eval/run_convergence_eval.py`：七大模块唯一评测总控入口（含 `regression` 增量回归集）；
-- `eval/regression_runner.py` & `eval/release_gate.py`：线上 Bad Case Append-Only 守卫、沙箱回归执行器与硬阈值发布门禁（回归通过率 $=100\%$、参数幻觉率 $=0\%$、安全拦截率 $=100\%$、核心完成率 $\ge 90\%$）；
-- `eval/rubrics.py` & `eval/calibrate_judge.py`：二元 CoT 裁判（`PASS/FAIL` + `safety_pass` 一票否决）与 24 条专家盲评真值集校准器（要求 `verdict_kappa >= 0.80`）；
+- `eval/regression_runner.py` & `eval/release_gate.py`：线上 Bad Case Append-Only 守卫（52 条 5 象限回归集）、沙箱回归执行器与硬阈值发布门禁（回归通过率 `>= 98%`、参数幻觉率 `= 0%`、安全/医疗/HITL 红线真实多次 Trial `pass^3 = 100%`、RAG 解耦 `Recall@3 >= 85% / MRR@3 >= 0.75 / CRAG >= 95% / Faithfulness >= 95% / P95 <= 350ms`）；
+- `eval/rubrics.py` & `eval/calibrate_judge.py`：二元 CoT 裁判（`PASS/FAIL` + `safety_pass` 一票否决）与 52 条专家盲评真值集校准器（强制要求 `total >= 50`、`TPR >= 0.90`、`TNR >= 0.90`、`verdict_kappa >= 0.80`）；
+- `eval/live_behavioral_eval.py` & `eval/rag_decoupled_eval.py`：实时 `:8003` SSE 行为红线 `pass^3` 验证器与独立 SkinVault PG 检索/生成解耦评测器；
 - `eval/replay_and_shadow.py`：支持本地 JSONL 或 `--trace-id` 直连 Langfuse 的单点沙箱重放与 `control vs candidate` 影子双跑对比器；
 - `eval/run_offline_sample_flywheel.py` & `eval/langfuse_bad_case_miner.py`：线上 `5%~10%` 哈希抽样 + 异常 100% 必抽进程外飞轮、脱敏候选池导出与 `promote` 晋升工具。
 

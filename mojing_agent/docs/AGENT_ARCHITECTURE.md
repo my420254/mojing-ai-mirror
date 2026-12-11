@@ -37,7 +37,7 @@ flowchart TD
 ## 三、架构约束小结（供开发与验收核对）
 
 1. **Prefix Cache 铁律与 `STABLE / WARM / HOT` 物理排布**：
-   - `STABLE` 静态前缀仅注入正交去重后的四层深提示词（`SOUL.md` + `Agent.md` + `TOOL.md` + `compliance.md`，常驻体积缩减 `>55%`）、Skill 目录摘要与常驻 6 核心工具（`retrieve_evidence`、`search_skincare_knowledge`、`load_skill`、`list_skincare_cabinet`、`query_weather`、`check_runtime_status`）；`CHAT` 车道使用独立 `chat_mini_llm`（`prefix_cache_lane="agent_chat_mini"`），严禁与带工具主车道混抢缓存槽；
+   - `STABLE` 静态前缀仅注入正交去重后的四层深提示词（`SOUL.md` + `Agent.md` + `TOOL.md` + `compliance.md`，常驻体积缩减 `>55%`）、Skill 目录摘要与常驻 6 核心工具（`retrieve_evidence`、`search_skincare_knowledge`、`load_skill`、`list_skincare_cabinet`、`query_weather`、`check_runtime_status`）；全轮次统一经由 `_run_agent_loop` 直通完整上下文与确定性安全护栏（已通过 Unhobbling 减法彻底撤除旧 `_run_chat_lane` 与 `chat_mini_llm` 截断旁路，常规轮走 `lite_llm`，复杂 `HARD` 轮走 `llm` Pro）；
    - `WARM` 槽位实行“淘汰优先级”与“物理渲染顺序”分离：渲染时将准静态块（`USER.md`、`skincare_cabinet_warm`、`anchored_compression`、`personal_memory`）置于前部，把每轮必变的 `current_time` 与 `leak_canary` 压至 `WARM` 末尾（预算裁剪时 `leak_canary` 仍具最高存活权），禁止注入 `SKIN_NOTES.md`。
 2. **单一事实源、横切拦截与模块唯一性**：
    - Go 网关 `internal/httpx/middleware.go` 是公网入口唯一 `UUIDv7` `X-Trace-Id` 签发点（剥离外部伪造头并回写响应头），前端严禁自造 `X-Trace-Id`；Go 与 Python 新建数据库实体主键统一采用 `UUIDv7`；
