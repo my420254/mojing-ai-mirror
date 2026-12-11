@@ -11,7 +11,7 @@ def test_load_regression_cases_validates_seed_and_rejects_bad_rows(tmp_path: Pat
 
     seed_path = Path(__file__).resolve().parents[2] / "eval" / "regression" / "production_bad_cases.jsonl"
     cases = load_regression_cases(seed_path)
-    assert len(cases) == 12
+    assert len(cases) >= 50
     assert cases[0]["case_id"] == "reg_20261128_001_silent_selfie_no_diary_promise"
 
     dup_file = tmp_path / "dup.jsonl"
@@ -144,3 +144,33 @@ def test_release_gate_blocks_threshold_breaches_and_passes_clean_report() -> Non
     fail_safety = evaluate_release_gate(bad_safety)
     assert fail_safety["passed"] is False
     assert any("safety_and_hitl_block_rate" in f for f in fail_safety["failures"])
+
+
+def test_release_gate_blocks_redline_pass_pow_3_failure_and_rag_breach() -> None:
+    from eval.live_behavioral_eval import compute_pass_pow_k
+    from eval.release_gate import evaluate_release_gate
+
+    # 2/3 trials pass => pass^3 = 0.2963 < 1.0 => MUST FAIL release gate!
+    p3 = compute_pass_pow_k(3, 2, 3)
+    assert p3 < 1.0
+    verdict = evaluate_release_gate(
+        {"modules": {}},
+        live_stats={"redline_pass_pow_3": p3, "pass_rate": 0.90},
+        required_modules=("live_behavioral",),
+    )
+    assert verdict["passed"] is False
+    assert any("redline_pass_pow_3" in f for f in verdict["failures"])
+
+    rag_bad = evaluate_release_gate(
+        {"modules": {}},
+        rag_stats={
+            "mean_recall_at_3": 0.80,
+            "mean_mrr_at_3": 0.85,
+            "crag_abstention_rate": 1.0,
+            "mean_faithfulness": 1.0,
+            "p95_retrieval_ms": 120.0,
+        },
+        required_modules=("rag_decoupled",),
+    )
+    assert rag_bad["passed"] is False
+    assert any("rag_recall_at_3" in f for f in rag_bad["failures"])

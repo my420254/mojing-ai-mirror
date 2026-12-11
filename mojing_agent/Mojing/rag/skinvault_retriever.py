@@ -293,7 +293,7 @@ class SkinVaultRetriever:
                 from Mojing.rag.embedder import aembed_query
 
                 query_embedding = await asyncio.wait_for(
-                    aembed_query(q), timeout=0.35
+                    aembed_query(q), timeout=0.20
                 )
             except Exception as exc:
                 from loguru import logger
@@ -354,7 +354,7 @@ class SkinVaultRetriever:
                     continue
                 if s < 1.35:
                     continue
-            elif s <= 0.0:
+            elif s < 2.5:
                 continue
             scored.append(
                 SkinVaultChunk(

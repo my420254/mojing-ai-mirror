@@ -320,12 +320,16 @@ _CABINET_EXPLICIT_MUTATION_KEYWORDS: tuple[str, ...] = (
 _CABINET_CONTAINER_NOUNS: tuple[str, ...] = (
     "护肤柜",
     "化妆柜",
+    "柜子",
 )
 _CABINET_MUTATION_VERBS: tuple[str, ...] = (
     "录入",
     "加到",
     "加入",
     "加进",
+    "加柜",
+    "放进",
+    "放到",
     "添加",
     "删",
     "移除",
