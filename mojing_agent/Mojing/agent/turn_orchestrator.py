@@ -17,19 +17,12 @@ from Mojing.agent.router import (
     aclassify_turn_intent_detailed,
 )
 from Mojing.infra.llm_obs import observe_tool, record_turn_span
-from Mojing.llm.messages import (
-    AssistantMessage,
-    AssistantMessageChunk,
-    SystemMessage,
-    UserMessage,
-)
-from Mojing.llm.volcengine_chat_model import VolcengineChatModel, VolcengineConfig
+from Mojing.llm.messages import AssistantMessage
 from Mojing.runtime.session_loop import (
     DoneEvent,
     ErrorEvent,
     TextEvent,
     ToolResultEvent,
-    build_user_content,
 )
 from Mojing.tools.weather import (
     reset_turn_authorized_location,
@@ -241,83 +234,6 @@ def verify_turn_factuality(
     return True, None, None
 
 
-def _resolve_mini_chat_model(
-    container: Any,
-    *,
-    fallback_chat_model: Any | None = None,
-    max_tokens: int = 96,
-    temperature: float = 0.5,
-) -> Any | None:
-    if container is not None and (max_tokens, temperature) == (96, 0.5):
-        prebuilt = getattr(container, "chat_mini_llm", None)
-        if prebuilt is not None:
-            return prebuilt
-    pool_map = (
-        getattr(container, "_cached_mini_chat_models", None)
-        if container is not None
-        else None
-    )
-    key = (max_tokens, temperature)
-    if isinstance(pool_map, dict) and key in pool_map:
-        return pool_map[key]
-    api_key = (
-        os.getenv("VOLCENGINE_FIRST_TOKEN_API_KEY", "").strip()
-        or os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip()
-        or os.getenv("VOLCENGINE_API_KEY", "").strip()
-    )
-    if not api_key:
-        if isinstance(fallback_chat_model, VolcengineChatModel):
-            from dataclasses import replace as _replace
-
-            isolated_fallback = VolcengineChatModel(
-                config=_replace(
-                    fallback_chat_model.config,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    prefix_cache_lane="agent_chat_mini",
-                )
-            )
-            if container is not None:
-                if not isinstance(pool_map, dict):
-                    pool_map = {}
-                    container._cached_mini_chat_models = pool_map
-                pool_map[key] = isolated_fallback
-                container._cached_mini_chat_model = isolated_fallback
-            return isolated_fallback
-        if fallback_chat_model is not None and container is not None:
-            if not isinstance(pool_map, dict):
-                pool_map = {}
-                container._cached_mini_chat_models = pool_map
-            pool_map[key] = fallback_chat_model
-            container._cached_mini_chat_model = fallback_chat_model
-        return fallback_chat_model
-    mini_model = os.getenv(
-        "VOLCENGINE_MINI_MODEL",
-        os.getenv("VOLCENGINE_FIRST_TOKEN_MODEL", "doubao-seed-2-0-mini-260428"),
-    ).strip()
-    model = VolcengineChatModel(
-        config=VolcengineConfig(
-            model=mini_model,
-            api_key=api_key,
-            api_base=os.getenv(
-                "VOLCENGINE_API_BASE", "https://ark.cn-beijing.volces.com/api/v3"
-            ),
-            max_tokens=max_tokens,
-            temperature=temperature,
-            thinking=False,
-            prefix_cache=False,
-            prefix_cache_lane="agent_chat_mini",
-        )
-    )
-    if container is not None:
-        if not isinstance(pool_map, dict):
-            pool_map = {}
-            container._cached_mini_chat_models = pool_map
-        pool_map[key] = model
-        container._cached_mini_chat_model = model
-    return model
-
-
 @dataclass(frozen=True, slots=True)
 class PreRouteDecision:
 
@@ -392,120 +308,6 @@ async def route_main_turn(
         source=decision.source,
         route_detail=decision,
     )
-
-
-_CHAT_SOUL_CACHE: dict[str, str] = {}
-
-
-def _load_chat_lane_soul(prompt_surface: str) -> str:
-    surface = "device" if str(prompt_surface or "").strip().lower() == "device" else "app"
-    cached = _CHAT_SOUL_CACHE.get(surface)
-    if cached is not None:
-        return cached
-    from Mojing.config import load_workspace_section
-
-    if surface == "device":
-        from pathlib import Path
-
-        device_soul = Path(__file__).resolve().parents[1] / "workspace" / "device" / "SOUL.md"
-        text = device_soul.read_text(encoding="utf-8").strip() if device_soul.exists() else ""
-    else:
-        text = load_workspace_section("SOUL.md")
-    if not text:
-        text = "你是`魔镜`，一个温暖贴心、真诚自然的AI朋友。"
-    _CHAT_SOUL_CACHE[surface] = text
-    return text
-
-
-async def _run_chat_lane(
-    *,
-    message: str,
-    turn_ctx: dict[str, Any],
-    tenant_key: str = "",
-) -> None:
-    from Mojing.runtime.turn_hooks import (
-        AcuteMedicalRedlineHook,
-        PiiInputMaskingHook,
-        TurnHookContext,
-    )
-
-    c = turn_ctx["container"]
-    loop = turn_ctx["loop"]
-    media = turn_ctx.get("media")
-    on_lane_token = turn_ctx["on_lane_token"]
-    flush_safety_gate = turn_ctx["flush_safety_gate"]
-    reply_parts: list[str] = turn_ctx["reply_parts"]
-    interrupt_event = turn_ctx.get("interrupt_event")
-    eff_tenant = str(tenant_key or getattr(loop, "tenant_key", "") or "").strip()
-
-    hook_ctx = TurnHookContext(
-        message=message,
-        iteration=0,
-        max_iterations=1,
-        session_key=str(turn_ctx.get("session_key") or ""),
-        tenant_key=eff_tenant,
-    )
-    AcuteMedicalRedlineHook().before_iteration(hook_ctx)
-    has_acute_redline = bool(hook_ctx.dynamic_sections)
-
-    mini_llm = _resolve_mini_chat_model(
-        c,
-        fallback_chat_model=getattr(c, "lite_llm", None) or getattr(c, "llm", None),
-        max_tokens=220 if has_acute_redline else 96,
-        temperature=0.5,
-    )
-    if mini_llm is None:
-        raise RuntimeError("Mini chat model is unavailable for chat lane")
-
-    soul_text = _load_chat_lane_soul(str(turn_ctx.get("prompt_surface") or "app"))
-    system_parts = [
-        soul_text,
-        "当前为日常轻快问候/闲聊轮次，用 1~2 句自然真诚的话回应即可。",
-    ]
-    for sec in hook_ctx.dynamic_sections:
-        if sec.content:
-            system_parts.append(sec.content)
-
-    doc_repo = getattr(c, "document_repo", None)
-    if eff_tenant and doc_repo is not None and hasattr(doc_repo, "get"):
-        try:
-            raw_user_md = await doc_repo.get(eff_tenant, "USER.md") or ""
-            if raw_user_md.strip():
-                from Mojing.context.providers import filter_expired_user_memory
-
-                cleaned_user_md = filter_expired_user_memory(raw_user_md.strip())
-                if cleaned_user_md:
-                    system_parts.append(
-                        "【用户核心档案（USER.md，仅供自然参考，勿生硬背诵）】\n"
-                        + cleaned_user_md[:1200]
-                    )
-        except Exception as exc:
-            logger.debug("chat lane USER.md load skipped tenant={}: {}", eff_tenant, exc)
-
-    recent = [
-        m
-        for m in getattr(loop, "messages", [])[-4:]
-        if isinstance(m, (UserMessage, AssistantMessage))
-    ]
-    lc_msgs: list[Any] = [
-        SystemMessage(content="\n\n".join(system_parts)),
-        *recent,
-        UserMessage(content=message),
-    ]
-    lc_msgs = PiiInputMaskingHook().before_model(hook_ctx, lc_msgs)
-    async for chunk in mini_llm.astream(lc_msgs):
-        if interrupt_event is not None and interrupt_event.is_set():
-            raise asyncio.CancelledError
-        if isinstance(chunk, AssistantMessageChunk) and chunk.content:
-            await on_lane_token(str(chunk.content))
-    await flush_safety_gate()
-    final_text = "".join(reply_parts) or "我在呀，有什么想聊的或需要我帮忙的吗？"
-    if not reply_parts:
-        await on_lane_token(final_text)
-        await flush_safety_gate()
-    loop.messages.append(UserMessage(content=build_user_content(message, media)))
-    loop.messages.append(AssistantMessage(content=final_text))
-    turn_ctx["mark_simple_done"](final_text)
 
 
 _CABINET_EXPLICIT_MUTATION_KEYWORDS: tuple[str, ...] = (
@@ -837,31 +639,6 @@ async def _run_agent_loop(
             return
 
 
-def _select_standard_lane_llm(
-    *,
-    message: str,
-    loop: Any,
-    container: Any,
-) -> Any:
-    del message
-    lite_llm = getattr(container, "lite_llm", None)
-    mini_llm = getattr(container, "mini_llm", None)
-    pro_llm = getattr(container, "llm", None)
-    if mini_llm is None:
-        return lite_llm or pro_llm
-
-    cb = getattr(loop, "context_builder", None)
-    active_skills = (
-        getattr(cb, "active_skill_names", None)
-        or getattr(cb, "loaded_skill_names", None)
-        or getattr(cb, "_loaded_skills", None)
-    )
-    if active_skills:
-        return lite_llm or mini_llm or pro_llm
-
-    return mini_llm
-
-
 async def run_self_hosted_main_turn(
     *,
     message: str,
@@ -922,31 +699,17 @@ async def _execute_self_hosted_main_turn(
         metadata={"lane": decision.lane, "source": decision.source},
     )
 
-    if decision.lane == RouteLane.CHAT.value:
-        await _run_chat_lane(message=message, turn_ctx=turn_ctx, tenant_key=tenant_key)
-        return
-
-    if decision.lane == RouteLane.STANDARD.value:
-        selected_standard_llm = _select_standard_lane_llm(
-            message=message,
-            loop=loop,
-            container=c,
-        )
-        await _run_agent_loop(
-            message=message,
-            tenant_key=tenant_key,
-            session_key=session_key,
-            turn_ctx=turn_ctx,
-            llm_override=selected_standard_llm,
-        )
-        return
-
+    selected_llm = (
+        getattr(c, "llm", None)
+        if decision.lane == RouteLane.HARD.value
+        else (getattr(c, "lite_llm", None) or getattr(c, "llm", None))
+    )
     await _run_agent_loop(
         message=message,
         tenant_key=tenant_key,
         session_key=session_key,
         turn_ctx=turn_ctx,
-        llm_override=getattr(c, "llm", None),
+        llm_override=selected_llm,
     )
 
 

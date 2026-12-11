@@ -220,14 +220,15 @@ class ConversationGraphAndRollbackTest(unittest.IsolatedAsyncioTestCase):
 
         sessions = MagicMock()
         sessions.get_lock.return_value = asyncio.Lock()
-        loop = MojingSessionLoop(llm=None, tool_registry=None, max_iterations=4)
+        async def _ok_stream(messages, **kwargs):
+            yield AssistantMessageChunk(content="我在。")
+
+        fake_llm = SimpleNamespace(stream_with_retry=_ok_stream)
+        loop = MojingSessionLoop(llm=fake_llm, tool_registry=None, max_iterations=4)
         sessions.get_or_create = AsyncMock(return_value=loop)
         sessions.maybe_compress = AsyncMock()
         sessions.save_turn = AsyncMock(return_value=True)
         sessions.set_turn_context = MagicMock()
-
-        async def _ok_astream(self_model, messages, **kwargs):
-            yield AssistantMessageChunk(content="我在。")
 
         fake_redis = SimpleNamespace(set=AsyncMock(return_value=True), eval=AsyncMock(return_value=1))
         container = SimpleNamespace(
@@ -238,44 +239,46 @@ class ConversationGraphAndRollbackTest(unittest.IsolatedAsyncioTestCase):
             runtime=None,
             db=None,
             redis_client=fake_redis,
+            lite_llm=fake_llm,
+            llm=fake_llm,
         )
 
         q1: asyncio.Queue = asyncio.Queue()
-        with patch.dict("os.environ", {"VOLCENGINE_API_KEY": "test-key"}), patch.object(VolcengineChatModel, "astream", _ok_astream):
-            await _run_turn(
-                container,
-                session_key="s_rb",
-                tenant_key="u1",
-                message="在吗",
-                queue=q1,
-                on_text=lambda t: ("t", t),
-                on_done=lambda: ("d", None),
-                on_error=lambda e: ("e", e),
-            )
+        await _run_turn(
+            container,
+            session_key="s_rb",
+            tenant_key="u1",
+            message="在吗",
+            queue=q1,
+            on_text=lambda t: ("t", t),
+            on_done=lambda: ("d", None),
+            on_error=lambda e: ("e", e),
+        )
         self.assertEqual(len(loop.messages), 2)
 
         # Simulate interrupted turn 2: interrupt_event set mid-stream
         interrupt_event = asyncio.Event()
 
-        async def _interrupted_astream(self_model, messages, **kwargs):
+        async def _interrupted_stream(messages, **kwargs):
             yield AssistantMessageChunk(content="半截回复")
             interrupt_event.set()
             raise asyncio.CancelledError
 
+        fake_llm.stream_with_retry = _interrupted_stream
+
         q2: asyncio.Queue = asyncio.Queue()
-        with patch.dict("os.environ", {"VOLCENGINE_API_KEY": "test-key"}), patch.object(VolcengineChatModel, "astream", _interrupted_astream):
-            with self.assertRaises(asyncio.CancelledError):
-                await _run_turn(
-                    container,
-                    session_key="s_rb",
-                    tenant_key="u1",
-                    message="你好",
-                    queue=q2,
-                    on_text=lambda t: ("t", t),
-                    on_done=lambda: ("d", None),
-                    on_error=lambda e: ("e", e),
-                    interrupt_event=interrupt_event,
-                )
+        with self.assertRaises(asyncio.CancelledError):
+            await _run_turn(
+                container,
+                session_key="s_rb",
+                tenant_key="u1",
+                message="你好",
+                queue=q2,
+                on_text=lambda t: ("t", t),
+                on_done=lambda: ("d", None),
+                on_error=lambda e: ("e", e),
+                interrupt_event=interrupt_event,
+            )
 
         self.assertEqual(len(loop.messages), 2)  # Only turn 1 messages remain
 
@@ -411,25 +414,25 @@ class ConversationGraphAndRollbackTest(unittest.IsolatedAsyncioTestCase):
             await agent_ingress(req)
         self.assertEqual(captured.get("message"), "在吗")
 
-    async def test_chat_lane_uses_soul_md_and_user_md_without_telemetry_name_error(self) -> None:
-        from Mojing.agent.turn_orchestrator import _run_chat_lane
+    async def test_chat_intent_runs_full_agent_loop_without_context_truncation(self) -> None:
+        from Mojing.agent.router import RouteLane
+        from Mojing.agent.turn_orchestrator import run_self_hosted_main_turn
+        from Mojing.runtime.session_loop import DoneEvent, TextEvent
 
-        seen_system_prompts: list[str] = []
+        seen_kwargs: dict[str, object] = {}
 
-        async def _fake_mini_astream(msgs, **_kw):
-            seen_system_prompts.append(str(msgs[0].content))
-            yield AssistantMessageChunk(content="早安呀。")
+        class _FakeLoop:
+            messages = []
+            tool_registry = None
 
-        fake_mini = SimpleNamespace(astream=_fake_mini_astream)
-        fake_doc_repo = SimpleNamespace(
-            get=AsyncMock(return_value="## 过敏原与禁忌\n- 确认对高浓度酒精过敏\n")
-        )
-        container = SimpleNamespace(
-            document_repo=fake_doc_repo,
-            lite_llm=fake_mini,
-            llm=fake_mini,
-        )
-        loop = SimpleNamespace(messages=[], tenant_key="u-chat-1")
+            async def run(self, message, **kwargs):
+                seen_kwargs["message"] = message
+                seen_kwargs["llm"] = kwargs.get("llm")
+                yield TextEvent(token="早安呀。")
+                yield DoneEvent(result="早安呀。")
+
+        lite_obj = object()
+        container = SimpleNamespace(lite_llm=lite_obj, llm=object())
         reply_parts: list[str] = []
         done_texts: list[str] = []
 
@@ -439,24 +442,24 @@ class ConversationGraphAndRollbackTest(unittest.IsolatedAsyncioTestCase):
         async def _flush() -> None:
             return None
 
-        with patch("Mojing.agent.turn_orchestrator._resolve_mini_chat_model", return_value=fake_mini):
-            await _run_chat_lane(
-                message="早安",
-                tenant_key="u-chat-1",
-                turn_ctx={
-                    "container": container,
-                    "loop": loop,
-                    "media": [],
-                    "on_lane_token": _on_token,
-                    "flush_safety_gate": _flush,
-                    "reply_parts": reply_parts,
-                    "prompt_surface": "app",
-                    "mark_simple_done": lambda t: done_texts.append(t),
-                },
-            )
+        await run_self_hosted_main_turn(
+            message="早安",
+            tenant_key="u-chat-1",
+            session_key="s-chat-1",
+            turn_ctx={
+                "container": container,
+                "loop": _FakeLoop(),
+                "media": [],
+                "forced_lane": RouteLane.CHAT,
+                "on_lane_token": _on_token,
+                "flush_safety_gate": _flush,
+                "reply_parts": reply_parts,
+                "tool_result_events": [],
+                "prompt_surface": "app",
+                "mark_simple_done": lambda t: done_texts.append(t),
+            },
+        )
 
         self.assertEqual(done_texts, ["早安呀。"])
-        self.assertEqual(len(seen_system_prompts), 1)
-        self.assertIn("Soul", seen_system_prompts[0])
-        self.assertIn("高浓度酒精过敏", seen_system_prompts[0])
-        self.assertNotIn("面向所有用户，不要使用姐妹", seen_system_prompts[0])
+        self.assertEqual(seen_kwargs["message"], "早安")
+        self.assertIs(seen_kwargs["llm"], lite_obj)

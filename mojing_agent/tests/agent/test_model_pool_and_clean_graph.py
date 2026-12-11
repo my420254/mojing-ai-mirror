@@ -11,23 +11,47 @@ from Mojing.llm.messages import AssistantMessage, SystemMessage
 from Mojing.agent.router import RouteLane, classify_turn_intent_with_context
 
 
-def test_resolve_mini_chat_model_reuses_container_singleton():
-    from Mojing.agent.turn_orchestrator import _resolve_mini_chat_model
-    from Mojing.llm.volcengine_chat_model import VolcengineChatModel, VolcengineConfig
+@pytest.mark.asyncio
+async def test_unhobbling_chat_and_standard_turns_run_full_agent_loop_with_lite_llm():
+    from Mojing.agent.turn_orchestrator import run_self_hosted_main_turn
+    from Mojing.runtime.session_loop import DoneEvent, TextEvent
 
-    container = SimpleNamespace()
-    fallback = VolcengineChatModel(
-        config=VolcengineConfig(
-            model="doubao-seed-2-0-pro",
-            api_key="test-key",
-            api_base="https://ark.cn-beijing.volces.com/api/v3",
+    seen_llms: list[object] = []
+
+    class _FakeLoop:
+        messages: list[object] = []
+        tool_registry = None
+
+        async def run(self, message, **kwargs):
+            seen_llms.append(kwargs.get("llm"))
+            yield TextEvent(token="我在呀")
+            yield DoneEvent(result="我在呀")
+
+    lite_obj = object()
+    pro_obj = object()
+    container = SimpleNamespace(lite_llm=lite_obj, llm=pro_obj)
+
+    async def _noop(*_a, **_kw):
+        return None
+
+    for forced in (RouteLane.CHAT, RouteLane.STANDARD, RouteLane.HARD):
+        reply_parts: list[str] = []
+        await run_self_hosted_main_turn(
+            message="早安",
+            tenant_key="u-test",
+            session_key="s-test",
+            turn_ctx={
+                "container": container,
+                "loop": _FakeLoop(),
+                "forced_lane": forced,
+                "on_lane_token": lambda t, rp=reply_parts: _noop(rp.append(t)),
+                "flush_safety_gate": _noop,
+                "reply_parts": reply_parts,
+                "tool_result_events": [],
+                "mark_simple_done": lambda _t: None,
+            },
         )
-    )
-
-    m1 = _resolve_mini_chat_model(container, fallback_chat_model=fallback)
-    m2 = _resolve_mini_chat_model(container, fallback_chat_model=fallback)
-    assert m1 is m2
-    assert getattr(container, "_cached_mini_chat_model", None) is m1
+    assert seen_llms == [lite_obj, lite_obj, pro_obj]
 
 
 @pytest.mark.asyncio

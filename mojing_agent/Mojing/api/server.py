@@ -271,20 +271,6 @@ async def _prewarm_hot_chat_components(
     except Exception as exc:
         logger.debug("Langfuse startup pre-init skipped: {}", exc)
 
-    chat_mini_llm = None
-    try:
-        from Mojing.agent.turn_orchestrator import _resolve_mini_chat_model
-
-        chat_mini_llm = _resolve_mini_chat_model(
-            container,
-            fallback_chat_model=getattr(container, "lite_llm", None)
-            or getattr(container, "llm", None),
-            max_tokens=96,
-            temperature=0.5,
-        )
-    except Exception as exc:
-        logger.debug("Chat mini model startup pre-init skipped: {}", exc)
-
     if warmup_router:
         try:
             from Mojing.agent.router import aclassify_turn_intent_detailed
@@ -305,7 +291,6 @@ async def _prewarm_hot_chat_components(
         getattr(container, "lite_llm", None),
         getattr(container, "mini_llm", None),
         getattr(container, "hook_llm", None),
-        chat_mini_llm,
     ):
         if m is not None and id(m) not in seen_ids:
             seen_ids.add(id(m))
@@ -373,7 +358,6 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
     lite_llm = getattr(container, "lite_llm", None)
     mini_llm = getattr(container, "mini_llm", None)
     hook_llm = getattr(container, "hook_llm", None)
-    chat_mini_llm = getattr(container, "_cached_mini_chat_model", None)
     main_agent = getattr(container, "main_agent", None)
     models_to_warm: list[tuple[str, VolcengineChatModel]] = []
     seen_model_names: set[str] = set()
@@ -395,7 +379,7 @@ async def _warmup_prefix_caches_bg(container, *, force_refresh: bool = False) ->
 
     seen_pool_ids: set[int] = set()
     pool_models: list[Any] = []
-    for m in (llm, lite_llm, mini_llm, hook_llm, chat_mini_llm):
+    for m in (llm, lite_llm, mini_llm, hook_llm):
         if m is not None and id(m) not in seen_pool_ids:
             seen_pool_ids.add(id(m))
             pool_models.append(m)

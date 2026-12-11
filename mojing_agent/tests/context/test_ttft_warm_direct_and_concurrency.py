@@ -112,34 +112,12 @@ class TTFTWarmDirectAndConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(policy.max_history_tokens, 2200)
         self.assertLessEqual(policy.max_total_tokens, 12000)
 
-    def test_select_standard_lane_llm_splits_fast_mini_and_scene_lite(self) -> None:
-        from types import SimpleNamespace
-        from Mojing.agent.turn_orchestrator import _select_standard_lane_llm
+    def test_unhobbling_removed_chat_lane_and_standard_mini_downgrade(self) -> None:
+        from Mojing.agent import turn_orchestrator
 
-        mini_obj = object()
-        lite_obj = object()
-        pro_obj = object()
-        container = SimpleNamespace(mini_llm=mini_obj, lite_llm=lite_obj, llm=pro_obj)
-        empty_loop = SimpleNamespace(context_builder=SimpleNamespace(loaded_skill_names=[]))
-
-        # 常规快问快答与跨城天气/成分问答 -> mini_llm
-        self.assertIs(
-            _select_standard_lane_llm(message="北京明天天气如何", loop=empty_loop, container=container),
-            mini_obj,
-        )
-        self.assertIs(
-            _select_standard_lane_llm(message="果酸和A醇能同一晚叠加用吗？", loop=empty_loop, container=container),
-            mini_obj,
-        )
-
-        # 已激活多轮场景 skill -> lite_llm
-        active_skill_loop = SimpleNamespace(
-            context_builder=SimpleNamespace(active_skill_names=["skincare_cabinet"])
-        )
-        self.assertIs(
-            _select_standard_lane_llm(message="是赫莲娜那款", loop=active_skill_loop, container=container),
-            lite_obj,
-        )
+        self.assertFalse(hasattr(turn_orchestrator, "_run_chat_lane"))
+        self.assertFalse(hasattr(turn_orchestrator, "_select_standard_lane_llm"))
+        self.assertFalse(hasattr(turn_orchestrator, "_resolve_mini_chat_model"))
 
     def test_memory_extract_deserialize_messages_handles_tool_calls_without_type_error(self) -> None:
         from Mojing.memory.memory_extract import _deserialize_messages

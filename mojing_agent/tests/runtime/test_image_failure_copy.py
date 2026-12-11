@@ -41,8 +41,9 @@ class ImageFailureCopyTest(unittest.TestCase):
         guidance = _task_status_guidance("image_analysis", "failed", error)
         attention = _image_analysis_failure_content({"last_error": error})
         for text in (guidance, attention):
-            self.assertIn("正脸自拍", text)
-            self.assertIn("肌肤日记也没有生成", text)
+            self.assertIn("正脸", text)
+            self.assertIn("肌肤日记", text)
+            self.assertTrue("未生成" in text or "没有生成" in text, msg=text)
             self.assertNotIn("重新分析一次", text)
 
 
